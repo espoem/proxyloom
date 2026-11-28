@@ -1,0 +1,48 @@
+{
+	"specversion": "1.0",
+	"id": "evt-nrpzs-00064165-1000012345-v1",
+	"source": "urn:proxyloom:normalizer",
+	"type": "cz.espoem.proxyloom.provider.upserted.v1",
+	"time": "2026-11-28T12:00:00Z",
+	"datacontenttype": "application/json",
+	"dataschema": "https://raw.githubusercontent.com/espoem/proxyloom/contracts-v0.1.0/packages/contracts/schema/provider.upserted.v1.json",
+	"traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+	"data": {
+		"natural_key": "nrpzs:00064165:1000012345",
+		"version": 1,
+		"content_hash": "sha256:4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+		"provider": {
+			"ico": "00064165",
+			"place_of_care_id": "1000012345",
+			"name": "Všeobecná fakultní nemocnice v Praze",
+			"legal_name": "Všeobecná fakultní nemocnice v Praze",
+			"provider_type": "Fakultní nemocnice",
+			"specialties": ["vnitřní lékařství", "kardiologie"],
+			"care_forms": ["ambulantní péče", "lůžková péče"],
+			"address": {
+				"region": "Hlavní město Praha",
+				"district": "Hlavní město Praha",
+				"municipality": "Praha",
+				"postal_code": "12808",
+				"street": "U Nemocnice",
+				"house_number": "499/2",
+				"country_code": "CZ"
+			},
+			"geo": {
+				"latitude": 50.073658,
+				"longitude": 14.42076
+			},
+			"contacts": {
+				"phone": "+420 224 961 111",
+				"email": "podatelna@vfn.cz",
+				"website": "https://www.vfn.cz"
+			}
+		},
+		"attribution": {
+			"source_name": "NRPZS (ÚZIS ČR)",
+			"source_url": "https://nrpzs.uzis.cz/",
+			"licence": "CC BY 4.0",
+			"retrieved_at": "2026-11-28T11:55:00Z"
+		}
+	}
+}
