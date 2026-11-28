@@ -15,7 +15,9 @@
 			"{workspaceRoot}/tsconfig.base.json",
 			"{workspaceRoot}/mise.toml",
 			"{workspaceRoot}/pyproject.toml",
-			"{workspaceRoot}/uv.lock"
+			"{workspaceRoot}/uv.lock",
+			"{workspaceRoot}/package.json",
+			"{workspaceRoot}/pnpm-lock.yaml"
 		]
 	},
 	"plugins": [

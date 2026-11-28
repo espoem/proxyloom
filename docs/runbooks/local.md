@@ -29,7 +29,7 @@ Reading `@espoem` packages from GitHub Packages needs a classic personal access 
 ## 4. floci probe
 
 ```sh
-podman run -d --name floci -p 4566:4566 -p 7001-7010:7001-7010 -u root \
+podman run -d --name floci -p 127.0.0.1:4566:4566 -p 127.0.0.1:7001-7010:7001-7010 -u root \
  --security-opt label=disable \
  -v /run/podman/podman.sock:/var/run/docker.sock docker.io/floci/floci:2.5.0
 AWS_ENDPOINT_URL=http://localhost:4566 AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test \
@@ -37,4 +37,4 @@ AWS_ENDPOINT_URL=http://localhost:4566 AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_
 podman rm -f floci $(podman ps -aq --filter name=floci-aws)
 ```
 
-With Docker, mount `/var/run/docker.sock` instead of the Podman machine's socket. Unset `AWS_PROFILE` if your shell sets one.
+Ports bind to loopback only. `/run/podman/podman.sock` is the rootful socket inside the Podman machine: run the machine rootful (`podman machine stop && podman machine set --rootful && podman machine start`), or on a rootless machine mount `$XDG_RUNTIME_DIR/podman/podman.sock` from inside the machine. With Docker, mount `/var/run/docker.sock`. The probe refuses to run unless `AWS_ENDPOINT_URL` points at localhost. Unset `AWS_PROFILE` if your shell sets one.
