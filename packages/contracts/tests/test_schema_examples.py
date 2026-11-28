@@ -6,7 +6,7 @@ from jsonschema import Draft202012Validator
 from pydantic import ValidationError
 
 from proxyloom_contracts import ProviderUpsertedEvent
-from scripts.validate_examples import load_validator, validate_example
+from scripts.validate_examples import build_format_checker, load_validator, validate_example
 
 CONTRACTS_ROOT = Path(__file__).resolve().parent.parent
 SCHEMA_PATH = CONTRACTS_ROOT / "schema" / "provider.upserted.v1.json"
@@ -79,3 +79,40 @@ def test_python_and_npm_contract_versions_move_together() -> None:
 	pyproject = tomllib.loads((CONTRACTS_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
 	npm = json.loads((CONTRACTS_ROOT / "ts" / "package.json").read_text(encoding="utf-8"))
 	assert pyproject["project"]["version"] == npm["version"]
+
+
+def test_check_uri_rejects_whitespace_and_control_characters() -> None:
+	checker = build_format_checker()
+	assert not checker.conforms("http://a b", "uri")
+	assert not checker.conforms("http://a\tb", "uri")
+	assert not checker.conforms("http://a\x01b", "uri")
+	assert checker.conforms("http://example.com", "uri")
+
+
+def test_non_empty_str_schema_rejects_whitespace_only() -> None:
+	schema = json.loads((CONTRACTS_ROOT / "schema" / "provider.record.v1.json").read_text(encoding="utf-8"))
+	name_schema = schema["properties"]["name"]
+	validator = Draft202012Validator(name_schema)
+	assert not validator.is_valid("   ")
+	assert validator.is_valid("a")
+
+
+def test_source_schema_rejects_whitespace_and_empty_and_accepts_valid() -> None:
+	schema = json.loads((CONTRACTS_ROOT / "schema" / "provider.upserted.v1.json").read_text(encoding="utf-8"))
+	source_schema = schema["properties"]["source"]
+	validator = Draft202012Validator(source_schema)
+	assert not validator.is_valid("a b")
+	assert not validator.is_valid("")
+	assert validator.is_valid("nrpzs")
+	assert validator.is_valid("/proxyloom/normalizer")
+
+
+def test_dataschema_schema_rejects_leading_zero_version() -> None:
+	schema = json.loads((CONTRACTS_ROOT / "schema" / "provider.upserted.v1.json").read_text(encoding="utf-8"))
+	dataschema_schema = schema["properties"]["dataschema"]
+	validator = Draft202012Validator(dataschema_schema)
+	bad_url = (
+		"https://raw.githubusercontent.com/espoem/proxyloom/contracts-v01.2.3/"
+		"packages/contracts/schema/provider.upserted.v1.json"
+	)
+	assert not validator.is_valid(bad_url)

@@ -30,18 +30,21 @@
 				"region": {
 					"description": "Administrative region (Kraj).",
 					"minLength": 1,
+					"pattern": "\\S",
 					"title": "Region",
 					"type": "string"
 				},
 				"district": {
 					"description": "Administrative district (Okres).",
 					"minLength": 1,
+					"pattern": "\\S",
 					"title": "District",
 					"type": "string"
 				},
 				"municipality": {
 					"description": "Municipality or city (Obec).",
 					"minLength": 1,
+					"pattern": "\\S",
 					"title": "Municipality",
 					"type": "string"
 				},
@@ -55,6 +58,7 @@
 					"anyOf": [
 						{
 							"minLength": 1,
+							"pattern": "\\S",
 							"type": "string"
 						},
 						{
@@ -69,6 +73,7 @@
 					"anyOf": [
 						{
 							"minLength": 1,
+							"pattern": "\\S",
 							"type": "string"
 						},
 						{
@@ -98,6 +103,7 @@
 					"anyOf": [
 						{
 							"minLength": 1,
+							"pattern": "\\S",
 							"type": "string"
 						},
 						{
@@ -161,6 +167,7 @@
 		"name": {
 			"description": "Facility name (NazevZarizeni).",
 			"minLength": 1,
+			"pattern": "\\S",
 			"title": "Name",
 			"type": "string"
 		},
@@ -168,6 +175,7 @@
 			"anyOf": [
 				{
 					"minLength": 1,
+					"pattern": "\\S",
 					"type": "string"
 				},
 				{
@@ -181,6 +189,7 @@
 		"provider_type": {
 			"description": "Facility category (DruhZarizeni).",
 			"minLength": 1,
+			"pattern": "\\S",
 			"title": "Provider Type",
 			"type": "string"
 		},
@@ -188,6 +197,7 @@
 			"description": "Medical specialties / fields of care (OborPece).",
 			"items": {
 				"minLength": 1,
+				"pattern": "\\S",
 				"type": "string"
 			},
 			"minItems": 1,
@@ -198,6 +208,7 @@
 			"description": "Forms of care (FormaPece), e.g. ambulantní péče.",
 			"items": {
 				"minLength": 1,
+				"pattern": "\\S",
 				"type": "string"
 			},
 			"title": "Care Forms",

@@ -98,14 +98,19 @@ jobs:
         run: uv run --no-sync python packages/contracts/scripts/validate_examples.py --valid-dir packages/contracts/examples/provider.upserted.v1/valid --invalid-dir packages/contracts/examples/provider.upserted.v1/invalid
       - name: Validate teleward consumer example events
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && secrets.GITHUB_TOKEN || '' }}
           # The agreed path (ADR 0002). Ticket 16 commits the first examples there and flips this
           # to 'true', after which a missing directory fails the job instead of passing quietly.
           CONSUMER_EXAMPLES_REQUIRED: "false"
         run: |
           set -euo pipefail
-          endpoint="repos/espoem/teleward/contents/apps/functions/directory-consumer/examples/provider.upserted?ref=mvp"
-          raw_base="https://raw.githubusercontent.com/espoem/teleward/mvp/apps/functions/directory-consumer/examples/provider.upserted"
+          if [ -n "${GH_TOKEN:-}" ]; then
+            teleward_sha="$(gh api repos/espoem/teleward/commits/mvp --jq .sha)"
+          else
+            teleward_sha="$(curl -fsSL https://api.github.com/repos/espoem/teleward/commits/mvp | jq -r .sha)"
+          fi
+          endpoint="repos/espoem/teleward/contents/apps/functions/directory-consumer/examples/provider.upserted?ref=${teleward_sha}"
+          raw_base="https://raw.githubusercontent.com/espoem/teleward/${teleward_sha}/apps/functions/directory-consumer/examples/provider.upserted"
           tmp_dir="$(mktemp -d)"
           trap 'rm -rf "$tmp_dir"' EXIT
 

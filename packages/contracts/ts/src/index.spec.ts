@@ -71,4 +71,8 @@ describe('providerUpsertedDataschema', () => {
 		expect(() => providerUpsertedDataschema('latest')).toThrow(RangeError);
 		expect(providerUpsertedDataschema('0.1.0')).toContain('/contracts-v0.1.0/');
 	});
+
+	it('rejects leading-zero version components', () => {
+		expect(() => providerUpsertedDataschema('01.2.3')).toThrow(RangeError);
+	});
 });

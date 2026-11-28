@@ -40,6 +40,8 @@ def build_format_checker() -> FormatChecker:
 	def _check_uri(instance: object) -> bool:
 		if not isinstance(instance, str):
 			return True
+		if any(ch.isspace() or ord(ch) < 0x20 or ord(ch) == 0x7F for ch in instance):
+			return False
 		parts = urlsplit(instance)
 		return bool(parts.scheme and (parts.netloc or parts.path))
 
