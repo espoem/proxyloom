@@ -7,7 +7,7 @@
 		"production": [
 			"default",
 			"!{projectRoot}/**/*.test.ts",
-			"!{projectRoot}/vitest.config.ts",
+			"!{projectRoot}/vitest.config.mts",
 			"!{projectRoot}/**/?(*.)+(spec|test).[jt]s?(x)?(.snap)",
 			"!{projectRoot}/tsconfig.spec.json"
 		],

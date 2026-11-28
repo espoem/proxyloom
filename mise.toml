@@ -14,6 +14,7 @@ shfmt = "3.14.1"
 taplo = "0.10.0"
 yamlfmt = "0.21.0"
 hadolint = "2.15.1"
+aws-cli = "2.42.5"
 
 [env]
 _.path = ["{{config_root}}/node_modules/.bin"]

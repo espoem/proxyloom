@@ -34,3 +34,8 @@ def test_rejects_an_event_type_without_a_major_version(bad_type: str) -> None:
 def test_rejects_unknown_attributes() -> None:
 	with pytest.raises(ValidationError):
 		CloudEvent[dict[str, str]].model_validate(event(unexpected="x"))
+
+
+def test_rejects_a_time_without_a_timezone() -> None:
+	with pytest.raises(ValidationError):
+		CloudEvent[dict[str, str]].model_validate(event(time=datetime(2026, 11, 28)))

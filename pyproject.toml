@@ -1,4 +1,4 @@
-# uv workspace root. Each Python project under apps/ and libs/ is a member with its own pyproject.toml;
+# uv workspace root. Each Python project under apps/ and packages/ is a member with its own pyproject.toml;
 # Nx drives them through @nxlv/python and the targets in each project.json.
 [project]
 name = "proxyloom-workspace"
@@ -9,7 +9,7 @@ requires-python = ">=3.15"
 package = false
 
 [tool.uv.workspace]
-members = ["libs/contracts"]
+members = ["packages/contracts"]
 
 [dependency-groups]
 dev = ["mypy==2.4.1", "pytest==9.2.0", "pytest-cov==7.1.0", "ruff==0.17.6"]
@@ -18,7 +18,7 @@ dev = ["mypy==2.4.1", "pytest==9.2.0", "pytest-cov==7.1.0", "ruff==0.17.6"]
 target-version = "py315"
 line-length = 120
 # First-party packages for import sorting: every project root.
-src = ["apps/*", "libs/*"]
+src = ["apps/*", "packages/*"]
 extend-exclude = [".agents", ".claude", ".codex"]
 
 [tool.ruff.format]

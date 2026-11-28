@@ -6,7 +6,11 @@ import "package://github.com/jdx/hk/releases/download/v2.14.0/hk@2.14.0#/Builtin
 local vendored = List(".agents/**", ".claude/**", ".codex/**", "skills-lock.json", "mise.lock", "pnpm-lock.yaml", "uv.lock")
 
 local linters = new Mapping<String, Step> {
-	["oxlint"] = (Builtins.ox_lint) { exclude = vendored }
+	["oxlint"] = (Builtins.ox_lint) {
+		exclude = vendored
+		// Same strictness as the Nx lint targets.
+		check = "oxlint --deny-warnings {{ files }}"
+	}
 	["oxfmt"] = (Builtins.oxfmt) {
 		glob = List("**/*.{js,mjs,cjs,ts,mts,cts,jsx,tsx,json,jsonc,css,md}")
 		exclude = vendored

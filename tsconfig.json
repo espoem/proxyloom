@@ -1,1 +1,1 @@
-{ "extends": "./tsconfig.base.json", "compileOnSave": false, "files": [], "references": [{ "path": "./libs/rotator" }] }
+{ "extends": "./tsconfig.base.json", "compileOnSave": false, "files": [], "references": [{ "path": "./apps/rotator" }] }

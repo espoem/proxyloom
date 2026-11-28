@@ -13,5 +13,5 @@
 		"afterEach": "readonly",
 		"vi": "readonly"
 	},
-	"ignorePatterns": ["dist", "coverage", "node_modules", ".nx"]
+	"ignorePatterns": ["dist", "coverage", "node_modules", ".nx", "out-tsc", "test-output"]
 }

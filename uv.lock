@@ -233,7 +233,7 @@ wheels = [
 [[package]]
 name = "proxyloom-contracts"
 version = "0.0.0"
-source = { editable = "libs/contracts" }
+source = { editable = "packages/contracts" }
 dependencies = [
     { name = "pydantic" },
 ]

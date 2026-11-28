@@ -3,10 +3,9 @@
 Spec: https://github.com/cloudevents/spec/blob/v1.0.2/cloudevents/spec.md
 """
 
-from datetime import datetime
 from typing import Literal
 
-from pydantic import AnyUrl, BaseModel, ConfigDict, Field
+from pydantic import AnyUrl, AwareDatetime, BaseModel, ConfigDict, Field
 
 
 class CloudEvent[DataT](BaseModel):
@@ -21,7 +20,7 @@ class CloudEvent[DataT](BaseModel):
 		pattern=r"^[a-z0-9]+(\.[a-z0-9_]+)+\.v[0-9]+$",
 		description="Reverse-DNS event type ending in a major version, e.g. cz.espoem.proxyloom.provider.upserted.v1.",
 	)
-	time: datetime
+	time: AwareDatetime = Field(description="RFC 3339 timestamp; a timezone offset is required.")
 	datacontenttype: Literal["application/json"] = "application/json"
 	dataschema: AnyUrl
 	traceparent: str | None = Field(default=None, description="W3C trace context (distributed tracing extension).")

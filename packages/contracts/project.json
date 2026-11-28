@@ -2,12 +2,12 @@
 	"name": "contracts",
 	"$schema": "../../node_modules/nx/schemas/project-schema.json",
 	"projectType": "library",
-	"sourceRoot": "libs/contracts/proxyloom_contracts",
+	"sourceRoot": "packages/contracts/proxyloom_contracts",
 	"targets": {
 		"lint": {
 			"executor": "@nxlv/python:run-commands",
 			"options": {
-				"command": "uv run ruff check . && uv run ruff format --check .",
+				"command": "uv run --no-sync ruff check . && uv run --no-sync ruff format --check .",
 				"cwd": "{projectRoot}"
 			},
 			"cache": true
@@ -15,7 +15,7 @@
 		"typecheck": {
 			"executor": "@nxlv/python:run-commands",
 			"options": {
-				"command": "uv run mypy proxyloom_contracts tests",
+				"command": "uv run --no-sync mypy proxyloom_contracts tests",
 				"cwd": "{projectRoot}"
 			},
 			"cache": true
@@ -23,16 +23,16 @@
 		"test": {
 			"executor": "@nxlv/python:run-commands",
 			"options": {
-				"command": "uv run pytest",
+				"command": "uv run --no-sync pytest",
 				"cwd": "{projectRoot}"
 			},
 			"cache": true
 		},
 		"build": {
 			"executor": "@nxlv/python:run-commands",
-			"outputs": ["{workspaceRoot}/dist/libs/contracts"],
+			"outputs": ["{workspaceRoot}/dist/packages/contracts"],
 			"options": {
-				"command": "uv build --package proxyloom-contracts --out-dir dist/libs/contracts",
+				"command": "uv build --package proxyloom-contracts --out-dir dist/packages/contracts",
 				"cwd": "{workspaceRoot}"
 			},
 			"cache": true

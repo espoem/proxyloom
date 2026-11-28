@@ -3,5 +3,15 @@
 	"useTabs": true,
 	"singleQuote": true,
 	"printWidth": 120,
-	"ignorePatterns": ["pnpm-lock.yaml", "mise.lock", ".agents/**", ".claude/**", ".codex/**", "skills-lock.json"]
+	"ignorePatterns": [
+		"pnpm-lock.yaml",
+		"mise.lock",
+		".agents/**",
+		".claude/**",
+		".codex/**",
+		"skills-lock.json",
+		"**/*.yml",
+		"**/*.yaml",
+		"**/*.toml"
+	]
 }

@@ -1,6 +1,6 @@
 packages:
   - apps/*
-  - libs/*
+  - packages/*
 
 # pnpm 12 runs no dependency build scripts unless listed here.
 allowBuilds:
