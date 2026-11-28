@@ -1,6 +1,28 @@
-# Tool versions are pinned here during scaffolding.
+# Every tool the workspace needs, pinned. Renovate proposes upgrades (ticket 07).
+[tools]
+node = "26.13.1"
+pnpm = "12.23.0"
+uv = "0.13.10"
+python = "3.15.2"
+"github:docker/compose" = "5.8.1"
+hk = "2.14.0"
+pkl = "0.33.1"
+ruff = "0.17.6"
+actionlint = "1.7.12"
+shellcheck = "0.11.0"
+shfmt = "3.14.1"
+taplo = "0.10.0"
+yamlfmt = "0.21.0"
+hadolint = "2.15.1"
+aws-cli = "2.42.5"
 
 [env]
+_.path = ["{{config_root}}/node_modules/.bin"]
 # Opt out of usage telemetry from Impeccable, Modern Web Guidance, and other tools that honour these variables.
 DO_NOT_TRACK = "1"
 DISABLE_TELEMETRY = "1"
+NX_NO_CLOUD = "true"
+# uv uses the mise-pinned Python instead of downloading its own.
+UV_PYTHON_DOWNLOADS = "never"
+# Local `podman compose` uses the pinned Docker Compose binary, the same implementation CI runs.
+PODMAN_COMPOSE_PROVIDER = "docker-compose"

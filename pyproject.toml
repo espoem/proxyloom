@@ -1,0 +1,34 @@
+# uv workspace root. Each Python project under apps/ and packages/ is a member with its own pyproject.toml;
+# Nx drives them through @nxlv/python and the targets in each project.json.
+[project]
+name = "proxyloom-workspace"
+version = "0.0.0"
+requires-python = ">=3.15"
+
+[tool.uv]
+package = false
+
+[tool.uv.workspace]
+members = ["packages/contracts"]
+
+[dependency-groups]
+dev = ["mypy==2.4.1", "pytest==9.2.0", "pytest-cov==7.1.0", "ruff==0.17.6"]
+
+[tool.ruff]
+target-version = "py315"
+line-length = 120
+# First-party packages for import sorting: every project root.
+src = ["apps/*", "packages/*"]
+extend-exclude = [".agents", ".claude", ".codex"]
+
+[tool.ruff.format]
+indent-style = "tab"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "UP", "B", "SIM", "I", "N", "RUF"]
+# W191 (tab indentation) conflicts with the tab indent style.
+ignore = ["W191", "E101"]
+
+[tool.mypy]
+strict = true
+plugins = ["pydantic.mypy"]

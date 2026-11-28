@@ -1,0 +1,5 @@
+{
+	// Prose is written as unwrapped paragraphs, so line length is not checked.
+	"config": { "default": true, "MD013": false, "MD033": false, "MD041": false, "MD026": false },
+	"ignores": ["node_modules/**", ".agents/**", ".claude/**", ".codex/**", "**/dist/**", "**/CHANGELOG.md"],
+}
