@@ -1,0 +1,6 @@
+# Tool versions are pinned here during scaffolding.
+
+[env]
+# Opt out of usage telemetry from Impeccable, Modern Web Guidance, and other tools that honour these variables.
+DO_NOT_TRACK = "1"
+DISABLE_TELEMETRY = "1"
