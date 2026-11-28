@@ -1,0 +1,81 @@
+import json
+from pathlib import Path
+
+import pytest
+from jsonschema import Draft202012Validator
+from pydantic import ValidationError
+
+from proxyloom_contracts import ProviderUpsertedEvent
+from scripts.validate_examples import load_validator, validate_example
+
+CONTRACTS_ROOT = Path(__file__).resolve().parent.parent
+SCHEMA_PATH = CONTRACTS_ROOT / "schema" / "provider.upserted.v1.json"
+TS_SCHEMA_DIR = CONTRACTS_ROOT / "ts" / "schema"
+VALID_DIR = CONTRACTS_ROOT / "examples" / "provider.upserted.v1" / "valid"
+INVALID_DIR = CONTRACTS_ROOT / "examples" / "provider.upserted.v1" / "invalid"
+
+
+def test_generated_schemas_are_valid_draft_2020_12_and_synced_with_ts_package() -> None:
+	schema_files = sorted((CONTRACTS_ROOT / "schema").glob("*.json"))
+	assert len(schema_files) == 3
+	for schema_file in schema_files:
+		parsed = json.loads(schema_file.read_text(encoding="utf-8"))
+		assert parsed["$schema"] == "https://json-schema.org/draft/2020-12/schema"
+		Draft202012Validator.check_schema(parsed)
+		ts_copy = TS_SCHEMA_DIR / schema_file.name
+		assert ts_copy.read_text(encoding="utf-8") == schema_file.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("example_path", sorted(VALID_DIR.glob("*.json")), ids=lambda p: p.name)
+def test_valid_committed_examples_pass_schema_and_model(example_path: Path) -> None:
+	validator = load_validator(SCHEMA_PATH)
+	errors = validate_example(validator, example_path)
+	assert errors == [], f"Schema rejected valid example {example_path.name}: {errors}"
+	payload = json.loads(example_path.read_text(encoding="utf-8"))
+	parsed = ProviderUpsertedEvent.model_validate(payload)
+	assert parsed.type == "cz.espoem.proxyloom.provider.upserted.v1"
+
+
+@pytest.mark.parametrize("example_path", sorted(INVALID_DIR.glob("*.json")), ids=lambda p: p.name)
+def test_invalid_committed_examples_fail_schema_and_model(example_path: Path) -> None:
+	validator = load_validator(SCHEMA_PATH)
+	errors = validate_example(validator, example_path)
+	assert errors, f"Schema unexpectedly accepted invalid example {example_path.name}"
+	payload = json.loads(example_path.read_text(encoding="utf-8"))
+	with pytest.raises(ValidationError):
+		ProviderUpsertedEvent.model_validate(payload)
+
+
+def test_schema_tolerates_fields_added_by_a_newer_minor_release_while_the_model_forbids_them() -> None:
+	payload = json.loads(sorted(VALID_DIR.glob("*.json"))[0].read_text(encoding="utf-8"))
+	payload["newextension"] = "x"
+	payload["data"]["provider"]["added_in_a_minor"] = "x"
+	validator = load_validator(SCHEMA_PATH)
+	assert list(validator.iter_errors(payload)) == []
+	with pytest.raises(ValidationError):
+		ProviderUpsertedEvent.model_validate(payload)
+
+
+@pytest.mark.parametrize(
+	("value", "ok"),
+	[
+		("2026-11-28T10:00:00Z", True),
+		("2026-11-28t10:00:00.123+01:00", True),
+		("2026-11-28 10:00:00Z", False),
+		("20261128T100000Z", False),
+		("2026-11-28T10:00:00", False),
+		("2026-13-28T10:00:00Z", False),
+	],
+)
+def test_date_time_format_is_rfc_3339(value: str, ok: bool) -> None:
+	validator = load_validator(SCHEMA_PATH)
+	assert validator.format_checker is not None
+	assert validator.format_checker.conforms(value, "date-time") is ok
+
+
+def test_python_and_npm_contract_versions_move_together() -> None:
+	import tomllib
+
+	pyproject = tomllib.loads((CONTRACTS_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+	npm = json.loads((CONTRACTS_ROOT / "ts" / "package.json").read_text(encoding="utf-8"))
+	assert pyproject["project"]["version"] == npm["version"]

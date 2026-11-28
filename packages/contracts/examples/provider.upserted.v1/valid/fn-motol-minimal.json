@@ -1,0 +1,33 @@
+{
+	"specversion": "1.0",
+	"id": "evt-nrpzs-00064203-1000099999-v2",
+	"source": "urn:proxyloom:normalizer",
+	"type": "cz.espoem.proxyloom.provider.upserted.v1",
+	"time": "2026-11-28T12:15:00+01:00",
+	"datacontenttype": "application/json",
+	"dataschema": "https://raw.githubusercontent.com/espoem/proxyloom/contracts-v0.1.0/packages/contracts/schema/provider.upserted.v1.json",
+	"data": {
+		"natural_key": "nrpzs:00064203:1000099999",
+		"version": 2,
+		"content_hash": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+		"provider": {
+			"ico": "00064203",
+			"place_of_care_id": "1000099999",
+			"name": "Fakultní nemocnice v Motole",
+			"provider_type": "Fakultní nemocnice",
+			"specialties": ["pediatrie"],
+			"address": {
+				"region": "Hlavní město Praha",
+				"district": "Hlavní město Praha",
+				"municipality": "Praha",
+				"postal_code": "15006",
+				"country_code": "CZ"
+			}
+		},
+		"attribution": {
+			"source_name": "NRPZS (ÚZIS ČR)",
+			"licence": "CC BY 4.0",
+			"retrieved_at": "2026-11-28T12:10:00+01:00"
+		}
+	}
+}

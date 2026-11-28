@@ -1,0 +1,33 @@
+{
+	"specversion": "1.0",
+	"id": "evt-invalid-unversioned-dataschema",
+	"source": "urn:proxyloom:normalizer",
+	"type": "cz.espoem.proxyloom.provider.upserted.v1",
+	"time": "2026-11-28T12:00:00Z",
+	"datacontenttype": "application/json",
+	"dataschema": "https://raw.githubusercontent.com/espoem/proxyloom/main/packages/contracts/schema/provider.upserted.v1.json",
+	"data": {
+		"natural_key": "nrpzs:00064165:1000012345",
+		"version": 1,
+		"content_hash": "sha256:4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+		"provider": {
+			"ico": "00064165",
+			"place_of_care_id": "1000012345",
+			"name": "Všeobecná fakultní nemocnice v Praze",
+			"provider_type": "Fakultní nemocnice",
+			"specialties": ["kardiologie"],
+			"address": {
+				"region": "Hlavní město Praha",
+				"district": "Hlavní město Praha",
+				"municipality": "Praha",
+				"postal_code": "12808",
+				"country_code": "CZ"
+			}
+		},
+		"attribution": {
+			"source_name": "NRPZS (ÚZIS ČR)",
+			"licence": "CC BY 4.0",
+			"retrieved_at": "2026-11-28T11:55:00Z"
+		}
+	}
+}
