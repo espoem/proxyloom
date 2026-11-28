@@ -5,7 +5,10 @@ packages:
 
 # pnpm 12 runs no dependency build scripts unless listed here.
 allowBuilds:
+  cpu-features: false
   nx: true
+  protobufjs: false
+  ssh2: false
 
 minimumReleaseAgeExclude:
   - '@commitlint/cli@21.3.0'
