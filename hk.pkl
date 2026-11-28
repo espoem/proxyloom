@@ -1,0 +1,50 @@
+amends "package://github.com/jdx/hk/releases/download/v2.14.0/hk@2.14.0#/Config.pkl"
+import "package://github.com/jdx/hk/releases/download/v2.14.0/hk@2.14.0#/Builtins.pkl"
+
+// The same linters and formatters CI runs (`hk check --all`). Vendored agent skills are third-party
+// content and are not linted. oxfmt owns TS/JS/JSON/CSS/Markdown, ruff owns Python, yamlfmt YAML, and taplo TOML.
+local vendored = List(".agents/**", ".claude/**", ".codex/**", "skills-lock.json", "mise.lock", "pnpm-lock.yaml", "uv.lock")
+
+local linters = new Mapping<String, Step> {
+	["oxlint"] = (Builtins.ox_lint) { exclude = vendored }
+	["oxfmt"] = (Builtins.oxfmt) {
+		glob = List("**/*.{js,mjs,cjs,ts,mts,cts,jsx,tsx,json,jsonc,css,md}")
+		exclude = vendored
+	}
+	["markdownlint"] {
+		glob = List("**/*.md")
+		exclude = vendored
+		check = "markdownlint-cli2 {{ files }}"
+		fix = "markdownlint-cli2 --fix {{ files }}"
+	}
+	["ruff"] = (Builtins.ruff) { exclude = vendored }
+	["ruff_format"] = (Builtins.ruff_format) { exclude = vendored }
+	["actionlint"] = Builtins.actionlint
+	["shellcheck"] = (Builtins.shellcheck) { exclude = vendored }
+	["shfmt"] = (Builtins.shfmt) { exclude = vendored }
+	["taplo"] = (Builtins.taplo_format) { exclude = vendored }
+	["yamlfmt"] = (Builtins.yamlfmt) { exclude = vendored }
+	["hadolint"] = (Builtins.hadolint) { exclude = vendored }
+}
+
+hooks {
+	["pre-commit"] {
+		fix = true
+		stash = "git"
+		steps = linters
+	}
+	["commit-msg"] {
+		steps {
+			["commitlint"] {
+				check = "commitlint --edit {{ commit_msg_file }}"
+			}
+		}
+	}
+	["check"] {
+		steps = linters
+	}
+	["fix"] {
+		fix = true
+		steps = linters
+	}
+}

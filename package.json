@@ -1,0 +1,36 @@
+{
+	"name": "@proxyloom/source",
+	"version": "0.0.0",
+	"private": true,
+	"license": "MIT",
+	"type": "module",
+	"scripts": {
+		"check": "nx run-many -t lint typecheck test build",
+		"affected": "nx affected -t lint typecheck test build",
+		"format": "oxfmt .",
+		"format:check": "oxfmt --check ."
+	},
+	"dependencies": {},
+	"devDependencies": {
+		"@commitlint/cli": "21.3.0",
+		"@commitlint/config-conventional": "21.3.0",
+		"@nx/js": "24.1.0",
+		"@nx/vitest": "24.1.0",
+		"@nxlv/python": "23.6.0",
+		"@types/node": "26.6.11",
+		"@typescript/native": "npm:typescript@7.0.2",
+		"@vitest/coverage-v8": "5.1.2",
+		"markdownlint-cli2": "0.24.2",
+		"nx": "24.1.0",
+		"oxfmt": "0.80.0",
+		"oxlint": "1.95.0",
+		"tslib": "2.9.1",
+		"typescript": "npm:@typescript/typescript6@6.0.2",
+		"vite": "8.4.0",
+		"vitest": "5.1.2"
+	},
+	"engines": {
+		"node": ">=26.13.1"
+	},
+	"packageManager": "pnpm@12.23.0"
+}

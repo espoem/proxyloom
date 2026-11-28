@@ -1,0 +1,5 @@
+# YAML cannot use tabs for indentation, so it is the one format that uses spaces.
+formatter:
+  type: basic
+  indent: 2
+  retain_line_breaks_single: true

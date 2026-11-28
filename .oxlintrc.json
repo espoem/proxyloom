@@ -1,0 +1,17 @@
+{
+	"$schema": "./node_modules/oxlint/configuration_schema.json",
+	"plugins": ["typescript", "unicorn", "import", "vitest"],
+	"categories": { "correctness": "error", "suspicious": "warn" },
+	"env": { "node": true, "es2024": true },
+	"globals": {
+		"describe": "readonly",
+		"it": "readonly",
+		"expect": "readonly",
+		"beforeAll": "readonly",
+		"afterAll": "readonly",
+		"beforeEach": "readonly",
+		"afterEach": "readonly",
+		"vi": "readonly"
+	},
+	"ignorePatterns": ["dist", "coverage", "node_modules", ".nx"]
+}
