@@ -40,8 +40,10 @@ jobs:
           restore-keys: pnpm-${{ runner.os }}-
       - name: Install dependencies
         # pnpm 12 ignores credentials in the project .npmrc; the token reaches only this step through pnpm_config__auth.
+        # `pnpm install` runs the root package's lifecycle scripts, which a pull request controls, so pull requests
+        # from forks get no token.
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NODE_AUTH_TOKEN: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && secrets.GITHUB_TOKEN || '' }}
           pnpm_config__auth: '{"https://npm.pkg.github.com":{"@espoem":{"authToken":"${NODE_AUTH_TOKEN}"}}}'
         run: pnpm install --frozen-lockfile
       - name: Cache uv
@@ -83,7 +85,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Start floci with the same flags as the local runbook
-        run: docker run -d --name floci -p 4566:4566 -p 7001-7010:7001-7010 -u root --security-opt label=disable -v /var/run/docker.sock:/var/run/docker.sock docker.io/floci/floci:2.5.0
+        run: docker run -d --name floci -p 127.0.0.1:4566:4566 -p 127.0.0.1:7001-7010:7001-7010 -u root --security-opt label=disable -v /var/run/docker.sock:/var/run/docker.sock docker.io/floci/floci:2.5.0
       - run: scripts/floci-probe.sh
       - name: floci logs
         if: failure()

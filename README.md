@@ -18,7 +18,8 @@ mise install
 pnpm install
 uv sync --all-packages
 hk install --mise
-pnpm check
+pnpm check            # Nx lint, typecheck, test, build (TypeScript and Python)
+hk check --all        # formatters and the other linters CI runs
 ```
 
 The [local runbook](docs/runbooks/local.md) covers the details.
