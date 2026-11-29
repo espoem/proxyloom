@@ -5,11 +5,12 @@
 	"license": "MIT",
 	"repository": {
 		"type": "git",
-		"url": "https://github.com/espoem/proxyloom.git",
+		"url": "git+https://github.com/espoem/proxyloom.git",
 		"directory": "packages/contracts/ts"
 	},
 	"files": [
 		"src",
+		"!src/**/*.spec.ts",
 		"dist/**/*.js",
 		"dist/**/*.d.ts",
 		"dist/**/*.d.ts.map",
@@ -36,16 +37,27 @@
 		"registry": "https://npm.pkg.github.com"
 	},
 	"scripts": {
-		"lint": "oxlint --deny-warnings src"
+		"lint": "oxlint --deny-warnings src",
+		"package-check": "publint --strict && attw --pack --profile esm-only"
 	},
 	"devDependencies": {
-		"json-schema-to-typescript": "16.0.0"
+		"@arethetypeswrong/cli": "0.18.5",
+		"json-schema-to-typescript": "16.0.0",
+		"publint": "0.3.25"
 	},
 	"nx": {
 		"name": "contracts-ts",
 		"tags": [
 			"lang:ts",
 			"scope:contracts"
-		]
+		],
+		"targets": {
+			"package-check": {
+				"dependsOn": [
+					"build"
+				],
+				"cache": true
+			}
+		}
 	}
 }
