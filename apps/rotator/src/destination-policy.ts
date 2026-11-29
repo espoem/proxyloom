@@ -15,7 +15,7 @@ export function normalizeHost(rawHost: string): string {
 	}
 	host = host.toLowerCase();
 	if (!host.includes(':')) {
-		host = host.replace(/\.+$/, '');
+		while (host.endsWith('.')) host = host.slice(0, -1);
 	}
 	return host;
 }

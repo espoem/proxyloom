@@ -134,3 +134,11 @@ describe('checkResolvedAddresses (F2)', () => {
 		expect(checkResolvedAddresses([], false).allowed).toBe(false);
 	});
 });
+
+describe('normalizeHost trailing dots', () => {
+	it('strips trailing dots without slowing down on many of them', () => {
+		const started = performance.now();
+		expect(normalizeHost(`example.com${'.'.repeat(50_000)}`)).toBe('example.com');
+		expect(performance.now() - started).toBeLessThan(200);
+	});
+});

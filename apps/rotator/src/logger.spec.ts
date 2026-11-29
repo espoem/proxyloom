@@ -44,3 +44,15 @@ describe('redactCredentialsInText', () => {
 		expect(redactCredentialsInText('GET http://example.com/a?b=c failed')).toBe('GET http://example.com/a?b=c failed');
 	});
 });
+
+describe('redactCredentialsInText performance', () => {
+	it.each([
+		['many scheme-like characters', 'A'.repeat(50_000)],
+		['many dots and colons', `${'a:'.repeat(25_000)}x`],
+		['a scheme with no @', `http://${'a'.repeat(50_000)}`],
+	])('stays linear on %s', (_name, text) => {
+		const started = performance.now();
+		redactCredentialsInText(text);
+		expect(performance.now() - started).toBeLessThan(200);
+	});
+});

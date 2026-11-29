@@ -585,7 +585,8 @@ export function createRotatorProxyServer(options: RotatorProxyServerOptions = {}
 			});
 			if (!res.headersSent) {
 				res.writeHead(413, { 'content-type': 'text/plain; charset=utf-8' });
-				res.end(formatSafeError(error) || 'Payload too large');
+				// The reason is logged above; the client gets a fixed text, never error internals.
+				res.end('Payload too large');
 			}
 			return;
 		}

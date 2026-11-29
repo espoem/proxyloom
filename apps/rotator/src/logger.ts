@@ -4,12 +4,38 @@
  */
 // Everything between `://` and the last `@` of the whitespace-free token is treated as userinfo, so
 // passwords containing `/ ? # @ : + =` or percent-escapes cannot leak. Over-redaction is the safe failure.
-const SCHEME_USERINFO_RE = /([a-zA-Z][a-zA-Z0-9+.-]*:\/\/)\S*@/g;
-const BARE_USERINFO_RE = /(^|[\s"'])([^/\s"'@:]+:[^/\s"'@]+)@/g;
+// The scan is linear per token (no backtracking regex), so hostile log input cannot cause ReDoS.
+const SCHEME_CHAR = /^[a-zA-Z0-9+.-]$/;
+const LETTER = /^[a-zA-Z]$/;
+// Anchored at a segment start, with disjoint classes around the single `:`, so it cannot backtrack.
+const BARE_USERINFO_AT_START = /^[^/\s"'@:]+:[^/\s"'@]+@/;
+
+function redactSchemeUserinfo(token: string): string {
+	const separator = token.indexOf('://');
+	if (separator <= 0) return token;
+	let start = separator;
+	while (start > 0 && SCHEME_CHAR.test(token[start - 1]!)) start -= 1;
+	while (start < separator && !LETTER.test(token[start]!)) start += 1;
+	const at = token.lastIndexOf('@');
+	if (start === separator || at < separator + 3) return token;
+	return `${token.slice(0, separator + 3)}[REDACTED]${token.slice(at)}`;
+}
+
+function redactBareUserinfo(segment: string): string {
+	const match = BARE_USERINFO_AT_START.exec(segment);
+	return match ? `[REDACTED]@${segment.slice(match[0].length)}` : segment;
+}
 
 export function redactCredentialsInText(text: string): string {
-	const afterScheme = text.replace(SCHEME_USERINFO_RE, '$1[REDACTED]@');
-	return afterScheme.replace(BARE_USERINFO_RE, '$1[REDACTED]@');
+	return text
+		.split(/(\s+)/)
+		.map((token) =>
+			redactSchemeUserinfo(token)
+				.split(/(["'])/)
+				.map(redactBareUserinfo)
+				.join(''),
+		)
+		.join('');
 }
 
 export function formatSafeError(error: unknown): string {
