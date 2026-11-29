@@ -36,6 +36,13 @@ describe('parseHostRates', () => {
 		expect(() => parseHostRates('nrpzs.uzis.cz')).toThrow(RangeError);
 		expect(() => parseHostRates('=1/s')).toThrow(RangeError);
 	});
+
+	it.each(['nrpzs\u0001.uzis.cz=1/s', 'nrpzs\u0085.uzis.cz=1/s', 'nrpzs\u007f.uzis.cz=1/s', 'nrpzs uzis.cz=1/s'])(
+		'rejects a host with whitespace or a control character (%j)',
+		(value) => {
+			expect(() => parseHostRates(value)).toThrow(RangeError);
+		},
+	);
 });
 
 describe('loadConfig', () => {

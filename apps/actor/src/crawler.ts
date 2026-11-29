@@ -80,9 +80,11 @@ export async function crawlNrpzs(options: CrawlOptions): Promise<CrawlSummary> {
 				skippedByRobots.add(request.url);
 			}
 		},
+		// A request counts as succeeded only once its handler finishes: a throw (a sink outage, say) sends it to a
+		// retry and finally to failedRequestHandler, and must not count on both sides.
 		async requestHandler({ request, $, enqueueLinks, log }) {
-			requestsSucceeded += 1;
 			if (recordsPushed >= maxRecords) {
+				requestsSucceeded += 1;
 				await crawler.stop();
 				return;
 			}
@@ -99,11 +101,13 @@ export async function crawlNrpzs(options: CrawlOptions): Promise<CrawlSummary> {
 						issues: result.issues,
 					});
 				}
+				requestsSucceeded += 1;
 				return;
 			}
 			log.debug('List page');
 			await enqueueLinks({ selector: DETAIL_LINK_SELECTOR, label: LABEL_DETAIL });
 			await enqueueLinks({ selector: LIST_LINK_SELECTOR, label: LABEL_LIST });
+			requestsSucceeded += 1;
 		},
 		failedRequestHandler({ request }, error) {
 			requestsFailed += 1;

@@ -13,7 +13,8 @@ export type RecordValidation =
 	| { readonly valid: false; readonly issues: readonly RecordIssue[] };
 
 const MAX_ISSUES = 10;
-const urlSchema = z.url();
+// Matches the contract: the schema pattern allows http and https only.
+const urlSchema = z.url({ protocol: /^https?$/ });
 
 /**
  * IČO modulo-11 check, ported from `validate_ico` in `packages/contracts/proxyloom_contracts/types.py`:

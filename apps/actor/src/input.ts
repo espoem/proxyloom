@@ -4,7 +4,16 @@ import * as z from 'zod/mini';
 /** Used when the run supplies no `hostRates`: one request per second to NRPZS, the polite default for a registry. */
 export const DEFAULT_HOST_RATES = 'nrpzs.uzis.cz=1/s';
 
-const httpUrlSchema = z.url({ protocol: /^https?$/, error: 'must be an http: or https: URL' });
+// zod's URL schema trims surrounding whitespace and accepts C0, DEL and C1 controls, so the raw text is checked
+// first: the value the run reports is the value it was given.
+const httpUrlSchema = z.pipe(
+	z.string().check(
+		z.refine((url) => !/[\s\p{Cc}]/u.test(url), {
+			error: 'must not contain whitespace or control characters',
+		}),
+	),
+	z.url({ protocol: /^https?$/, error: 'must be an http: or https: URL' }),
+);
 
 const DEFAULT_MAX_RECORDS = 1_000;
 

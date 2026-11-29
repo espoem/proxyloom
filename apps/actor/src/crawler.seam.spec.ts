@@ -115,3 +115,47 @@ describe('crawler through the rotator and a proxy upstream pool', () => {
 		}
 	});
 });
+
+describe('crawler with a sink that always fails', () => {
+	let fixture: FixtureServer;
+	let upstream: TestUpstream;
+	let rotator: RunningRotator;
+	let storageDir: string;
+	let summary: CrawlSummary;
+
+	beforeAll(async () => {
+		storageDir = mkdtempSync(join(tmpdir(), 'actor-seam-sink-'));
+		process.env['CRAWLEE_STORAGE_DIR'] = storageDir;
+		fixture = await startFixtureServer({ recordRequests: true });
+		upstream = await startTestUpstream('upstream-a');
+		rotator = await startRotator({
+			ROTATOR_UPSTREAMS: upstream.url,
+			ROTATOR_ALLOW_PRIVATE_TARGETS: 'true',
+			ROTATOR_RATE: '127.0.0.1=50/s',
+		});
+		summary = await crawlNrpzs({
+			startUrl: `${fixture.origin}/poskytovatele/`,
+			proxyUrl: rotator.url,
+			maxRecords: 100,
+			validate: createRecordValidator(),
+			sink: { push: () => Promise.reject(new Error('sink outage')) },
+			logger: { info() {}, warning() {} },
+			userAgent: 'proxyloom-actor-test/0.0',
+		});
+	}, 60_000);
+
+	afterAll(async () => {
+		await rotator?.close();
+		await upstream?.close();
+		await fixture?.close();
+		rmSync(storageDir, { recursive: true, force: true });
+	});
+
+	it('counts a request whose handler throws as failed only, never also as succeeded', () => {
+		// The five valid detail pages fail on every attempt; list pages and the two invalid records still succeed.
+		expect(summary.recordsPushed).toBe(0);
+		expect(summary.requestsFailed).toBe(5);
+		const fetchedPages = new Set(fixture.requests.filter((r) => r.path !== '/robots.txt').map((r) => r.path)).size;
+		expect(summary.requestsSucceeded).toBe(fetchedPages - summary.requestsFailed);
+	});
+});
