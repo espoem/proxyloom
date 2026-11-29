@@ -51,12 +51,12 @@ class ProviderRecord(BaseModel):
 		description="Legal provider name (NazevPoskytovatele) when distinct from the facility name.",
 	)
 	provider_type: NonEmptyStr = Field(description="Facility category (DruhZarizeni).")
-	specialties: list[NonEmptyStr] = Field(
+	specialties: tuple[NonEmptyStr, ...] = Field(
 		min_length=1,
 		description="Medical specialties / fields of care (OborPece).",
 	)
-	care_forms: list[NonEmptyStr] = Field(
-		default_factory=list,
+	care_forms: tuple[NonEmptyStr, ...] = Field(
+		default_factory=tuple,
 		description="Forms of care (FormaPece), e.g. ambulantní péče.",
 	)
 	address: ProviderAddress
