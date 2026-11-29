@@ -1,0 +1,28 @@
+[project]
+name = "proxyloom-normalizer"
+version = "0.0.0"
+description = "SQS-triggered normalizer that upserts provider records and emits provider.upserted."
+requires-python = ">=3.15"
+dependencies = [
+	"boto3==1.44.13",
+	"pg8000==1.31.6",
+	"pydantic-settings==2.16.3",
+	"structlog==26.1.0",
+	"proxyloom-contracts",
+]
+
+[build-system]
+requires = ["hatchling==1.33.0"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["proxyloom_normalizer"]
+
+[tool.uv.sources]
+proxyloom-contracts = { workspace = true }
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+addopts = "--cov=proxyloom_normalizer --cov-report=term-missing -m \"not integration\""
+markers = ["integration: marks tests as integration tests"]
