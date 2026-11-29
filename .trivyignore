@@ -1,0 +1,2 @@
+# Known-acceptable findings; keep this file empty unless a finding is reviewed and accepted.
+# Format: one CVE id per line, with a comment saying why and when to remove it.
