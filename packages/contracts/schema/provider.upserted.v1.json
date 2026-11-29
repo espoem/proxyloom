@@ -30,21 +30,21 @@
 				"region": {
 					"description": "Administrative region (Kraj).",
 					"minLength": 1,
-					"pattern": "\\S",
+					"pattern": "^(?![\\s\\S]*[\\x00-\\x1f\\x7f-\\x9f])[\\s\\S]*\\S",
 					"title": "Region",
 					"type": "string"
 				},
 				"district": {
 					"description": "Administrative district (Okres).",
 					"minLength": 1,
-					"pattern": "\\S",
+					"pattern": "^(?![\\s\\S]*[\\x00-\\x1f\\x7f-\\x9f])[\\s\\S]*\\S",
 					"title": "District",
 					"type": "string"
 				},
 				"municipality": {
 					"description": "Municipality or city (Obec).",
 					"minLength": 1,
-					"pattern": "\\S",
+					"pattern": "^(?![\\s\\S]*[\\x00-\\x1f\\x7f-\\x9f])[\\s\\S]*\\S",
 					"title": "Municipality",
 					"type": "string"
 				},
@@ -58,7 +58,7 @@
 					"anyOf": [
 						{
 							"minLength": 1,
-							"pattern": "\\S",
+							"pattern": "^(?![\\s\\S]*[\\x00-\\x1f\\x7f-\\x9f])[\\s\\S]*\\S",
 							"type": "string"
 						},
 						{
@@ -73,7 +73,7 @@
 					"anyOf": [
 						{
 							"minLength": 1,
-							"pattern": "\\S",
+							"pattern": "^(?![\\s\\S]*[\\x00-\\x1f\\x7f-\\x9f])[\\s\\S]*\\S",
 							"type": "string"
 						},
 						{
@@ -103,7 +103,7 @@
 					"anyOf": [
 						{
 							"minLength": 1,
-							"pattern": "\\S",
+							"pattern": "^(?![\\s\\S]*[\\x00-\\x1f\\x7f-\\x9f])[\\s\\S]*\\S",
 							"type": "string"
 						},
 						{
@@ -117,7 +117,7 @@
 				"email": {
 					"anyOf": [
 						{
-							"pattern": "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$",
+							"pattern": "^[^@\\s\\x00-\\x1f\\x7f-\\x9f]+@[^@\\s\\x00-\\x1f\\x7f-\\x9f]+\\.[^@\\s\\x00-\\x1f\\x7f-\\x9f]+$",
 							"type": "string"
 						},
 						{
@@ -132,7 +132,8 @@
 					"anyOf": [
 						{
 							"format": "uri",
-							"minLength": 1,
+							"maxLength": 2048,
+							"pattern": "^https?://[^\\s\\x00-\\x1f\\x7f-\\x9f]+(?![\\s\\S])",
 							"type": "string"
 						},
 						{
@@ -154,7 +155,8 @@
 					"description": "Czech 8-digit business registration number (IČO) with a valid modulo-11 checksum.",
 					"pattern": "^[0-9]{8}$",
 					"title": "Ico",
-					"type": "string"
+					"type": "string",
+					"x-checksum": "ico-mod11"
 				},
 				"place_of_care_id": {
 					"description": "NRPZS place-of-care identifier (MistoPoskytovaniId).",
@@ -167,7 +169,7 @@
 				"name": {
 					"description": "Facility name (NazevZarizeni).",
 					"minLength": 1,
-					"pattern": "\\S",
+					"pattern": "^(?![\\s\\S]*[\\x00-\\x1f\\x7f-\\x9f])[\\s\\S]*\\S",
 					"title": "Name",
 					"type": "string"
 				},
@@ -175,7 +177,7 @@
 					"anyOf": [
 						{
 							"minLength": 1,
-							"pattern": "\\S",
+							"pattern": "^(?![\\s\\S]*[\\x00-\\x1f\\x7f-\\x9f])[\\s\\S]*\\S",
 							"type": "string"
 						},
 						{
@@ -189,7 +191,7 @@
 				"provider_type": {
 					"description": "Facility category (DruhZarizeni).",
 					"minLength": 1,
-					"pattern": "\\S",
+					"pattern": "^(?![\\s\\S]*[\\x00-\\x1f\\x7f-\\x9f])[\\s\\S]*\\S",
 					"title": "Provider Type",
 					"type": "string"
 				},
@@ -197,7 +199,7 @@
 					"description": "Medical specialties / fields of care (OborPece).",
 					"items": {
 						"minLength": 1,
-						"pattern": "\\S",
+						"pattern": "^(?![\\s\\S]*[\\x00-\\x1f\\x7f-\\x9f])[\\s\\S]*\\S",
 						"type": "string"
 					},
 					"minItems": 1,
@@ -208,7 +210,7 @@
 					"description": "Forms of care (FormaPece), e.g. ambulantní péče.",
 					"items": {
 						"minLength": 1,
-						"pattern": "\\S",
+						"pattern": "^(?![\\s\\S]*[\\x00-\\x1f\\x7f-\\x9f])[\\s\\S]*\\S",
 						"type": "string"
 					},
 					"title": "Care Forms",
@@ -275,7 +277,7 @@
 				"source_name": {
 					"description": "Human-readable name of the upstream Source, e.g. 'NRPZS (ÚZIS ČR)'.",
 					"minLength": 1,
-					"pattern": "\\S",
+					"pattern": "^(?![\\s\\S]*[\\x00-\\x1f\\x7f-\\x9f])[\\s\\S]*\\S",
 					"title": "Source Name",
 					"type": "string"
 				},

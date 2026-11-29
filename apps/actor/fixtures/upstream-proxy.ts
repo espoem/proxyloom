@@ -1,6 +1,24 @@
 import { createServer, request as httpRequest, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
+const LOOPBACK_ADDRESS = '127.0.0.1';
+const LOOPBACK_HOSTNAMES = new Set(['127.0.0.1', 'localhost', '[::1]']);
+
+/** The target of an absolute-form proxy request, only when it is an http URL on this machine. */
+function parseLoopbackTarget(
+	requestUrl: string | undefined,
+): { port: string; pathname: string; search: string } | undefined {
+	try {
+		const url = new URL(requestUrl ?? '');
+		if (url.protocol !== 'http:' || !LOOPBACK_HOSTNAMES.has(url.hostname)) {
+			return undefined;
+		}
+		return { port: url.port || '80', pathname: url.pathname, search: url.search };
+	} catch {
+		return undefined;
+	}
+}
+
 export interface TestUpstream {
 	/** `http://127.0.0.1:<port>` */
 	readonly url: string;
@@ -19,14 +37,25 @@ export async function startTestUpstream(marker: string): Promise<TestUpstream> {
 	const relayed: string[] = [];
 	const proxyAuthorizations: (string | undefined)[] = [];
 	const server: Server = createServer((clientRequest, clientResponse) => {
-		const target = new URL(clientRequest.url ?? '');
+		const target = parseLoopbackTarget(clientRequest.url);
+		if (target === undefined) {
+			// Test helper only: it never relays beyond the machine, whatever the client asks for.
+			clientResponse.writeHead(403).end();
+			return;
+		}
 		relayed.push(target.pathname);
 		proxyAuthorizations.push(clientRequest.headers['proxy-authorization']);
 		// Like a real proxy, keep the proxy credentials from the target.
 		const { 'proxy-authorization': _credentials, ...forwardedHeaders } = clientRequest.headers;
+		// The host is a constant, so no request-controlled value picks where the request goes; only port and path pass on.
 		const upstreamRequest = httpRequest(
-			target,
-			{ method: clientRequest.method, headers: { ...forwardedHeaders, via: `1.1 ${marker}` } },
+			{
+				host: LOOPBACK_ADDRESS,
+				port: target.port,
+				path: `${target.pathname}${target.search}`,
+				method: clientRequest.method,
+				headers: { ...forwardedHeaders, via: `1.1 ${marker}` },
+			},
 			(upstreamResponse) => {
 				clientResponse.writeHead(upstreamResponse.statusCode ?? 502, upstreamResponse.headers);
 				upstreamResponse.pipe(clientResponse);

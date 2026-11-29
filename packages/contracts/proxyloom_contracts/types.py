@@ -2,7 +2,7 @@
 
 from typing import Annotated, Literal
 
-from pydantic import AfterValidator, AnyUrl, AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import AfterValidator, AnyHttpUrl, AnyUrl, AwareDatetime, BaseModel, ConfigDict, Field, TypeAdapter
 
 
 def validate_ico(value: str) -> str:
@@ -27,6 +27,8 @@ Ico = Annotated[
 	Field(
 		pattern=r"^[0-9]{8}$",
 		description="Czech 8-digit business registration number (IČO) with a valid modulo-11 checksum.",
+		# JSON Schema cannot express the checksum, so the schema names it and the validator implements it.
+		json_schema_extra={"x-checksum": "ico-mod11"},
 	),
 	AfterValidator(validate_ico),
 ]
@@ -49,9 +51,43 @@ PostalCode = Annotated[
 	),
 ]
 
+# C0 controls, DEL and C1 controls. Written once so every pattern below rejects the same characters.
+_CONTROLS = r"\x00-\x1f\x7f-\x9f"
+
+# A non-empty string with at least one non-whitespace character and no control character. The value is stored
+# exactly as given: nothing is stripped, so what a producer validates is what a consumer reads.
+# Pydantic's Rust regex has no lookaheads and cannot backtrack, so the model uses the overlapping-class form.
+# The JSON Schema uses lookaheads (ECMA-262 and Python `re` both have them) and avoids `$`, which Python's `re`
+# lets match before a trailing newline.
 NonEmptyStr = Annotated[
 	str,
-	StringConstraints(strip_whitespace=True, min_length=1, pattern=r"\S"),
+	Field(
+		min_length=1,
+		pattern=rf"^[^{_CONTROLS}]*[^\s{_CONTROLS}][^{_CONTROLS}]*$",
+		json_schema_extra={"pattern": rf"^(?![\s\S]*[{_CONTROLS}])[\s\S]*\S"},
+	),
+]
+
+
+def _validate_http_url(value: str) -> str:
+	"""Check that ``value`` parses as an http(s) URL, and return it unchanged (no normalization)."""
+	_HTTP_URL.validate_python(value)
+	return value
+
+
+_HTTP_URL: TypeAdapter[AnyHttpUrl] = TypeAdapter(AnyHttpUrl)
+
+# An http or https URL kept as the raw validated string. Pydantic's own URL types lowercase hosts, apply IDNA and
+# percent-encode, so a producer and a consumer would hold different strings; schemes such as javascript:, data: and
+# file: are refused.
+HttpUrlStr = Annotated[
+	str,
+	Field(
+		max_length=2048,
+		pattern=rf"^https?://[^\s{_CONTROLS}]+$",
+		json_schema_extra={"format": "uri", "pattern": rf"^https?://[^\s{_CONTROLS}]+(?![\s\S])"},
+	),
+	AfterValidator(_validate_http_url),
 ]
 
 NaturalKey = Annotated[

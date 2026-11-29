@@ -1,0 +1,46 @@
+"""Run the shared hostile-input table against the Pydantic ProviderRecord (the Actor runs it against Ajv)."""
+
+import copy
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+from pydantic import ValidationError
+
+from proxyloom_contracts import ProviderRecord
+
+TABLE: dict[str, Any] = json.loads((Path(__file__).parent / "hostile_record_cases.json").read_text(encoding="utf-8"))
+
+
+def _walk(root: dict[str, Any], dotted: str) -> tuple[dict[str, Any], str]:
+	*parents, leaf = dotted.split(".")
+	node: Any = root
+	for key in parents:
+		node = node[key]
+	return node, leaf
+
+
+def build_record(case: dict[str, Any]) -> dict[str, Any]:
+	record: dict[str, Any] = copy.deepcopy(TABLE["base"])
+	for dotted, value in case["set"].items():
+		node, leaf = _walk(record, dotted)
+		node[leaf] = value
+	for dotted in case.get("unset", []):
+		node, leaf = _walk(record, dotted)
+		del node[leaf]
+	return record
+
+
+@pytest.mark.parametrize("case", TABLE["cases"], ids=[case["name"] for case in TABLE["cases"]])
+def test_pydantic_agrees_with_the_table(case: dict[str, Any]) -> None:
+	record = build_record(case)
+	if not case["valid"]:
+		with pytest.raises(ValidationError):
+			ProviderRecord.model_validate(record)
+		return
+	stored = json.loads(ProviderRecord.model_validate(record).model_dump_json())
+	# What Pydantic stores is what the producer sent: no stripping and no URL normalization.
+	for dotted, value in case["set"].items():
+		node, leaf = _walk(stored, dotted)
+		assert node[leaf] == value

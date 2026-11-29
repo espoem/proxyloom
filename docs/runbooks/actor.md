@@ -111,7 +111,21 @@ ls tmp/img-storage/datasets/default
 
 On the Apify platform the same image takes `APIFY_PROXY_HOSTNAME`, `APIFY_PROXY_PORT` and `APIFY_PROXY_PASSWORD` from the run environment and needs no `ROTATOR_*` variable. Deploying it (`apify push` or `apify/push-actor-action` with the `APIFY_TOKEN` secret) is not part of this runbook.
 
-## 6. Stop the stack
+The image runs as the unprivileged `myuser`, not root. Check it:
+
+```sh
+podman run --rm --entrypoint id localhost/proxyloom-actor:local
+```
+
+## 6. Exit codes
+
+| Exit code | When                                                                                                                                                                                                   |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 0         | The crawl finished, or `SIGTERM` or `SIGINT` drained it. `OUTPUT` holds the counts.                                                                                                                    |
+| 1         | Invalid input (including a malformed `hostRates`), no usable upstream, a failed start, or a failed crawl: no page was fetched, or requests failed and nothing was pushed, or over half of them failed. |
+| signal    | A signal in the first milliseconds, before Node has run `main.js`. Nothing was started, so nothing needs draining.                                                                                     |
+
+## 7. Stop the stack
 
 ```sh
 mise exec -- podman compose down -v

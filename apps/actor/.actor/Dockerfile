@@ -15,6 +15,10 @@ COPY --chown=myuser:myuser node_modules ./node_modules
 COPY --chown=myuser:myuser dist ./dist
 COPY --chown=myuser:myuser .actor ./.actor
 
+# Run as the base image's unprivileged user `myuser` (uid 100, gid 101), by number so Kubernetes can verify runAsNonRoot.
+# /usr/src/app belongs to it, so the local storage directory is writable.
+USER 100:101
+
 # The rotator runs inside this process. On the Apify platform it takes APIFY_PROXY_HOSTNAME, APIFY_PROXY_PORT and
 # APIFY_PROXY_PASSWORD from the environment; locally it takes ROTATOR_UPSTREAMS.
 CMD ["node", "dist/main.js"]

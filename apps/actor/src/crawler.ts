@@ -34,6 +34,8 @@ export interface CrawlOptions {
 export interface CrawlSummary {
 	readonly recordsPushed: number;
 	readonly recordsInvalid: number;
+	/** Requests whose handler ran to the end (list pages and detail pages, valid or not). */
+	readonly requestsSucceeded: number;
 	/** URLs the crawler did not request because `robots.txt` disallows them. */
 	readonly skippedByRobots: readonly string[];
 	/** Requests that still failed after their retries. */
@@ -49,6 +51,7 @@ export async function crawlNrpzs(options: CrawlOptions): Promise<CrawlSummary> {
 	let recordsPushed = 0;
 	let recordsInvalid = 0;
 	let requestsFailed = 0;
+	let requestsSucceeded = 0;
 	const skippedByRobots = new Set<string>();
 
 	// The crawler takes either a proxy configuration or its own session pool. This pool is needed for the empty
@@ -78,6 +81,7 @@ export async function crawlNrpzs(options: CrawlOptions): Promise<CrawlSummary> {
 			}
 		},
 		async requestHandler({ request, $, enqueueLinks, log }) {
+			requestsSucceeded += 1;
 			if (recordsPushed >= maxRecords) {
 				await crawler.stop();
 				return;
@@ -122,5 +126,5 @@ export async function crawlNrpzs(options: CrawlOptions): Promise<CrawlSummary> {
 		requestsFailed,
 		skippedByRobots: skippedByRobots.size,
 	});
-	return { recordsPushed, recordsInvalid, requestsFailed, skippedByRobots: [...skippedByRobots] };
+	return { recordsPushed, recordsInvalid, requestsSucceeded, requestsFailed, skippedByRobots: [...skippedByRobots] };
 }

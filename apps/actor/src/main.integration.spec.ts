@@ -19,6 +19,8 @@ const USER_AGENT_PREFIX = 'proxyloom-actor/';
 
 interface ActorRun {
 	readonly exitCode: number | null;
+	/** The signal that ended the process, when it ended by one rather than by exiting. */
+	readonly endedBySignal: NodeJS.Signals | null;
 	readonly output: string;
 	readonly storageDir: string;
 }
@@ -47,16 +49,32 @@ async function runActor(options: {
 	let output = '';
 	child.stdout.on('data', (chunk: Buffer) => (output += chunk.toString()));
 	child.stderr.on('data', (chunk: Buffer) => (output += chunk.toString()));
-	if (options.killAfterMs !== undefined) {
+	if (options.killAfterMs === 0) {
+		child.kill('SIGTERM');
+	} else if (options.killAfterMs !== undefined) {
 		setTimeout(() => child.kill('SIGTERM'), options.killAfterMs);
 	}
-	const exitCode = await new Promise<number | null>((resolve) => child.once('close', resolve));
-	return { exitCode, output, storageDir };
+	const [exitCode, endedBySignal] = await new Promise<[number | null, NodeJS.Signals | null]>((resolve) =>
+		child.once('close', (code, signal) => resolve([code, signal])),
+	);
+	return { exitCode, endedBySignal, output, storageDir };
 }
 
 /** Asserts the exit code and, on a mismatch, shows the Actor's output in the failure. */
 function expectExit(result: ActorRun, exitCode: number): void {
 	expect({ exitCode: result.exitCode, output: result.output }).toMatchObject({ exitCode });
+}
+
+/** The OUTPUT record the Actor writes when it exits through `Actor.exit()`, or `undefined` when there is none. */
+function readOutput(storageDir: string): Record<string, unknown> | undefined {
+	try {
+		return JSON.parse(readFileSync(join(storageDir, 'key_value_stores', 'default', 'OUTPUT'), 'utf8')) as Record<
+			string,
+			unknown
+		>;
+	} catch {
+		return undefined;
+	}
 }
 
 function datasetItems(storageDir: string): ProviderRecord[] {
@@ -210,6 +228,70 @@ describe('Actor process lifecycle', () => {
 			expect(upstream.proxyAuthorizations.every((header) => header === expected)).toBe(true);
 			expect(result.output).not.toContain('platform-secret-value');
 			expect(result.output).not.toContain(Buffer.from('auto:platform-secret-value').toString('base64'));
+		} finally {
+			rmSync(result.storageDir, { recursive: true, force: true });
+		}
+	}, 30_000);
+
+	it.each([0, 25, 100, 300, 600])(
+		'ends in a defined state on SIGTERM %i ms after spawn, and never hangs',
+		async (killAfterMs) => {
+			const started = performance.now();
+			const result = await runActor({
+				input: { startUrl: `${fixture.origin}/poskytovatele/`, hostRates: '127.0.0.1=1/s' },
+				env: { ROTATOR_UPSTREAMS: upstream.url, ROTATOR_ALLOW_PRIVATE_TARGETS: 'true' },
+				killAfterMs,
+			});
+			try {
+				expect(performance.now() - started).toBeLessThan(15_000);
+				// Until Node has run the first line of main.js no handler exists, so the OS default (killed by SIGTERM) is
+				// the one documented alternative, and only for the earliest signals.
+				const killedBeforeStart = result.exitCode === null && result.endedBySignal === 'SIGTERM' && killAfterMs <= 100;
+				const output = readOutput(result.storageDir);
+				const drained = result.exitCode === 0 && output !== undefined && output['requestsFailed'] === 0;
+				expect({ drained, killedBeforeStart, exitCode: result.exitCode, signal: result.endedBySignal }).toSatisfy(
+					(state: { drained: boolean; killedBeforeStart: boolean }) => state.drained || state.killedBeforeStart,
+				);
+			} finally {
+				rmSync(result.storageDir, { recursive: true, force: true });
+			}
+		},
+		30_000,
+	);
+
+	it('exits 1 with a failed status when every request fails', async () => {
+		const result = await runActor({
+			input: { startUrl: `${fixture.origin}/poskytovatele/`, hostRates: '127.0.0.1=20/s' },
+			// Nothing listens on port 9 (discard): the robots.txt fetch fails with a 5xx, which means "disallow everything".
+			env: {
+				APIFY_PROXY_HOSTNAME: '127.0.0.1',
+				APIFY_PROXY_PORT: '9',
+				APIFY_PROXY_PASSWORD: 'unused-secret',
+				ROTATOR_ALLOW_PRIVATE_TARGETS: 'true',
+			},
+		});
+		try {
+			expectExit(result, 1);
+			const output = JSON.parse(
+				readFileSync(join(result.storageDir, 'key_value_stores', 'default', 'OUTPUT'), 'utf8'),
+			) as Record<string, number>;
+			expect(output).toMatchObject({ recordsPushed: 0, requestsSucceeded: 0 });
+			expect(result.output).toContain('Failed:');
+			expect(result.output).not.toContain('unused-secret');
+		} finally {
+			rmSync(result.storageDir, { recursive: true, force: true });
+		}
+	}, 60_000);
+
+	it('rejects an invalid hostRates as an input error before the rotator starts', async () => {
+		const result = await runActor({
+			input: { startUrl: `${fixture.origin}/poskytovatele/`, hostRates: 'not-a-rate' },
+			env: { ROTATOR_UPSTREAMS: upstream.url },
+		});
+		try {
+			expectExit(result, 1);
+			expect(result.output).toContain('Invalid Actor input');
+			expect(result.output).not.toContain('Rotator started');
 		} finally {
 			rmSync(result.storageDir, { recursive: true, force: true });
 		}

@@ -1,0 +1,412 @@
+{
+	"description": "Hostile-input table for provider.record.v1. Each case patches `base` (dotted paths; `unset` removes paths) and says whether the record must validate. Run against Pydantic in test_hostile_record_cases.py and against the Actor's Ajv validator in apps/actor. A valid record must come back exactly as given.",
+	"base": {
+		"ico": "00064165",
+		"place_of_care_id": "1001",
+		"name": "Ordinace Hlavní",
+		"legal_name": "MUDr. Jana Nováková s.r.o.",
+		"provider_type": "Samostatná ordinace praktického lékaře",
+		"specialties": ["praktické lékařství"],
+		"care_forms": ["ambulantní péče"],
+		"address": {
+			"region": "Hlavní město Praha",
+			"district": "Hlavní město Praha",
+			"municipality": "Praha",
+			"postal_code": "11000",
+			"street": "Hlavní",
+			"house_number": "12",
+			"country_code": "CZ"
+		},
+		"geo": {
+			"latitude": 50.0875,
+			"longitude": 14.4214
+		},
+		"contacts": {
+			"phone": "+420 222 111 333",
+			"email": "ordinace@example.test",
+			"website": "https://ordinace.example.test/"
+		}
+	},
+	"cases": [
+		{
+			"name": "base record",
+			"set": {},
+			"valid": true
+		},
+		{
+			"name": "website keeps case, IDNA and query exactly as given",
+			"set": {
+				"contacts.website": "https://Příklad.example.TEST/Cesta?q=1&r=%2e%2e#x"
+			},
+			"valid": true
+		},
+		{
+			"name": "website with an IDNA host is stored as given",
+			"set": {
+				"contacts.website": "https://例え.テスト/"
+			},
+			"valid": true
+		},
+		{
+			"name": "name keeps leading and trailing spaces (nothing is stripped)",
+			"set": {
+				"name": "  Ordinace  "
+			},
+			"valid": true
+		},
+		{
+			"name": "optional website omitted",
+			"set": {},
+			"unset": ["contacts.website"],
+			"valid": true
+		},
+		{
+			"name": "contacts omitted",
+			"set": {},
+			"unset": ["contacts", "geo", "legal_name"],
+			"valid": true
+		},
+		{
+			"name": "website rejects javascript: scheme",
+			"set": {
+				"contacts.website": "javascript:alert(1)"
+			},
+			"valid": false
+		},
+		{
+			"name": "website rejects data: scheme",
+			"set": {
+				"contacts.website": "data:text/html,<script>1</script>"
+			},
+			"valid": false
+		},
+		{
+			"name": "website rejects file: scheme",
+			"set": {
+				"contacts.website": "file:///etc/passwd"
+			},
+			"valid": false
+		},
+		{
+			"name": "website rejects ftp: scheme",
+			"set": {
+				"contacts.website": "ftp://example.test/"
+			},
+			"valid": false
+		},
+		{
+			"name": "website rejects upper-case scheme",
+			"set": {
+				"contacts.website": "HTTP://example.test/"
+			},
+			"valid": false
+		},
+		{
+			"name": "website rejects no host",
+			"set": {
+				"contacts.website": "http://"
+			},
+			"valid": false
+		},
+		{
+			"name": "website rejects no scheme",
+			"set": {
+				"contacts.website": "example.test"
+			},
+			"valid": false
+		},
+		{
+			"name": "website rejects trailing newline",
+			"set": {
+				"contacts.website": "https://example.test/\n"
+			},
+			"valid": false
+		},
+		{
+			"name": "website rejects C0 control",
+			"set": {
+				"contacts.website": "https://example.test/\u0001"
+			},
+			"valid": false
+		},
+		{
+			"name": "website rejects DEL",
+			"set": {
+				"contacts.website": "https://example.test/"
+			},
+			"valid": false
+		},
+		{
+			"name": "website rejects C1 control",
+			"set": {
+				"contacts.website": "https://example.test/"
+			},
+			"valid": false
+		},
+		{
+			"name": "website rejects inner space",
+			"set": {
+				"contacts.website": "https://exa mple.test/"
+			},
+			"valid": false
+		},
+		{
+			"name": "website rejects 2049 characters",
+			"set": {
+				"contacts.website": "https://example.test/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+			},
+			"valid": false
+		},
+		{
+			"name": "name rejects a C0 control",
+			"set": {
+				"name": "Ordinace\u0001"
+			},
+			"valid": false
+		},
+		{
+			"name": "name rejects DEL",
+			"set": {
+				"name": "Ordinace"
+			},
+			"valid": false
+		},
+		{
+			"name": "name rejects a C1 control",
+			"set": {
+				"name": "Ordinace"
+			},
+			"valid": false
+		},
+		{
+			"name": "name rejects a trailing newline",
+			"set": {
+				"name": "Ordinace\n"
+			},
+			"valid": false
+		},
+		{
+			"name": "name rejects an inner tab",
+			"set": {
+				"name": "Ord\tinace"
+			},
+			"valid": false
+		},
+		{
+			"name": "name rejects whitespace only",
+			"set": {
+				"name": "   "
+			},
+			"valid": false
+		},
+		{
+			"name": "name rejects a no-break space only",
+			"set": {
+				"name": " "
+			},
+			"valid": false
+		},
+		{
+			"name": "name rejects an empty string",
+			"set": {
+				"name": ""
+			},
+			"valid": false
+		},
+		{
+			"name": "record rejects a C1 control in a specialty",
+			"set": {
+				"specialties": ["kardiologie"]
+			},
+			"valid": false
+		},
+		{
+			"name": "record rejects no specialties",
+			"set": {
+				"specialties": []
+			},
+			"valid": false
+		},
+		{
+			"name": "record rejects a blank care form",
+			"set": {
+				"care_forms": [" "]
+			},
+			"valid": false
+		},
+		{
+			"name": "record rejects a control in the street",
+			"set": {
+				"address.street": "Hlavní\u0000"
+			},
+			"valid": false
+		},
+		{
+			"name": "record rejects a blank region",
+			"set": {
+				"address.region": "   "
+			},
+			"valid": false
+		},
+		{
+			"name": "ico rejects a bad checksum",
+			"set": {
+				"ico": "12345678"
+			},
+			"valid": false
+		},
+		{
+			"name": "ico rejects the all-zero IČO",
+			"set": {
+				"ico": "00000000"
+			},
+			"valid": false
+		},
+		{
+			"name": "ico rejects a trailing newline",
+			"set": {
+				"ico": "00064165\n"
+			},
+			"valid": false
+		},
+		{
+			"name": "ico rejects seven digits",
+			"set": {
+				"ico": "0006416"
+			},
+			"valid": false
+		},
+		{
+			"name": "ico rejects nine digits",
+			"set": {
+				"ico": "000641650"
+			},
+			"valid": false
+		},
+		{
+			"name": "ico rejects non-ASCII digits",
+			"set": {
+				"ico": "٠٠٠٦٤١٦٥"
+			},
+			"valid": false
+		},
+		{
+			"name": "ico accepts a valid checksum with leading zeros",
+			"set": {
+				"ico": "00064165"
+			},
+			"valid": true
+		},
+		{
+			"name": "place_of_care_id rejects 65 characters",
+			"set": {
+				"place_of_care_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+			},
+			"valid": false
+		},
+		{
+			"name": "place_of_care_id rejects a slash",
+			"set": {
+				"place_of_care_id": "10/01"
+			},
+			"valid": false
+		},
+		{
+			"name": "place_of_care_id rejects a trailing newline",
+			"set": {
+				"place_of_care_id": "1001\n"
+			},
+			"valid": false
+		},
+		{
+			"name": "place_of_care_id rejects empty",
+			"set": {
+				"place_of_care_id": ""
+			},
+			"valid": false
+		},
+		{
+			"name": "place_of_care_id accepts 64 characters",
+			"set": {
+				"place_of_care_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+			},
+			"valid": true
+		},
+		{
+			"name": "postal_code rejects four digits",
+			"set": {
+				"address.postal_code": "1100"
+			},
+			"valid": false
+		},
+		{
+			"name": "postal_code rejects a trailing newline",
+			"set": {
+				"address.postal_code": "11000\n"
+			},
+			"valid": false
+		},
+		{
+			"name": "postal_code rejects a space",
+			"set": {
+				"address.postal_code": "110 00"
+			},
+			"valid": false
+		},
+		{
+			"name": "email rejects no domain",
+			"set": {
+				"contacts.email": "a@b"
+			},
+			"valid": false
+		},
+		{
+			"name": "email rejects a C0 control",
+			"set": {
+				"contacts.email": "a@b.c\u0001"
+			},
+			"valid": false
+		},
+		{
+			"name": "email rejects a trailing newline",
+			"set": {
+				"contacts.email": "a@b.c\n"
+			},
+			"valid": false
+		},
+		{
+			"name": "email rejects a space",
+			"set": {
+				"contacts.email": "a b@c.d"
+			},
+			"valid": false
+		},
+		{
+			"name": "latitude rejects 91",
+			"set": {
+				"geo.latitude": 91
+			},
+			"valid": false
+		},
+		{
+			"name": "longitude rejects -181",
+			"set": {
+				"geo.longitude": -181
+			},
+			"valid": false
+		},
+		{
+			"name": "country_code rejects SK",
+			"set": {
+				"address.country_code": "SK"
+			},
+			"valid": false
+		},
+		{
+			"name": "required name missing",
+			"set": {},
+			"unset": ["name"],
+			"valid": false
+		}
+	]
+}

@@ -18,11 +18,24 @@ describe('parseActorInput', () => {
 		['maxRecords of zero', { startUrl: 'https://nrpzs.uzis.cz/', maxRecords: 0 }],
 		['a fractional maxRecords', { startUrl: 'https://nrpzs.uzis.cz/', maxRecords: 1.5 }],
 		['maxRecords above the cap', { startUrl: 'https://nrpzs.uzis.cz/', maxRecords: 100_001 }],
+		['a hostRates entry without a rate', { startUrl: 'https://nrpzs.uzis.cz/', hostRates: 'nrpzs.uzis.cz' }],
+		['a hostRates rate with an unknown unit', { startUrl: 'https://nrpzs.uzis.cz/', hostRates: 'nrpzs.uzis.cz=1/d' }],
+		['a hostRates entry with a port', { startUrl: 'https://nrpzs.uzis.cz/', hostRates: 'nrpzs.uzis.cz:8443=1/s' }],
+		[
+			'a hostRates value with a control character',
+			{ startUrl: 'https://nrpzs.uzis.cz/', hostRates: 'nrpzs.uzis.cz=1/s\u0001' },
+		],
+		['a non-string hostRates', { startUrl: 'https://nrpzs.uzis.cz/', hostRates: 5 }],
 		['an overlong hostRates', { startUrl: 'https://nrpzs.uzis.cz/', hostRates: 'a'.repeat(501) }],
 		['no input at all', undefined],
 		['null input', null],
 	])('rejects %s', (_name, raw) => {
 		expect(() => parseActorInput(raw)).toThrow(RangeError);
+	});
+
+	it('accepts several valid host rates', () => {
+		const hostRates = 'nrpzs.uzis.cz=1/s,fixture=10/m:burst=3';
+		expect(parseActorInput({ startUrl: 'https://nrpzs.uzis.cz/', hostRates }).hostRates).toBe(hostRates);
 	});
 
 	it('does not echo the rejected value', () => {
