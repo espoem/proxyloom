@@ -11,8 +11,9 @@ import pytest
 
 from proxyloom_contracts.events import ProviderUpsertedEvent
 from proxyloom_contracts.provider import ProviderRecord
-from proxyloom_normalizer import events, handler, telemetry, upsert
+from proxyloom_normalizer import events, handler, upsert
 from proxyloom_normalizer.settings import Settings
+from proxyloom_runtime.telemetry import context_from_traceparent, current_traceparent
 
 from .support import NATURAL_KEY, TRACE_ID, ingested_event, record_dict, sqs_batch, sqs_message
 
@@ -93,11 +94,27 @@ def _upserted(traceparent: str | None) -> ProviderUpsertedEvent:
 	)
 
 
-def test_dataschema_pins_the_installed_contracts_version() -> None:
+def test_dataschema_follows_the_installed_contracts_version() -> None:
+	"""The URL names the tag `contracts-v<installed version>`; it resolves once the release PR has tagged it."""
 	from importlib.metadata import version
 
-	assert f"contracts-v{version('proxyloom-contracts')}/" in str(_upserted(None).dataschema)
-	assert events.contracts_version() == version("proxyloom-contracts")
+	installed = version("proxyloom-contracts")
+	assert str(_upserted(None).dataschema) == (
+		f"https://raw.githubusercontent.com/espoem/proxyloom/contracts-v{installed}/"
+		"packages/contracts/schema/provider.upserted.v1.json"
+	)
+	assert events.contracts_version() == installed
+
+
+def test_content_hash_binds_the_record_even_if_the_callers_input_is_mutated_later() -> None:
+	data = record_dict()
+	record = ProviderRecord.model_validate(data)
+	before = upsert.compute_content_hash(record)
+	data["specialties"].append("chirurgie")
+	data["address"]["municipality"] = "Brno"
+	assert upsert.compute_content_hash(record) == before
+	with pytest.raises(AttributeError):
+		record.specialties.append("x")  # type: ignore[attr-defined]
 
 
 def test_upserted_event_omits_an_absent_traceparent() -> None:
@@ -106,9 +123,9 @@ def test_upserted_event_omits_an_absent_traceparent() -> None:
 
 def test_current_traceparent_continues_the_incoming_trace() -> None:
 	incoming = f"00-{TRACE_ID}-b7ad6b7169203331-01"
-	ctx = telemetry.context_from_traceparent(incoming)
+	ctx = context_from_traceparent(incoming)
 	with handler.tracer.start_as_current_span("t", context=ctx):
-		emitted = telemetry.current_traceparent()
+		emitted = current_traceparent()
 	assert emitted is not None
 	assert emitted.split("-")[1] == TRACE_ID
 	assert emitted != incoming

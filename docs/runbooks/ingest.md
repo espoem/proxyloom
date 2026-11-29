@@ -13,10 +13,11 @@ podman run -d --name ingest-postgres -p 127.0.0.1:${PG_PORT:-5433}:5432 \
   -e POSTGRES_USER=proxyloom -e POSTGRES_PASSWORD=proxyloom -e POSTGRES_DB=proxyloom \
   docker.io/library/postgres:18.7-alpine
 AWS_ENDPOINT_URL=http://localhost:${FLOCI_PORT} INGEST_TOKEN=dev-ingest-token \
-  scripts/bootstrap-ingest.sh
+  scripts/bootstrap-ingest.sh > "${TMPDIR:-/tmp}/proxyloom-ingest.env"
+cat "${TMPDIR:-/tmp}/proxyloom-ingest.env"
 ```
 
-Set `PROXYLOOM_RESOURCE_SUFFIX=auto` to give every resource a name unique to the run (a failed run then removes what it created). The script prints the queue URLs against the endpoint it was given.
+Every run creates resources with names unique to it (the file lists them as `KEY=value` lines, queue URLs against the endpoint you gave); a failed run removes only what it created. Set `PROXYLOOM_RESOURCE_SUFFIX=<name>` to rerun against fixed names.
 
 ## 2. Migrate the database
 
@@ -31,9 +32,18 @@ DATABASE_URL=postgresql://proxyloom:proxyloom@localhost:${PG_PORT:-5433}/proxylo
 
 ```sh
 cd apps/ingest
+set -a && . "${TMPDIR:-/tmp}/proxyloom-ingest.env" && set +a
 AWS_ENDPOINT_URL=http://localhost:${FLOCI_PORT} AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test \
-  INGEST_TOKEN=dev-ingest-token \
   uv run --no-sync uvicorn proxyloom_ingest.main:app --host 127.0.0.1 --port 8080
+```
+
+The service reads the token from the SSM parameter the bootstrap created and caches it for `TOKEN_CACHE_TTL_SECONDS` (default 300). A batch is `{"crawled_at": <RFC 3339 with offset>, "sequence_start": 0, "records": [...]}`: the producer's crawl time and the record position order the events, and a `crawled_at` more than `MAX_CLOCK_SKEW_SECONDS` (300) ahead of the ingest clock is refused.
+
+From another terminal, send a batch (the token is the one the bootstrap stored):
+
+```sh
+curl -sS -X POST http://127.0.0.1:8080/ingest -H 'x-ingest-token: dev-ingest-token' -H 'content-type: application/json' \
+  -d '{"crawled_at":"2026-11-29T10:00:00+00:00","records":[{"ico":"27082512","place_of_care_id":"P1","name":"Nemocnice","provider_type":"nemocnice","specialties":["interní"],"address":{"region":"Hlavní město Praha","district":"Praha","municipality":"Praha","postal_code":"15000"}}]}'
 ```
 
 Behind a reverse proxy, set `TRUSTED_PROXY_HOPS` to the number of trusted proxies so the rate limit keys on the address the nearest proxy appended to `X-Forwarded-For`. The default 0 ignores the header. Bodies over `MAX_BODY_BYTES` (default 200000) get 413.

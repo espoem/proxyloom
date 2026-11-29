@@ -5,8 +5,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-# EventBridge PutEvents accepts at most 10 entries per call.
-PUT_EVENTS_MAX_ENTRIES = 10
+from proxyloom_runtime.eventbridge import put_events_checked
 
 
 def drain_outbox(conn: Any, natural_key: str, events: Any, event_bus_name: str) -> int:
@@ -33,10 +32,7 @@ def drain_outbox(conn: Any, natural_key: str, events: Any, event_bus_name: str) 
 				}
 				for _id, event_json in rows
 			]
-			for start in range(0, len(entries), PUT_EVENTS_MAX_ENTRIES):
-				response = events.put_events(Entries=entries[start : start + PUT_EVENTS_MAX_ENTRIES])
-				if response.get("FailedEntryCount", 0):
-					raise RuntimeError("EventBridge rejected entries")
+			put_events_checked(events, entries)
 			if rows:
 				cur.execute("UPDATE outbox SET sent_at = now() WHERE id = ANY(%s)", ([row[0] for row in rows],))
 		conn.commit()

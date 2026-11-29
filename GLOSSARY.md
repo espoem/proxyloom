@@ -48,6 +48,7 @@ The domain language of proxyloom. Code, APIs, events, and docs use these terms w
 - **Version row**: a row in `provider_versions` capturing one historical state of a provider Place of care.
 - **Partial batch failure**: an SQS Lambda response listing only the messages that failed, so successful ones are not reprocessed.
 - **Dead-letter queue (DLQ)**: the SQS queue that receives messages after `maxReceiveCount` (3) failed processing attempts.
-- **Ordering key**: the pair (event `time`, event `id`) of the ingest CloudEvent; the normalizer applies an event only when its ordering key is strictly newer than the stored one.
+- **Ordering key**: the pair (event `time`, event `id`) of the ingest CloudEvent, taken from the producer (the run's `crawled_at` and the record position, not any server clock); the normalizer applies an event only when its ordering key is strictly newer than the stored one.
+- **Crawl time**: the `crawled_at` the Actor stamps on a batch, shared by every record of one run.
 - **Outbox**: the `outbox` table in which the normalizer writes `provider.upserted` events in the same transaction as the state change, and marks them sent after EventBridge accepts them.
 - **Trusted proxy hops**: the number of reverse proxies whose `X-Forwarded-For` entry the ingest service believes; 0 ignores the header.

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import time
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -38,10 +39,13 @@ def ingest(pipeline: Pipeline, monkeypatch: pytest.MonkeyPatch) -> TestClient:
 	return TestClient(ingest_main.app)
 
 
-def _post(client: TestClient, name: str, traceparent: str | None = None) -> None:
+CRAWL_BASE = datetime(2026, 11, 29, 10, 0, tzinfo=UTC)
+
+
+def _post(client: TestClient, name: str, traceparent: str | None = None, *, crawl_minute: int = 0) -> None:
 	headers = {"x-ingest-token": TOKEN, **({"traceparent": traceparent} if traceparent else {})}
-	record = record_dict(name)
-	assert client.post("/ingest", headers=headers, json=[record]).status_code == 202
+	body = {"crawled_at": (CRAWL_BASE + timedelta(minutes=crawl_minute)).isoformat(), "records": [record_dict(name)]}
+	assert client.post("/ingest", headers=headers, json=body).status_code == 202
 
 
 def _consume(pipeline: Pipeline, settings: Settings) -> dict[str, Any]:
@@ -85,13 +89,13 @@ def test_pipeline_from_ingest_to_upserted_event(
 	assert query(db, "SELECT current_version, provider_json->>'name' FROM providers") == [(1, "Nemocnice v1")]
 
 	# The same record again: unchanged hash, no new version, no new event.
-	_post(ingest, "Nemocnice v1")
+	_post(ingest, "Nemocnice v1", crawl_minute=1)
 	assert _consume(pipeline, settings)["batchItemFailures"] == []
 	assert _drain_upserted(pipeline, 1) == []
 	assert query(db, "SELECT count(*) FROM provider_versions") == [(1,)]
 
 	# A changed record: version 2 with history kept.
-	_post(ingest, "Nemocnice v2")
+	_post(ingest, "Nemocnice v2", crawl_minute=2)
 	assert _consume(pipeline, settings)["batchItemFailures"] == []
 	[second] = _drain_upserted(pipeline, 1)
 	assert second.data.version == 2
@@ -101,7 +105,7 @@ def test_pipeline_from_ingest_to_upserted_event(
 	]
 	# The raw payload landed in S3 under its content address.
 	keys = [o["Key"] for o in pipeline.client("s3").list_objects_v2(Bucket=pipeline.bucket)["Contents"]]
-	assert len(keys) == 2
+	assert len(keys) == 3  # three posts, three distinct bodies
 	assert all(key.startswith("raw/") for key in keys)
 
 
@@ -117,3 +121,15 @@ def test_a_poison_message_lands_in_the_dlq_after_three_receives(pipeline: Pipeli
 	dead = receive(pipeline, pipeline.dlq, seconds=30)
 	assert dead is not None
 	assert dead["Body"] == "{poison"
+
+
+def test_a_fresher_crawl_wins_whatever_order_the_batches_arrive_in(
+	pipeline: Pipeline, ingest: TestClient, settings: Settings, db: Any
+) -> None:
+	settings = settings.model_copy(update={"aws_endpoint_url": pipeline.endpoint, "event_bus_name": pipeline.bus})
+	_post(ingest, "Fresh crawl", crawl_minute=10)
+	_post(ingest, "Stale crawl", crawl_minute=5)
+	assert _consume(pipeline, settings)["batchItemFailures"] == []
+	assert _consume(pipeline, settings)["batchItemFailures"] == []
+	assert query(db, "SELECT current_version, provider_json->>'name' FROM providers") == [(1, "Fresh crawl")]
+	assert [e.data.provider.name for e in _drain_upserted(pipeline, 1)] == ["Fresh crawl"]

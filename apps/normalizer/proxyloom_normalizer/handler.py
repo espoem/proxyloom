@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from functools import cache
 from typing import Any
 
 import boto3  # type: ignore[import-untyped]
@@ -14,26 +15,28 @@ from proxyloom_contracts.provider import ProviderRecord
 from proxyloom_normalizer.db import connect
 from proxyloom_normalizer.outbox import drain_outbox
 from proxyloom_normalizer.settings import Settings, get_settings
-from proxyloom_normalizer.telemetry import (
-	build_tracer_provider,
-	context_from_traceparent,
-	current_traceparent,
-)
 from proxyloom_normalizer.upsert import IngestedRecord, Outcome, upsert_provider
+from proxyloom_runtime.telemetry import build_tracer_provider, context_from_traceparent, current_traceparent
 
 logger = structlog.get_logger("proxyloom.normalizer")
 
 INGESTED_EVENT_TYPE = "cz.espoem.proxyloom.provider.record.ingested.v1"
 
-tracer_provider = build_tracer_provider()
+tracer_provider = build_tracer_provider("proxyloom-normalizer")
 tracer = tracer_provider.get_tracer("proxyloom.normalizer")
 
 
-def _events_client(settings: Settings) -> Any:
-	kwargs: dict[str, Any] = {"region_name": settings.aws_region}
-	if settings.aws_endpoint_url:
-		kwargs["endpoint_url"] = settings.aws_endpoint_url
+@cache
+def _events_client_for(region: str, endpoint_url: str | None) -> Any:
+	"""One EventBridge client per target for the life of the Lambda execution environment."""
+	kwargs: dict[str, Any] = {"region_name": region}
+	if endpoint_url:
+		kwargs["endpoint_url"] = endpoint_url
 	return boto3.client("events", **kwargs)
+
+
+def _events_client(settings: Settings) -> Any:
+	return _events_client_for(settings.aws_region, settings.aws_endpoint_url)
 
 
 def parse_message(body: str) -> IngestedRecord:

@@ -9,7 +9,7 @@ import time
 from collections import defaultdict, deque
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import structlog
@@ -22,10 +22,11 @@ from pydantic import ValidationError
 
 from proxyloom_contracts.cloudevent import CloudEvent
 from proxyloom_contracts.provider import ProviderRecord
-from proxyloom_ingest.aws import events_client, fetch_ingest_token, put_events_checked, s3_client
+from proxyloom_ingest.aws import events_client, fetch_ingest_token, s3_client
 from proxyloom_ingest.schemas import IngestBatch
 from proxyloom_ingest.settings import get_settings
-from proxyloom_ingest.telemetry import build_tracer_provider, current_traceparent
+from proxyloom_runtime.eventbridge import put_events_checked
+from proxyloom_runtime.telemetry import build_tracer_provider, current_traceparent
 
 logger = structlog.get_logger("proxyloom.ingest")
 
@@ -44,7 +45,7 @@ INGESTED_DATASCHEMA = (
 )
 
 settings = get_settings()
-tracer_provider = build_tracer_provider()
+tracer_provider = build_tracer_provider("proxyloom-ingest")
 tracer = tracer_provider.get_tracer("proxyloom.ingest")
 
 _rate_buckets: dict[str, deque[float]] = defaultdict(deque)
@@ -166,12 +167,14 @@ async def _read_body_capped(request: Request, limit: int) -> bytes:
 	return b"".join(chunks)
 
 
-def _ingested_entry(record: ProviderRecord, event_id: str, now: datetime, traceparent: str | None) -> dict[str, Any]:
+def _ingested_entry(
+	record: ProviderRecord, event_id: str, crawled_at: datetime, traceparent: str | None
+) -> dict[str, Any]:
 	event = CloudEvent[ProviderRecord](
 		id=event_id,
 		source="https://proxyloom/ingest",
 		type=INGESTED_EVENT_TYPE,
-		time=now,
+		time=crawled_at,
 		dataschema=INGESTED_DATASCHEMA,
 		traceparent=traceparent,
 		data=record,
@@ -202,6 +205,9 @@ async def ingest(request: Request) -> JSONResponse:
 	except ValidationError:
 		return _problem(status.HTTP_400_BAD_REQUEST, *PROBLEM_INVALID_INPUT)
 
+	if batch.crawled_at > datetime.now(UTC) + timedelta(seconds=settings.max_clock_skew_seconds):
+		return _problem(status.HTTP_400_BAD_REQUEST, *PROBLEM_INVALID_INPUT)
+
 	# Store raw payload in S3, content-addressed by its bytes.
 	digest = hashlib.sha256(raw).hexdigest()
 	key = f"raw/{digest}.json"
@@ -216,12 +222,11 @@ async def ingest(request: Request) -> JSONResponse:
 			logger.exception("s3_put_failed", error_type=type(exc).__name__)
 			return _problem(status.HTTP_500_INTERNAL_SERVER_ERROR, *PROBLEM_SERVER)
 
-		# One CloudEvent per accepted record. `time` plus the id (digest + position) is the ordering key the
-		# normalizer uses; one timestamp per request keeps a batch ordered by position.
-		now = datetime.now(UTC)
+		# One CloudEvent per accepted record. The ordering key is (time, id) = (the run's crawl time, the record's
+		# position in the run), both supplied by the producer: this instance's clock never decides which record wins.
 		traceparent = current_traceparent()
 		entries = [
-			_ingested_entry(record, f"{digest}-{index:06d}", now, traceparent)
+			_ingested_entry(record, f"{batch.sequence_start + index:012d}-{digest[:16]}", batch.crawled_at, traceparent)
 			for index, record in enumerate(batch.records)
 		]
 		try:

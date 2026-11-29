@@ -25,6 +25,13 @@ class Settings(BaseSettings):
 			"ignores X-Forwarded-For; n takes the n-th entry from the right, which the nearest trusted proxy appended."
 		),
 	)
+	max_clock_skew_seconds: int = Field(
+		default=300,
+		ge=0,
+		le=86_400,
+		description="How far ahead of this clock a batch's crawled_at may be.",
+	)
+	token_cache_ttl_seconds: int = Field(default=300, ge=0, le=3600, description="How long the SSM token is cached.")
 	# One CloudEvent per record must fit the 256 KB EventBridge entry limit, so the body is capped below it.
 	max_body_bytes: int = Field(default=200_000, ge=1, le=5_000_000)
 
