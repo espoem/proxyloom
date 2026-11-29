@@ -2,7 +2,7 @@
 
 from typing import Annotated, Literal
 
-from pydantic import AfterValidator, AnyUrl, AwareDatetime, BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, AnyUrl, AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
 
 
 def validate_ico(value: str) -> str:
@@ -49,7 +49,10 @@ PostalCode = Annotated[
 	),
 ]
 
-NonEmptyStr = Annotated[str, Field(min_length=1)]
+NonEmptyStr = Annotated[
+	str,
+	StringConstraints(strip_whitespace=True, min_length=1, pattern=r"\S"),
+]
 
 NaturalKey = Annotated[
 	str,

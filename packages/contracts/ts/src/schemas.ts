@@ -34,18 +34,21 @@ export const providerRecordV1Schema: JsonSchema = {
 				region: {
 					description: 'Administrative region (Kraj).',
 					minLength: 1,
+					pattern: '\\S',
 					title: 'Region',
 					type: 'string',
 				},
 				district: {
 					description: 'Administrative district (Okres).',
 					minLength: 1,
+					pattern: '\\S',
 					title: 'District',
 					type: 'string',
 				},
 				municipality: {
 					description: 'Municipality or city (Obec).',
 					minLength: 1,
+					pattern: '\\S',
 					title: 'Municipality',
 					type: 'string',
 				},
@@ -59,6 +62,7 @@ export const providerRecordV1Schema: JsonSchema = {
 					anyOf: [
 						{
 							minLength: 1,
+							pattern: '\\S',
 							type: 'string',
 						},
 						{
@@ -73,6 +77,7 @@ export const providerRecordV1Schema: JsonSchema = {
 					anyOf: [
 						{
 							minLength: 1,
+							pattern: '\\S',
 							type: 'string',
 						},
 						{
@@ -102,6 +107,7 @@ export const providerRecordV1Schema: JsonSchema = {
 					anyOf: [
 						{
 							minLength: 1,
+							pattern: '\\S',
 							type: 'string',
 						},
 						{
@@ -165,6 +171,7 @@ export const providerRecordV1Schema: JsonSchema = {
 		name: {
 			description: 'Facility name (NazevZarizeni).',
 			minLength: 1,
+			pattern: '\\S',
 			title: 'Name',
 			type: 'string',
 		},
@@ -172,6 +179,7 @@ export const providerRecordV1Schema: JsonSchema = {
 			anyOf: [
 				{
 					minLength: 1,
+					pattern: '\\S',
 					type: 'string',
 				},
 				{
@@ -185,6 +193,7 @@ export const providerRecordV1Schema: JsonSchema = {
 		provider_type: {
 			description: 'Facility category (DruhZarizeni).',
 			minLength: 1,
+			pattern: '\\S',
 			title: 'Provider Type',
 			type: 'string',
 		},
@@ -192,6 +201,7 @@ export const providerRecordV1Schema: JsonSchema = {
 			description: 'Medical specialties / fields of care (OborPece).',
 			items: {
 				minLength: 1,
+				pattern: '\\S',
 				type: 'string',
 			},
 			minItems: 1,
@@ -202,6 +212,7 @@ export const providerRecordV1Schema: JsonSchema = {
 			description: 'Forms of care (FormaPece), e.g. ambulantní péče.',
 			items: {
 				minLength: 1,
+				pattern: '\\S',
 				type: 'string',
 			},
 			title: 'Care Forms',
@@ -263,18 +274,21 @@ export const providerUpsertedDataV1Schema: JsonSchema = {
 				region: {
 					description: 'Administrative region (Kraj).',
 					minLength: 1,
+					pattern: '\\S',
 					title: 'Region',
 					type: 'string',
 				},
 				district: {
 					description: 'Administrative district (Okres).',
 					minLength: 1,
+					pattern: '\\S',
 					title: 'District',
 					type: 'string',
 				},
 				municipality: {
 					description: 'Municipality or city (Obec).',
 					minLength: 1,
+					pattern: '\\S',
 					title: 'Municipality',
 					type: 'string',
 				},
@@ -288,6 +302,7 @@ export const providerUpsertedDataV1Schema: JsonSchema = {
 					anyOf: [
 						{
 							minLength: 1,
+							pattern: '\\S',
 							type: 'string',
 						},
 						{
@@ -302,6 +317,7 @@ export const providerUpsertedDataV1Schema: JsonSchema = {
 					anyOf: [
 						{
 							minLength: 1,
+							pattern: '\\S',
 							type: 'string',
 						},
 						{
@@ -331,6 +347,7 @@ export const providerUpsertedDataV1Schema: JsonSchema = {
 					anyOf: [
 						{
 							minLength: 1,
+							pattern: '\\S',
 							type: 'string',
 						},
 						{
@@ -394,6 +411,7 @@ export const providerUpsertedDataV1Schema: JsonSchema = {
 				name: {
 					description: 'Facility name (NazevZarizeni).',
 					minLength: 1,
+					pattern: '\\S',
 					title: 'Name',
 					type: 'string',
 				},
@@ -401,6 +419,7 @@ export const providerUpsertedDataV1Schema: JsonSchema = {
 					anyOf: [
 						{
 							minLength: 1,
+							pattern: '\\S',
 							type: 'string',
 						},
 						{
@@ -414,6 +433,7 @@ export const providerUpsertedDataV1Schema: JsonSchema = {
 				provider_type: {
 					description: 'Facility category (DruhZarizeni).',
 					minLength: 1,
+					pattern: '\\S',
 					title: 'Provider Type',
 					type: 'string',
 				},
@@ -421,6 +441,7 @@ export const providerUpsertedDataV1Schema: JsonSchema = {
 					description: 'Medical specialties / fields of care (OborPece).',
 					items: {
 						minLength: 1,
+						pattern: '\\S',
 						type: 'string',
 					},
 					minItems: 1,
@@ -431,6 +452,7 @@ export const providerUpsertedDataV1Schema: JsonSchema = {
 					description: 'Forms of care (FormaPece), e.g. ambulantní péče.',
 					items: {
 						minLength: 1,
+						pattern: '\\S',
 						type: 'string',
 					},
 					title: 'Care Forms',
@@ -465,6 +487,7 @@ export const providerUpsertedDataV1Schema: JsonSchema = {
 				source_name: {
 					description: "Human-readable name of the upstream Source, e.g. 'NRPZS (ÚZIS ČR)'.",
 					minLength: 1,
+					pattern: '\\S',
 					title: 'Source Name',
 					type: 'string',
 				},
@@ -566,18 +589,21 @@ export const providerUpsertedV1Schema: JsonSchema = {
 				region: {
 					description: 'Administrative region (Kraj).',
 					minLength: 1,
+					pattern: '\\S',
 					title: 'Region',
 					type: 'string',
 				},
 				district: {
 					description: 'Administrative district (Okres).',
 					minLength: 1,
+					pattern: '\\S',
 					title: 'District',
 					type: 'string',
 				},
 				municipality: {
 					description: 'Municipality or city (Obec).',
 					minLength: 1,
+					pattern: '\\S',
 					title: 'Municipality',
 					type: 'string',
 				},
@@ -591,6 +617,7 @@ export const providerUpsertedV1Schema: JsonSchema = {
 					anyOf: [
 						{
 							minLength: 1,
+							pattern: '\\S',
 							type: 'string',
 						},
 						{
@@ -605,6 +632,7 @@ export const providerUpsertedV1Schema: JsonSchema = {
 					anyOf: [
 						{
 							minLength: 1,
+							pattern: '\\S',
 							type: 'string',
 						},
 						{
@@ -634,6 +662,7 @@ export const providerUpsertedV1Schema: JsonSchema = {
 					anyOf: [
 						{
 							minLength: 1,
+							pattern: '\\S',
 							type: 'string',
 						},
 						{
@@ -697,6 +726,7 @@ export const providerUpsertedV1Schema: JsonSchema = {
 				name: {
 					description: 'Facility name (NazevZarizeni).',
 					minLength: 1,
+					pattern: '\\S',
 					title: 'Name',
 					type: 'string',
 				},
@@ -704,6 +734,7 @@ export const providerUpsertedV1Schema: JsonSchema = {
 					anyOf: [
 						{
 							minLength: 1,
+							pattern: '\\S',
 							type: 'string',
 						},
 						{
@@ -717,6 +748,7 @@ export const providerUpsertedV1Schema: JsonSchema = {
 				provider_type: {
 					description: 'Facility category (DruhZarizeni).',
 					minLength: 1,
+					pattern: '\\S',
 					title: 'Provider Type',
 					type: 'string',
 				},
@@ -724,6 +756,7 @@ export const providerUpsertedV1Schema: JsonSchema = {
 					description: 'Medical specialties / fields of care (OborPece).',
 					items: {
 						minLength: 1,
+						pattern: '\\S',
 						type: 'string',
 					},
 					minItems: 1,
@@ -734,6 +767,7 @@ export const providerUpsertedV1Schema: JsonSchema = {
 					description: 'Forms of care (FormaPece), e.g. ambulantní péče.',
 					items: {
 						minLength: 1,
+						pattern: '\\S',
 						type: 'string',
 					},
 					title: 'Care Forms',
@@ -800,6 +834,7 @@ export const providerUpsertedV1Schema: JsonSchema = {
 				source_name: {
 					description: "Human-readable name of the upstream Source, e.g. 'NRPZS (ÚZIS ČR)'.",
 					minLength: 1,
+					pattern: '\\S',
 					title: 'Source Name',
 					type: 'string',
 				},
@@ -853,6 +888,7 @@ export const providerUpsertedV1Schema: JsonSchema = {
 		source: {
 			description: 'URI-reference of the producer.',
 			minLength: 1,
+			pattern: '^[^\\s\\x00-\\x1f\\x7f-\\x9f]+(?![\\s\\S])',
 			title: 'Source',
 			type: 'string',
 		},
@@ -880,13 +916,14 @@ export const providerUpsertedV1Schema: JsonSchema = {
 			format: 'uri',
 			minLength: 1,
 			pattern:
-				'^https://raw\\.githubusercontent\\.com/espoem/proxyloom/contracts-v[0-9]+\\.[0-9]+\\.[0-9]+/packages/contracts/schema/provider\\.upserted\\.v1\\.json$',
+				'^https://raw\\.githubusercontent\\.com/espoem/proxyloom/contracts-v(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)/packages/contracts/schema/provider\\.upserted\\.v1\\.json$',
 			title: 'Dataschema',
 			type: 'string',
 		},
 		traceparent: {
 			anyOf: [
 				{
+					pattern: '^[0-9a-f]{2}-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$',
 					type: 'string',
 				},
 				{
@@ -895,6 +932,7 @@ export const providerUpsertedV1Schema: JsonSchema = {
 			],
 			default: null,
 			description: 'W3C trace context (distributed tracing extension).',
+			pattern: '^(?!ff)[0-9a-f]{2}-(?!0{32})[0-9a-f]{32}-(?!0{16})[0-9a-f]{16}-[0-9a-f]{2}(?![\\s\\S])',
 			title: 'Traceparent',
 		},
 		data: {

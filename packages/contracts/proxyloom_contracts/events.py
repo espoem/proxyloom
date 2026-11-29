@@ -22,9 +22,10 @@ PROVIDER_UPSERTED_V1_DATASCHEMA_TEMPLATE: Final = (
 )
 PROVIDER_UPSERTED_V1_DATASCHEMA_PATTERN: Final = (
 	r"^https://raw\.githubusercontent\.com/espoem/proxyloom/"
-	r"contracts-v[0-9]+\.[0-9]+\.[0-9]+/packages/contracts/schema/provider\.upserted\.v1\.json$"
+	r"contracts-v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)/"
+	r"packages/contracts/schema/provider\.upserted\.v1\.json$"
 )
-_SEMVER_RE: Final = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+$")
+_SEMVER_RE: Final = re.compile(r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$")
 _DATASCHEMA_RE: Final = re.compile(PROVIDER_UPSERTED_V1_DATASCHEMA_PATTERN)
 
 
