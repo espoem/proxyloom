@@ -1,0 +1,42 @@
+{
+	"name": "runtime",
+	"$schema": "../../node_modules/nx/schemas/project-schema.json",
+	"projectType": "library",
+	"sourceRoot": "packages/runtime/proxyloom_runtime",
+	"targets": {
+		"lint": {
+			"executor": "@nxlv/python:run-commands",
+			"options": {
+				"command": "uv run --no-sync ruff check . && uv run --no-sync ruff format --check .",
+				"cwd": "{projectRoot}"
+			},
+			"cache": true
+		},
+		"typecheck": {
+			"executor": "@nxlv/python:run-commands",
+			"options": {
+				"command": "uv run --no-sync mypy proxyloom_runtime tests",
+				"cwd": "{projectRoot}"
+			},
+			"cache": true
+		},
+		"test": {
+			"executor": "@nxlv/python:run-commands",
+			"options": {
+				"command": "uv run --no-sync pytest",
+				"cwd": "{projectRoot}"
+			},
+			"cache": true
+		},
+		"build": {
+			"executor": "@nxlv/python:run-commands",
+			"outputs": ["{workspaceRoot}/dist/packages/runtime"],
+			"options": {
+				"command": "uv build --package proxyloom-runtime --out-dir dist/packages/runtime",
+				"cwd": "{workspaceRoot}"
+			},
+			"cache": true
+		}
+	},
+	"tags": ["lang:python", "scope:runtime"]
+}

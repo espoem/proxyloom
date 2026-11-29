@@ -1,0 +1,241 @@
+"""FastAPI application for the ingest service."""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import time
+from collections import defaultdict, deque
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import structlog
+from fastapi import FastAPI, Request, status
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from opentelemetry import propagate
+from opentelemetry.trace import SpanKind
+from pydantic import ValidationError
+
+from proxyloom_contracts.cloudevent import CloudEvent
+from proxyloom_contracts.provider import ProviderRecord
+from proxyloom_ingest.aws import events_client, fetch_ingest_token, s3_client
+from proxyloom_ingest.schemas import IngestBatch
+from proxyloom_ingest.settings import get_settings
+from proxyloom_runtime.eventbridge import put_events_checked
+from proxyloom_runtime.telemetry import build_tracer_provider, current_traceparent
+
+logger = structlog.get_logger("proxyloom.ingest")
+
+PROBLEM_JSON = "application/problem+json"
+
+# Fixed RFC 9457 texts. Values from the request are never echoed back.
+PROBLEM_INVALID_INPUT = ("Invalid input", "The request body is not a valid batch of provider records.")
+PROBLEM_TOO_LARGE = ("Payload too large", "The request body exceeds the size limit.")
+PROBLEM_UNAUTHORIZED = ("Unauthorized", "A valid ingest token is required.")
+PROBLEM_RATE_LIMITED = ("Rate limited", "Too many requests.")
+PROBLEM_SERVER = ("Internal error", "The request could not be processed.")
+
+INGESTED_EVENT_TYPE = "cz.espoem.proxyloom.provider.record.ingested.v1"
+INGESTED_DATASCHEMA = (
+	"https://raw.githubusercontent.com/espoem/proxyloom/main/packages/contracts/schema/provider.record.v1.json"
+)
+
+settings = get_settings()
+tracer_provider = build_tracer_provider("proxyloom-ingest")
+tracer = tracer_provider.get_tracer("proxyloom.ingest")
+
+_rate_buckets: dict[str, deque[float]] = defaultdict(deque)
+
+
+class PayloadTooLargeError(Exception):
+	pass
+
+
+class BadContentLengthError(Exception):
+	pass
+
+
+def _rate_limit_key(request: Request) -> str:
+	"""Bucket key for the caller. X-Forwarded-For counts only through the explicit trusted-proxy setting."""
+	hops = settings.trusted_proxy_hops
+	if hops > 0:
+		entries = [
+			entry.strip()
+			for line in request.headers.getlist("x-forwarded-for")
+			for entry in line.split(",")
+			if entry.strip()
+		]
+		if len(entries) >= hops:
+			return entries[-hops]
+	if request.client:
+		return request.client.host
+	return "unknown"
+
+
+def _problem(status_code: int, title: str, detail: str) -> JSONResponse:
+	return JSONResponse(
+		status_code=status_code,
+		media_type=PROBLEM_JSON,
+		content={
+			"type": "about:blank",
+			"title": title,
+			"status": status_code,
+			"detail": detail,
+		},
+	)
+
+
+def _check_rate_limit(request: Request) -> bool:
+	key = _rate_limit_key(request)
+	now = time.monotonic()
+	window = 60.0
+	bucket = _rate_buckets[key]
+	while bucket and now - bucket[0] > window:
+		bucket.popleft()
+	if len(bucket) >= settings.rate_limit_per_minute:
+		return False
+	bucket.append(now)
+	return True
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+	yield
+	# Flush buffered spans on every clean shutdown.
+	tracer_provider.shutdown()
+
+
+app = FastAPI(title="proxyloom-ingest", version="0.0.0", lifespan=lifespan)
+
+
+@app.middleware("http")
+async def rate_limit_middleware(request: Request, call_next: Callable[[Request], Any]) -> Any:
+	if request.url.path == "/ingest" and not _check_rate_limit(request):
+		return _problem(status.HTTP_429_TOO_MANY_REQUESTS, *PROBLEM_RATE_LIMITED)
+	response = await call_next(request)
+	return response
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
+	return _problem(status.HTTP_400_BAD_REQUEST, *PROBLEM_INVALID_INPUT)
+
+
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+	logger.exception("unhandled_error", error_type=type(exc).__name__)
+	return _problem(status.HTTP_500_INTERNAL_SERVER_ERROR, *PROBLEM_SERVER)
+
+
+def _is_authenticated(request: Request) -> bool:
+	token = (
+		request.headers.get("x-ingest-token")
+		or request.headers.get("authorization", "").removeprefix("Bearer ").strip()
+	)
+	expected = fetch_ingest_token(settings)
+	if not token or not expected:
+		return False
+	# Compare bytes: compare_digest raises TypeError on non-ASCII str.
+	return hmac.compare_digest(token.encode("utf-8"), expected.encode("utf-8"))
+
+
+@app.get("/health")
+async def health() -> dict[str, str]:
+	return {"status": "ok"}
+
+
+async def _read_body_capped(request: Request, limit: int) -> bytes:
+	"""Read the body, refusing early on a declared Content-Length and again while streaming."""
+	declared = request.headers.get("content-length")
+	if declared is not None:
+		if not (declared.isascii() and declared.isdigit()):
+			raise BadContentLengthError
+		# An absurdly long digit string would hit the int-conversion limit; it is over the cap anyway.
+		if len(declared) > 12 or int(declared) > limit:
+			raise PayloadTooLargeError
+	chunks: list[bytes] = []
+	size = 0
+	async for chunk in request.stream():
+		size += len(chunk)
+		if size > limit:
+			raise PayloadTooLargeError
+		chunks.append(chunk)
+	return b"".join(chunks)
+
+
+def _ingested_entry(
+	record: ProviderRecord, event_id: str, crawled_at: datetime, traceparent: str | None
+) -> dict[str, Any]:
+	event = CloudEvent[ProviderRecord](
+		id=event_id,
+		source="https://proxyloom/ingest",
+		type=INGESTED_EVENT_TYPE,
+		time=crawled_at,
+		dataschema=INGESTED_DATASCHEMA,
+		traceparent=traceparent,
+		data=record,
+	)
+	return {
+		"Source": "cz.espoem.proxyloom.ingest",
+		"DetailType": "provider.record.ingested",
+		"Detail": json.dumps(event.model_dump(mode="json", exclude_none=True)),
+		"EventBusName": settings.event_bus_name,
+	}
+
+
+@app.post("/ingest")
+async def ingest(request: Request) -> JSONResponse:
+	# The rate-limit middleware already ran; authenticate before reading the body.
+	if not _is_authenticated(request):
+		return _problem(status.HTTP_401_UNAUTHORIZED, *PROBLEM_UNAUTHORIZED)
+
+	try:
+		raw = await _read_body_capped(request, settings.max_body_bytes)
+	except PayloadTooLargeError:
+		return _problem(status.HTTP_413_CONTENT_TOO_LARGE, *PROBLEM_TOO_LARGE)
+	except BadContentLengthError:
+		return _problem(status.HTTP_400_BAD_REQUEST, *PROBLEM_INVALID_INPUT)
+
+	try:
+		batch = IngestBatch.model_validate_json(raw)
+	except ValidationError:
+		return _problem(status.HTTP_400_BAD_REQUEST, *PROBLEM_INVALID_INPUT)
+
+	if batch.crawled_at > datetime.now(UTC) + timedelta(seconds=settings.max_clock_skew_seconds):
+		return _problem(status.HTTP_400_BAD_REQUEST, *PROBLEM_INVALID_INPUT)
+
+	# Store raw payload in S3, content-addressed by its bytes.
+	digest = hashlib.sha256(raw).hexdigest()
+	key = f"raw/{digest}.json"
+
+	with tracer.start_as_current_span(
+		"ingest", context=propagate.extract(request.headers), kind=SpanKind.SERVER
+	) as span:
+		span.set_attribute("proxyloom.records", len(batch.records))
+		try:
+			s3_client(settings).put_object(Bucket=settings.s3_bucket, Key=key, Body=raw, ContentType="application/json")
+		except Exception as exc:
+			logger.exception("s3_put_failed", error_type=type(exc).__name__)
+			return _problem(status.HTTP_500_INTERNAL_SERVER_ERROR, *PROBLEM_SERVER)
+
+		# One CloudEvent per accepted record. The ordering key is (time, id) = (the run's crawl time, the record's
+		# position in the run), both supplied by the producer: this instance's clock never decides which record wins.
+		traceparent = current_traceparent()
+		entries = [
+			_ingested_entry(record, f"{batch.sequence_start + index:012d}-{digest[:16]}", batch.crawled_at, traceparent)
+			for index, record in enumerate(batch.records)
+		]
+		try:
+			put_events_checked(events_client(settings), entries)
+		except Exception as exc:
+			logger.exception("eventbridge_put_failed", error_type=type(exc).__name__)
+			return _problem(status.HTTP_500_INTERNAL_SERVER_ERROR, *PROBLEM_SERVER)
+
+	return JSONResponse(
+		status_code=status.HTTP_202_ACCEPTED,
+		content={"accepted": len(batch.records), "s3_key": key},
+	)

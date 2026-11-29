@@ -1,0 +1,50 @@
+{
+	"name": "ingest",
+	"$schema": "../../node_modules/nx/schemas/project-schema.json",
+	"projectType": "application",
+	"sourceRoot": "apps/ingest/proxyloom_ingest",
+	"targets": {
+		"lint": {
+			"executor": "@nxlv/python:run-commands",
+			"options": {
+				"command": "uv run --no-sync ruff check . && uv run --no-sync ruff format --check .",
+				"cwd": "{projectRoot}"
+			},
+			"cache": true
+		},
+		"typecheck": {
+			"executor": "@nxlv/python:run-commands",
+			"options": {
+				"command": "uv run --no-sync mypy proxyloom_ingest tests",
+				"cwd": "{projectRoot}"
+			},
+			"cache": true
+		},
+		"test": {
+			"executor": "@nxlv/python:run-commands",
+			"options": {
+				"command": "uv run --no-sync pytest",
+				"cwd": "{projectRoot}"
+			},
+			"cache": true
+		},
+		"build": {
+			"executor": "@nxlv/python:run-commands",
+			"outputs": ["{workspaceRoot}/dist/apps/ingest"],
+			"options": {
+				"command": "uv build --package proxyloom-ingest --out-dir dist/apps/ingest",
+				"cwd": "{workspaceRoot}"
+			},
+			"cache": true
+		},
+		"integration": {
+			"executor": "@nxlv/python:run-commands",
+			"options": {
+				"command": "uv run --no-sync pytest tests -m integration",
+				"cwd": "{projectRoot}"
+			},
+			"cache": false
+		}
+	},
+	"tags": ["lang:python", "scope:ingest"]
+}

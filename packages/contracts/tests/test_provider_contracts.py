@@ -182,3 +182,31 @@ def test_provider_upserted_dataschema_accepts_good_versions(good_version: str) -
 		f"contracts-v{good_version}/packages/contracts/schema/provider.upserted.v1.json"
 	)
 	assert provider_upserted_dataschema(good_version) == expected
+
+
+def _record_input() -> dict[str, Any]:
+	return {
+		"ico": "27082512",
+		"place_of_care_id": "P1",
+		"name": "Nemocnice",
+		"provider_type": "nemocnice",
+		"specialties": ["interní"],
+		"care_forms": ["ambulantní péče"],
+		"address": {"region": "r", "district": "d", "municipality": "m", "postal_code": "15000"},
+	}
+
+
+def test_nested_collections_are_immutable_and_detached_from_the_input() -> None:
+	data = _record_input()
+	record = ProviderRecord.model_validate(data)
+	before = record.model_dump_json()
+	# The caller mutating its own input afterwards must not change the record.
+	data["specialties"].append("chirurgie")
+	data["care_forms"].clear()
+	assert record.model_dump_json() == before
+	# The record itself exposes no mutators.
+	for field in ("specialties", "care_forms"):
+		assert not hasattr(getattr(record, field), "append")
+	with pytest.raises(ValidationError):
+		record.name = "x"  # type: ignore[misc]
+	assert isinstance(record.specialties, tuple)
