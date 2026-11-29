@@ -9,7 +9,12 @@ requires-python = ">=3.15"
 package = false
 
 [tool.uv.workspace]
-members = ["packages/contracts", "apps/ingest", "apps/normalizer"]
+members = [
+	"packages/contracts",
+	"packages/runtime",
+	"apps/ingest",
+	"apps/normalizer",
+]
 
 [dependency-groups]
 dev = [

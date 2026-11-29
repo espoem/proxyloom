@@ -9,13 +9,15 @@ FROM ${PYTHON_IMAGE} AS build
 COPY --from=uv /uv /usr/local/bin/uv
 ENV UV_PYTHON_DOWNLOADS=never UV_LINK_MODE=copy UV_COMPILE_BYTECODE=1 UV_PROJECT_ENVIRONMENT=/opt/venv
 WORKDIR /workspace
-# Workspace members: the root lock needs each member's pyproject.toml; only ingest and contracts are installed.
+# Workspace members: the root lock needs each member's pyproject.toml; only ingest, contracts and runtime are installed.
 COPY pyproject.toml uv.lock ./
 COPY packages/contracts/pyproject.toml packages/contracts/pyproject.toml
+COPY packages/runtime/pyproject.toml packages/runtime/pyproject.toml
 COPY apps/ingest/pyproject.toml apps/ingest/pyproject.toml
 COPY apps/normalizer/pyproject.toml apps/normalizer/pyproject.toml
 COPY packages/contracts/proxyloom_contracts packages/contracts/proxyloom_contracts
 COPY packages/contracts/schema packages/contracts/schema
+COPY packages/runtime/proxyloom_runtime packages/runtime/proxyloom_runtime
 COPY apps/ingest/proxyloom_ingest apps/ingest/proxyloom_ingest
 RUN uv sync --frozen --no-dev --no-editable --package proxyloom-ingest
 

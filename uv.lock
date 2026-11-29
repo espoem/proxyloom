@@ -7,6 +7,7 @@ members = [
     "proxyloom-contracts",
     "proxyloom-ingest",
     "proxyloom-normalizer",
+    "proxyloom-runtime",
     "proxyloom-workspace",
 ]
 
@@ -659,10 +660,8 @@ dependencies = [
     { name = "boto3" },
     { name = "fastapi" },
     { name = "httpx" },
-    { name = "opentelemetry-api" },
-    { name = "opentelemetry-exporter-otlp-proto-http" },
-    { name = "opentelemetry-sdk" },
     { name = "proxyloom-contracts" },
+    { name = "proxyloom-runtime" },
     { name = "pydantic-settings" },
     { name = "structlog" },
     { name = "uvicorn" },
@@ -673,10 +672,8 @@ requires-dist = [
     { name = "boto3", specifier = "==1.44.13" },
     { name = "fastapi", specifier = "==0.165.0" },
     { name = "httpx", specifier = "==0.29.0" },
-    { name = "opentelemetry-api", specifier = "==1.45.2" },
-    { name = "opentelemetry-exporter-otlp-proto-http", specifier = "==1.45.2" },
-    { name = "opentelemetry-sdk", specifier = "==1.45.2" },
     { name = "proxyloom-contracts", editable = "packages/contracts" },
+    { name = "proxyloom-runtime", editable = "packages/runtime" },
     { name = "pydantic-settings", specifier = "==2.16.3" },
     { name = "structlog", specifier = "==26.1.0" },
     { name = "uvicorn", specifier = "==0.55.0" },
@@ -688,11 +685,9 @@ version = "0.0.0"
 source = { editable = "apps/normalizer" }
 dependencies = [
     { name = "boto3" },
-    { name = "opentelemetry-api" },
-    { name = "opentelemetry-exporter-otlp-proto-http" },
-    { name = "opentelemetry-sdk" },
     { name = "pg8000" },
     { name = "proxyloom-contracts" },
+    { name = "proxyloom-runtime" },
     { name = "pydantic-settings" },
     { name = "structlog" },
 ]
@@ -700,13 +695,28 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "boto3", specifier = "==1.44.13" },
+    { name = "pg8000", specifier = "==1.31.6" },
+    { name = "proxyloom-contracts", editable = "packages/contracts" },
+    { name = "proxyloom-runtime", editable = "packages/runtime" },
+    { name = "pydantic-settings", specifier = "==2.16.3" },
+    { name = "structlog", specifier = "==26.1.0" },
+]
+
+[[package]]
+name = "proxyloom-runtime"
+version = "0.0.0"
+source = { editable = "packages/runtime" }
+dependencies = [
+    { name = "opentelemetry-api" },
+    { name = "opentelemetry-exporter-otlp-proto-http" },
+    { name = "opentelemetry-sdk" },
+]
+
+[package.metadata]
+requires-dist = [
     { name = "opentelemetry-api", specifier = "==1.45.2" },
     { name = "opentelemetry-exporter-otlp-proto-http", specifier = "==1.45.2" },
     { name = "opentelemetry-sdk", specifier = "==1.45.2" },
-    { name = "pg8000", specifier = "==1.31.6" },
-    { name = "proxyloom-contracts", editable = "packages/contracts" },
-    { name = "pydantic-settings", specifier = "==2.16.3" },
-    { name = "structlog", specifier = "==26.1.0" },
 ]
 
 [[package]]
