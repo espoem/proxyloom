@@ -157,3 +157,28 @@ def test_provider_upserted_rejects_wrong_event_type_or_licence() -> None:
 	bad_licence["data"]["attribution"]["licence"] = "MIT"
 	with pytest.raises(ValidationError):
 		ProviderUpsertedEvent.model_validate(bad_licence)
+
+
+def test_non_empty_str_strips_surrounding_whitespace_in_model() -> None:
+	record = ProviderRecord.model_validate(realistic_provider(name=" a "))
+	assert record.name == "a"
+
+
+def test_non_empty_str_rejects_whitespace_only_in_model() -> None:
+	with pytest.raises(ValidationError):
+		ProviderRecord.model_validate(realistic_provider(name="   "))
+
+
+@pytest.mark.parametrize("bad_version", ["01.2.3", "1.02.3", "v1.2.3"])
+def test_provider_upserted_dataschema_rejects_bad_versions(bad_version: str) -> None:
+	with pytest.raises(ValueError):
+		provider_upserted_dataschema(bad_version)
+
+
+@pytest.mark.parametrize("good_version", ["0.1.0", "10.0.0"])
+def test_provider_upserted_dataschema_accepts_good_versions(good_version: str) -> None:
+	expected = (
+		"https://raw.githubusercontent.com/espoem/proxyloom/"
+		f"contracts-v{good_version}/packages/contracts/schema/provider.upserted.v1.json"
+	)
+	assert provider_upserted_dataschema(good_version) == expected

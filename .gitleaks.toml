@@ -1,0 +1,11 @@
+title = "proxyloom gitleaks config"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Allow the example env file"
+paths = [
+	'''(^|/)mise\.local\.toml\.example$''',
+	'''^\.agents/skills/modern-web-guidance/guides/security/client-side-encryption\.md$''',
+]

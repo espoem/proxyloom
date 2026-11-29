@@ -25,3 +25,10 @@ The domain language of proxyloom. Code, APIs, events, and docs use these terms w
 - **Resolved-address check**: the destination policy applied to every address a target name resolves to; the rotator resolves once and connects to the checked address so DNS rebinding cannot swap it.
 - **Generation token**: the circuit breaker's state-epoch number returned by `acquire` and required by `recordSuccess`, `recordFailure` and `releaseProbe`, so a stale result from an earlier state is ignored.
 - **Host bucket**: the GCRA state kept per target host, shared across all ports of that host.
+- **release-please**: the tool that opens release pull requests, versions the product, and creates tags and GitHub Releases from Conventional Commits.
+- **Renovate**: the self-hosted dependency update bot that proposes upgrades through pull requests.
+- **Build provenance**: a signed attestation describing how an artifact was built, verified with `gh attestation verify`.
+- **CodeQL**: static analysis that scans TypeScript, Python and GitHub Actions workflows for security issues.
+- **Trivy**: vulnerability and misconfiguration scanner used for the filesystem.
+- **gitleaks**: secret scanner that detects credentials committed to the repository.
+- **dependency review**: a pull-request check that blocks high-severity vulnerabilities and denied licences in changed dependencies.
