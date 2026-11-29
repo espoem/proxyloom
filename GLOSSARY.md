@@ -40,3 +40,11 @@ The domain language of proxyloom. Code, APIs, events, and docs use these terms w
 - **Trivy**: vulnerability and misconfiguration scanner used for the filesystem.
 - **gitleaks**: secret scanner that detects credentials committed to the repository.
 - **dependency review**: a pull-request check that blocks high-severity vulnerabilities and denied licences in changed dependencies.
+
+- **Ingest token**: the shared secret stored in SSM SecureString that authorizes calls to `/ingest`, compared in constant time.
+- **Raw payload**: the original request body stored verbatim in S3 under a content-addressed key.
+- **Content-addressed key**: an S3 object key derived from the SHA-256 of the stored bytes (`raw/<sha256>.json`).
+- **Normalizer**: the SQS-triggered Lambda that upserts provider records by natural key with content-hash idempotency and emits `provider.upserted`.
+- **Version row**: a row in `provider_versions` capturing one historical state of a provider Place of care.
+- **Partial batch failure**: an SQS Lambda response listing only the messages that failed, so successful ones are not reprocessed.
+- **Dead-letter queue (DLQ)**: the SQS queue that receives messages after `maxReceiveCount` (3) failed processing attempts.
