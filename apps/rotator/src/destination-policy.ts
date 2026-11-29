@@ -135,9 +135,11 @@ function classifyBlockedIpv6(groups: number[]): string | undefined {
 		return 'Unique-local IPv6 destination (fc00::/7) is forbidden by destination policy';
 	}
 
-	const embedded = decodeEmbeddedIpv4(groups);
-	if (embedded) {
-		return classifyBlockedIpv4(embedded);
+	for (const embedded of decodeEmbeddedIpv4(groups)) {
+		const reason = classifyBlockedIpv4(embedded);
+		if (reason) {
+			return reason;
+		}
 	}
 
 	return undefined;
@@ -147,12 +149,15 @@ function ipv4FromGroups(high: number, low: number): [number, number, number, num
 	return [(high >> 8) & 0xff, high & 0xff, (low >> 8) & 0xff, low & 0xff];
 }
 
+type Ipv4Octets = [number, number, number, number];
+
 /**
- * Decodes the IPv4 address embedded in IPv6 transition forms so it can be re-checked:
+ * Decodes the IPv4 addresses embedded in IPv6 transition forms so each can be re-checked:
  * IPv4-mapped `::ffff:0:0/96`, IPv4-compatible `::/96`, SIIT `::ffff:0:0:0/96`, NAT64 `64:ff9b::/96`,
- * and 6to4 `2002::/16`.
+ * 6to4 `2002::/16`, and the RFC 8215 local-use NAT64 prefix `64:ff9b:1::/48`. For the /48 prefix both the
+ * last-32-bits form and the RFC 6052 section 2.2 layout (octets 1-2 after the prefix, `u` octet skipped) are decoded.
  */
-function decodeEmbeddedIpv4(groups: number[]): [number, number, number, number] | undefined {
+function decodeEmbeddedIpv4(groups: number[]): Ipv4Octets[] {
 	const g = (index: number): number => groups[index] ?? 0;
 	const zero = (from: number, to: number): boolean => groups.slice(from, to).every((value) => value === 0);
 
@@ -161,12 +166,15 @@ function decodeEmbeddedIpv4(groups: number[]): [number, number, number, number] 
 	const isSiit = zero(0, 4) && g(4) === 0xffff && g(5) === 0;
 	const isNat64 = g(0) === 0x64 && g(1) === 0xff9b && zero(2, 6);
 	if (isMapped || isCompatible || isSiit || isNat64) {
-		return ipv4FromGroups(g(6), g(7));
+		return [ipv4FromGroups(g(6), g(7))];
+	}
+	if (g(0) === 0x64 && g(1) === 0xff9b && g(2) === 1) {
+		return [ipv4FromGroups(g(6), g(7)), [(g(3) >> 8) & 0xff, g(3) & 0xff, g(4) & 0xff, (g(5) >> 8) & 0xff]];
 	}
 	if (g(0) === 0x2002) {
-		return ipv4FromGroups(g(1), g(2));
+		return [ipv4FromGroups(g(1), g(2))];
 	}
-	return undefined;
+	return [];
 }
 
 function canonicalizePotentialIpHost(bareHost: string): string {

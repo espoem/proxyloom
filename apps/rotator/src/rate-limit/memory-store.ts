@@ -1,6 +1,6 @@
 import { systemClock, type Clock } from '../clock.js';
 import * as z from 'zod/mini';
-import { isPositiveDuration, parseOrThrow } from '../validation.js';
+import { isPositiveDuration, parseOrThrow, boundedInt } from '../validation.js';
 import { computeGcraParameters, evaluateGcra, type GcraState } from './gcra.js';
 import type { RateLimitDecision, RateLimitPolicy, RateLimitStore } from './store.js';
 
@@ -16,7 +16,7 @@ export interface InMemoryRateLimitStoreOptions {
 const DEFAULT_MAX_ENTRIES = 10_000;
 const DEFAULT_SWEEP_INTERVAL_MS = 60_000;
 const storeOptionsSchema = z.object({
-	maxEntries: z.int().check(z.gte(1, { error: 'must be a positive integer' })),
+	maxEntries: boundedInt(1),
 	sweepIntervalMs: z.number().check(z.gte(0, { error: 'must be a non-negative finite number' })),
 });
 const EMPTY_STATE: GcraState = { tatMs: 0, pausedUntilMs: 0 };

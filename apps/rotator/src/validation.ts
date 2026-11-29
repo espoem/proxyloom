@@ -12,14 +12,14 @@ export function parseOrThrow<T extends z.ZodMiniType>(schema: T, value: unknown,
 	return result.data;
 }
 
-/** Integer in `[min, max]`. */
-export function boundedInt(min: number, max: number): z.ZodMiniInt {
-	return z
-		.int()
-		.check(
-			z.gte(min, { error: `must be at least ${min}` }),
-			z.lte(max, { error: `must be at most ${max}` }),
-		) as z.ZodMiniInt;
+/** Integer of at least `min`, and at most `max` when given. */
+export function boundedInt(min: number, max?: number): z.ZodMiniInt {
+	const atLeast = z.gte(min, { error: `must be at least ${min}` });
+	const bounded =
+		max === undefined
+			? z.int().check(atLeast)
+			: z.int().check(atLeast, z.lte(max, { error: `must be at most ${max}` }));
+	return bounded as z.ZodMiniInt;
 }
 
 /** Network port, 1 to 65535. */

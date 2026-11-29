@@ -1,5 +1,14 @@
 import { formatSafeConfigSummary, loadConfig, parseHostRates, parseRateSpec } from './config.js';
 
+const configError = (env: Record<string, string>): string => {
+	try {
+		loadConfig(env);
+	} catch (error) {
+		return String(error);
+	}
+	return '';
+};
+
 describe('parseRateSpec', () => {
 	it('parses per-second, per-minute, and per-hour rates with optional burst', () => {
 		expect(parseRateSpec('1/s')).toEqual({ rate: 1, periodMs: 1_000, burst: 1 });
@@ -129,5 +138,15 @@ describe('loadConfig', () => {
 			rateLimitMode: 'reject',
 			allowDirectWhenEmpty: false,
 		});
+	});
+
+	it('never echoes rate values in config errors', () => {
+		const entry = configError({ ROTATOR_RATE: 'user:s3cret@host=bad' });
+		expect(entry).toContain('ROTATOR_RATE entry at index 0');
+		expect(entry).not.toContain('s3cret');
+		const defaultRate = configError({ ROTATOR_DEFAULT_RATE: 's3cret/x' });
+		expect(defaultRate).toContain('ROTATOR_DEFAULT_RATE');
+		expect(defaultRate).not.toContain('s3cret');
+		expect(configError({ ROTATOR_RATE: 'ok.example=1/s,s3cret=nope' })).not.toContain('s3cret');
 	});
 });

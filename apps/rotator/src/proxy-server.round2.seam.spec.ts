@@ -78,6 +78,7 @@ interface StubServer {
 	readonly port: number;
 	readonly connectTargets: string[];
 	readonly requestUrls: string[];
+	readonly requestHosts: string[];
 	close(): Promise<void>;
 }
 
@@ -89,9 +90,11 @@ interface StubHandlers {
 async function startStub(handlers: StubHandlers): Promise<StubServer> {
 	const connectTargets: string[] = [];
 	const requestUrls: string[] = [];
+	const requestHosts: string[] = [];
 	const sockets = new Set<net.Socket>();
 	const server = http.createServer((req, res) => {
 		requestUrls.push(req.url ?? '');
+		requestHosts.push(req.headers.host ?? '');
 		(handlers.onRequest ?? ((_req, response) => response.writeHead(200).end('stub-ok')))(req, res);
 	});
 	server.on('connect', (req, socket) => {
@@ -106,6 +109,7 @@ async function startStub(handlers: StubHandlers): Promise<StubServer> {
 		port: (server.address() as AddressInfo).port,
 		connectTargets,
 		requestUrls,
+		requestHosts,
 		close: () =>
 			new Promise<void>((resolve) => {
 				server.closeAllConnections();
@@ -206,11 +210,65 @@ describe('Rotator proxy server, second review round', () => {
 			});
 
 			expect((await sendRawConnect(rotator.port, 'public.test:443')).statusCode).toBe(200);
-			expect(upstream.connectTargets).toEqual(['public.test:443']);
+			expect(upstream.connectTargets).toEqual(['93.184.216.34:443']);
 
 			const plain = await proxyGet(rotator.port, 'http://public.test/page');
 			expect(plain.statusCode).toBe(200);
 			expect(plain.body).toBe('stub-ok');
+			expect(upstream.requestUrls).toEqual(['http://93.184.216.34/page']);
+			expect(upstream.requestHosts).toEqual(['public.test']);
+		});
+
+		it('sends the upstream only the checked address, so a rebinding name never reaches it (D2)', async () => {
+			const upstream = await stub();
+			let lookups = 0;
+			const rotator = await startRotator({
+				upstreams: [`http://127.0.0.1:${upstream.port}`],
+				defaultRate: roomyRate,
+				// A rebinding DNS server: public on the first answer, loopback on any later one.
+				resolveHost: async () => {
+					lookups += 1;
+					return lookups === 1 ? ['93.184.216.34'] : ['127.0.0.1'];
+				},
+				logger: quietLogger,
+			});
+
+			expect((await sendRawConnect(rotator.port, 'rebind.test:443')).statusCode).toBe(200);
+			expect(lookups).toBe(1);
+			expect(upstream.connectTargets).toEqual(['93.184.216.34:443']);
+			expect(JSON.stringify(upstream.connectTargets)).not.toContain('rebind');
+		});
+
+		it('brackets an IPv6 checked address in CONNECT and in the absolute-form URL', async () => {
+			const upstream = await stub();
+			const rotator = await startRotator({
+				upstreams: [`http://127.0.0.1:${upstream.port}`],
+				defaultRate: roomyRate,
+				resolveHost: async () => ['2606:4700:4700::1111'],
+				logger: quietLogger,
+			});
+
+			expect((await sendRawConnect(rotator.port, 'v6.test:443')).statusCode).toBe(200);
+			expect(upstream.connectTargets).toEqual(['[2606:4700:4700::1111]:443']);
+			expect((await proxyGet(rotator.port, 'http://v6.test/p')).statusCode).toBe(200);
+			expect(upstream.requestUrls).toEqual(['http://[2606:4700:4700::1111]/p']);
+			expect(upstream.requestHosts).toEqual(['v6.test']);
+		});
+
+		it('drops userinfo from the client target URL before relaying (D7)', async () => {
+			const upstream = await stub();
+			const rotator = await startRotator({
+				upstreams: [`http://127.0.0.1:${upstream.port}`],
+				defaultRate: roomyRate,
+				resolveHost: resolver,
+				logger: quietLogger,
+			});
+
+			const reply = await proxyGet(rotator.port, 'http://user:s3cret@public.test/page');
+			expect(reply.statusCode).toBe(200);
+			expect(upstream.requestUrls).toEqual(['http://93.184.216.34/page']);
+			expect(upstream.requestHosts).toEqual(['public.test']);
+			expect(JSON.stringify(upstream.requestUrls)).not.toContain('s3cret');
 		});
 
 		it('connects to the single resolved address while keeping Host as the name (no second lookup)', async () => {
@@ -310,7 +368,7 @@ describe('Rotator proxy server, second review round', () => {
 
 		const connect = await sendRawConnect(rotator.port, 'busy.example:443');
 		expect(connect.statusCode).toBe(429);
-		expect(upstream.connectTargets).toEqual(['busy.example:443']);
+		expect(upstream.connectTargets).toEqual(['93.184.216.34:443']);
 
 		const plain = await proxyGet(rotator.port, 'http://busy.example/page');
 		expect(plain.statusCode).toBe(429);
@@ -440,10 +498,11 @@ describe('Rotator proxy server, second review round', () => {
 		]);
 	});
 
-	it('F11: a paused client does not make the rotator buffer the response body', async () => {
-		const total = 512 * 1024 * 1024;
+	it('F11: a paused client stops the rotator from reading the target body', async () => {
+		const total = 64 * 1024 * 1024;
 		const chunk = Buffer.alloc(256 * 1024, 97);
 		let produced = 0;
+		let needsDrain = false;
 		const target = http.createServer((_req, res) => {
 			res.writeHead(200, { 'content-length': String(total) });
 			let remaining = total;
@@ -456,7 +515,11 @@ describe('Rotator proxy server, second review round', () => {
 					produced += chunk.length;
 					remaining -= chunk.length;
 					if (!flushed) {
-						res.once('drain', pump);
+						needsDrain = true;
+						res.once('drain', () => {
+							needsDrain = false;
+							pump();
+						});
 						return;
 					}
 				}
@@ -485,13 +548,37 @@ describe('Rotator proxy server, second review round', () => {
 		cleanups.push(async () => {
 			client.destroy();
 		});
+		let received = 0;
+		client.on('data', (data: Buffer) => {
+			received += data.length;
+		});
 		client.write(`GET http://127.0.0.1:${port}/big HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\n\r\n`);
 		client.pause();
 
-		await delay(700);
-		// With backpressure the whole chain stalls at its socket buffers (a few MiB). Without it the
-		// rotator drains the target as fast as loopback allows.
-		expect(produced).toBeLessThan(96 * 1024 * 1024);
+		// Wait for the source to stop moving. The state is judged below, not the time it took to get there.
+		let previous = -1;
+		let stableSamples = 0;
+		while (stableSamples < 8) {
+			await delay(25);
+			stableSamples = produced === previous ? stableSamples + 1 : 0;
+			previous = produced;
+		}
+
+		// With backpressure the source is blocked on 'drain' after a few MiB. A buffering rotator keeps
+		// reading until the whole body is produced, so the source never waits for a drain.
+		expect(needsDrain).toBe(true);
+		expect(produced).toBeLessThan(total / 2);
+
+		client.resume();
+		await new Promise<void>((resolve) => {
+			const poll = setInterval(() => {
+				if (received >= total) {
+					clearInterval(poll);
+					resolve();
+				}
+			}, 25);
+		});
+		expect(produced).toBe(total);
 	});
 
 	it('F13: logs the CONNECT target as host:port, never the raw request target', async () => {

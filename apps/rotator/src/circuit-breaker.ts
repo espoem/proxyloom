@@ -1,11 +1,11 @@
 import * as z from 'zod/mini';
 import { systemClock, type Clock } from './clock.js';
-import { parseOrThrow, positiveNumberSchema } from './validation.js';
+import { parseOrThrow, positiveNumberSchema, boundedInt } from './validation.js';
 
 const breakerOptionsSchema = z.object({
-	failureThreshold: z.int().check(z.gte(1, { error: 'must be a positive integer' })),
+	failureThreshold: boundedInt(1),
 	cooldownMs: positiveNumberSchema,
-	halfOpenMaxProbes: z.int().check(z.gte(1, { error: 'must be a positive integer' })),
+	halfOpenMaxProbes: boundedInt(1),
 });
 
 export type CircuitState = 'closed' | 'half-open' | 'open';

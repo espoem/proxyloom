@@ -50,8 +50,9 @@ function rateSpecSchema(defaultBurst: number) {
 	return z.pipe(decoded, rateLimitPolicySchema);
 }
 
-export function parseRateSpec(spec: string, defaultBurst = 1): RateLimitPolicy {
-	return parseOrThrow(rateSpecSchema(defaultBurst), spec, `Invalid rate spec "${spec}"`);
+/** `label` names the variable in the error; the rate text itself is never echoed. */
+export function parseRateSpec(spec: string, defaultBurst = 1, label = 'Invalid rate spec'): RateLimitPolicy {
+	return parseOrThrow(rateSpecSchema(defaultBurst), spec, label);
 }
 
 /** One `ROTATOR_RATE` entry, `<host>=<rate>`. A `host:port` key is refused: a rate covers all ports of the host. */
@@ -84,12 +85,12 @@ export function parseHostRates(raw: string | undefined, defaultBurst = 1): Map<s
 	}
 
 	const entrySchema = hostRateEntrySchema(defaultBurst);
-	for (const part of raw.split(',')) {
+	for (const [index, part] of raw.split(',').entries()) {
 		const entry = part.trim();
 		if (!entry) {
 			continue;
 		}
-		const { host, spec } = parseOrThrow(entrySchema, entry, `Invalid ROTATOR_RATE entry "${entry}"`);
+		const { host, spec } = parseOrThrow(entrySchema, entry, `Invalid ROTATOR_RATE entry at index ${index}`);
 		map.set(normalizeHost(host), spec);
 	}
 
@@ -175,7 +176,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): RotatorConfig 
 	const port = readEnv(env, 'ROTATOR_PORT', intEnvSchema(0, 65_535), 8080);
 	const defaultBurst = readEnv(env, 'ROTATOR_DEFAULT_BURST', intEnvSchema(1, 10_000), 1);
 	const defaultRateRaw = env['ROTATOR_DEFAULT_RATE']?.trim() || '5/s';
-	const defaultRate = parseRateSpec(defaultRateRaw, defaultBurst);
+	const defaultRate = parseRateSpec(defaultRateRaw, defaultBurst, 'Invalid ROTATOR_DEFAULT_RATE');
 	const hostRates = parseHostRates(env['ROTATOR_RATE'], defaultBurst);
 	const upstreams = resolveUpstreams(env);
 	const allowDirectWhenEmpty = readEnv(env, 'ROTATOR_ALLOW_DIRECT', booleanEnvSchema, true);

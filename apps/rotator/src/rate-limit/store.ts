@@ -1,5 +1,5 @@
 import * as z from 'zod/mini';
-import { parseOrThrow, positiveNumberSchema } from '../validation.js';
+import { parseOrThrow, positiveNumberSchema, boundedInt } from '../validation.js';
 
 export interface RateLimitPolicy {
 	/** Requests permitted per `periodMs` (must be > 0). */
@@ -41,7 +41,7 @@ export interface RateLimitStore {
 export const rateLimitPolicySchema = z.object({
 	rate: positiveNumberSchema,
 	periodMs: positiveNumberSchema,
-	burst: z.int().check(z.gte(1, { error: 'must be an integer >= 1' })),
+	burst: boundedInt(1),
 });
 
 export function validateRateLimitPolicy(policy: RateLimitPolicy): void {

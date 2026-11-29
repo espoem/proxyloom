@@ -219,6 +219,13 @@ function parseConnectTarget(authority: string | undefined): ParsedTarget | undef
 	return { host, port };
 }
 
+/** `url` with its host replaced by the already-checked address; the caller keeps the name in `Host`. */
+function withPinnedHost(url: URL, address: string): URL {
+	const pinned = new URL(url.href);
+	pinned.hostname = net.isIPv6(address) ? `[${address}]` : address;
+	return pinned;
+}
+
 function parseHttpTarget(targetUrl: URL): ParsedTarget {
 	const defaultPort = targetUrl.protocol === 'https:' ? 443 : 80;
 	const port = targetUrl.port ? Number(targetUrl.port) : defaultPort;
@@ -374,7 +381,8 @@ export function createRotatorProxyServer(options: RotatorProxyServerOptions = {}
 	 */
 	function relayThroughUpstream(
 		upstream: UpstreamHandle,
-		targetUrl: URL,
+		requestUrl: URL,
+		hostHeader: string,
 		method: string,
 		headers: http.OutgoingHttpHeaders,
 		body: Buffer | undefined,
@@ -386,12 +394,12 @@ export function createRotatorProxyServer(options: RotatorProxyServerOptions = {}
 				relayHeaders[name] = Array.isArray(value) ? value : String(value);
 			}
 		}
-		relayHeaders['host'] = targetUrl.host;
+		relayHeaders['host'] = hostHeader;
 		const proxyAuth = buildProxyAuthHeader(new URL(upstream.url));
 		if (proxyAuth) {
 			relayHeaders['proxy-authorization'] = proxyAuth;
 		}
-		return getRelayPool(upstream).request({ path: targetUrl.href, method, headers: relayHeaders, body, signal });
+		return getRelayPool(upstream).request({ path: requestUrl.href, method, headers: relayHeaders, body, signal });
 	}
 
 	function getDispatcher(lease: UpstreamAcquisition | undefined): Dispatcher {
@@ -512,6 +520,10 @@ export function createRotatorProxyServer(options: RotatorProxyServerOptions = {}
 			return;
 		}
 
+		// Client-supplied userinfo is dropped: it would reach the upstream's request line and logs.
+		targetUrl.username = '';
+		targetUrl.password = '';
+
 		if (targetUrl.protocol !== 'http:' && targetUrl.protocol !== 'https:') {
 			metrics.recordRequest({
 				serverAddress: normalizeHost(targetUrl.hostname) || 'unknown',
@@ -538,8 +550,9 @@ export function createRotatorProxyServer(options: RotatorProxyServerOptions = {}
 			}
 		});
 
+		// The checked address sent to an upstream proxy instead of the name, so it cannot resolve the name again.
+		let pinnedAddress: string | undefined;
 		if (pool.size > 0 && !allowPrivateTargets) {
-			// An upstream proxy resolves the name itself, so check what the name resolves to before sending.
 			let resolved: ResolvedTarget;
 			try {
 				resolved = await resolveTarget(target.host);
@@ -557,7 +570,9 @@ export function createRotatorProxyServer(options: RotatorProxyServerOptions = {}
 				refuseHttp(res, req, target, resolved.reason);
 				return;
 			}
+			pinnedAddress = resolved.addresses[0];
 		}
+		const upstreamUrl = pinnedAddress ? withPinnedHost(targetUrl, pinnedAddress) : targetUrl;
 
 		let bodyBuffer: Buffer | undefined;
 		try {
@@ -647,15 +662,16 @@ export function createRotatorProxyServer(options: RotatorProxyServerOptions = {}
 						lease && targetUrl.protocol === 'http:'
 							? await relayThroughUpstream(
 									lease.upstream,
-									targetUrl,
+									upstreamUrl,
+									targetUrl.host,
 									method,
 									outboundHeaders,
 									bodyBuffer,
 									abortController.signal,
 								)
-							: await undiciRequest(targetUrl, {
+							: await undiciRequest(lease ? upstreamUrl : targetUrl, {
 									method,
-									headers: outboundHeaders,
+									headers: lease ? { ...outboundHeaders, host: targetUrl.host } : outboundHeaders,
 									body: bodyBuffer,
 									dispatcher: getDispatcher(lease),
 									signal: abortController.signal,
@@ -1106,7 +1122,8 @@ export function createRotatorProxyServer(options: RotatorProxyServerOptions = {}
 				try {
 					const result = await openConnectViaUpstream(
 						acquired.upstream,
-						target.host,
+						// The checked address, not the name: the upstream must not resolve the name again.
+						!directEgress && resolved?.allowed ? (resolved.addresses[0] ?? target.host) : target.host,
 						target.port,
 						abortController.signal,
 					);
