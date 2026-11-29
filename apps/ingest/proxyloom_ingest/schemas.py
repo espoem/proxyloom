@@ -1,0 +1,25 @@
+"""Request schema for /ingest."""
+
+from typing import Final
+
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
+
+from proxyloom_contracts.provider import ProviderRecord
+
+MAX_RECORDS: Final = 100
+# A position is a 12-digit counter in the event id, which sorts as text.
+MAX_POSITION: Final = 10**12 - 1 - MAX_RECORDS
+
+
+class IngestBatch(BaseModel):
+	"""A batch of provider.record.v1 records from one Actor run.
+
+	`crawled_at` (the run's crawl time, timezone required) and the record position `sequence_start + index` are the
+	producer-side ordering key. The ingesting instance's clock plays no part in it.
+	"""
+
+	model_config = ConfigDict(frozen=True, extra="forbid")
+
+	crawled_at: AwareDatetime
+	sequence_start: int = Field(default=0, ge=0, le=MAX_POSITION)
+	records: tuple[ProviderRecord, ...] = Field(min_length=1, max_length=MAX_RECORDS)

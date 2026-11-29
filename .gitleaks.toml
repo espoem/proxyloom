@@ -4,8 +4,9 @@ title = "proxyloom gitleaks config"
 useDefault = true
 
 [allowlist]
-description = "Allow the example env file"
+description = "Allow the example env file and the documented local-only dev ingest token"
 paths = [
 	'''(^|/)mise\.local\.toml\.example$''',
 	'''^\.agents/skills/modern-web-guidance/guides/security/client-side-encryption\.md$''',
 ]
+regexes = ['''^dev-ingest-token$''']

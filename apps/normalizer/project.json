@@ -1,0 +1,50 @@
+{
+	"name": "normalizer",
+	"$schema": "../../node_modules/nx/schemas/project-schema.json",
+	"projectType": "application",
+	"sourceRoot": "apps/normalizer/proxyloom_normalizer",
+	"targets": {
+		"lint": {
+			"executor": "@nxlv/python:run-commands",
+			"options": {
+				"command": "uv run --no-sync ruff check . && uv run --no-sync ruff format --check .",
+				"cwd": "{projectRoot}"
+			},
+			"cache": true
+		},
+		"typecheck": {
+			"executor": "@nxlv/python:run-commands",
+			"options": {
+				"command": "uv run --no-sync mypy proxyloom_normalizer tests",
+				"cwd": "{projectRoot}"
+			},
+			"cache": true
+		},
+		"test": {
+			"executor": "@nxlv/python:run-commands",
+			"options": {
+				"command": "uv run --no-sync pytest",
+				"cwd": "{projectRoot}"
+			},
+			"cache": true
+		},
+		"build": {
+			"executor": "@nxlv/python:run-commands",
+			"outputs": ["{workspaceRoot}/dist/apps/normalizer"],
+			"options": {
+				"command": "uv build --package proxyloom-normalizer --out-dir dist/apps/normalizer",
+				"cwd": "{workspaceRoot}"
+			},
+			"cache": true
+		},
+		"integration": {
+			"executor": "@nxlv/python:run-commands",
+			"options": {
+				"command": "uv run --no-sync pytest tests/integration -m integration -o addopts=\"\"",
+				"cwd": "{projectRoot}"
+			},
+			"cache": false
+		}
+	},
+	"tags": ["lang:python", "scope:normalizer"]
+}

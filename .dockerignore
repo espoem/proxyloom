@@ -1,0 +1,12 @@
+**
+!pyproject.toml
+!uv.lock
+!packages/contracts/pyproject.toml
+!packages/contracts/proxyloom_contracts
+!packages/contracts/schema
+!packages/runtime/pyproject.toml
+!packages/runtime/proxyloom_runtime
+!apps/ingest/pyproject.toml
+!apps/ingest/proxyloom_ingest
+!apps/normalizer/pyproject.toml
+**/__pycache__

@@ -9,7 +9,12 @@ requires-python = ">=3.15"
 package = false
 
 [tool.uv.workspace]
-members = ["packages/contracts"]
+members = [
+	"packages/contracts",
+	"packages/runtime",
+	"apps/ingest",
+	"apps/normalizer",
+]
 
 [dependency-groups]
 dev = [
@@ -17,6 +22,7 @@ dev = [
 	"mypy==2.4.1",
 	"pytest==9.2.0",
 	"pytest-cov==7.1.0",
+	"testcontainers==4.15.0",
 	"ruff==0.17.6",
 	"types-jsonschema==4.26.0.20261006",
 ]
