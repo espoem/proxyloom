@@ -8,6 +8,10 @@ on:
 # Renovate acts with RENOVATE_TOKEN, so the workflow token needs no scopes.
 permissions: {}
 
+concurrency:
+  group: renovate-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   renovate:
     name: Renovate
@@ -20,6 +24,6 @@ jobs:
           RENOVATE_REPOSITORIES: espoem/proxyloom
           RENOVATE_ONBOARDING: 'false'
           RENOVATE_REQUIRE_CONFIG: required
-          RENOVATE_SECRETS: ${{ format('{{"GITHUB_PACKAGES_TOKEN":"{0}"}}', secrets.RENOVATE_GITHUB_PACKAGES_TOKEN) }}
+          RENOVATE_SECRETS: ${{ format('{{"GITHUB_PACKAGES_TOKEN":"{0}"}}', secrets.RENOVATE_GITHUB_PACKAGES_TOKEN) }} # zizmor: ignore[secrets-outside-env] repository secret read only by this scheduled job; moving it into a branch-restricted environment is tracked in pending-owner (needs a repo setting)
         with:
-          token: ${{ secrets.RENOVATE_TOKEN }}
+          token: ${{ secrets.RENOVATE_TOKEN }} # zizmor: ignore[secrets-outside-env] repository secret read only by this scheduled job; moving it into a branch-restricted environment is tracked in pending-owner (needs a repo setting)

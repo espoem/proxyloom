@@ -29,6 +29,7 @@ local linters = new Mapping<String, Step> {
 	["taplo"] = (Builtins.taplo_format) { exclude = vendored }
 	["yamlfmt"] = (Builtins.yamlfmt) { exclude = vendored }
 	["hadolint"] = (Builtins.hadolint) { exclude = vendored }
+	["zizmor"] = Builtins.zizmor
 }
 
 hooks {

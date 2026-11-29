@@ -69,11 +69,22 @@ jobs:
           pnpm exec nx run contracts:generate
           git diff --exit-code packages/contracts
           test -z "$(git status --porcelain packages/contracts)"
+      - name: Package checks (publint, attw, wheel)
+        run: |
+          pnpm exec nx run contracts-ts:package-check
+          pnpm exec nx run contracts:wheel-check
       - name: Linters and formatters (same as the pre-commit hook)
         run: hk check --all
       - name: Commit messages follow Conventional Commits
         if: github.event_name == 'pull_request'
-        run: pnpm exec commitlint --from "${{ github.event.pull_request.base.sha }}" --to "${{ github.event.pull_request.head.sha }}"
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          if ! [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]]; then echo "invalid base sha" >&2; exit 1; fi
+          if ! [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]; then echo "invalid head sha" >&2; exit 1; fi
+          pnpm exec commitlint --from "$BASE_SHA" --to "$HEAD_SHA"
 
   consumer-contracts:
     name: consumer-driven contract checks
