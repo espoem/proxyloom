@@ -1,0 +1,42 @@
+{
+	// Repository configuration only. Global options (repositories, onboarding, requireConfig, secrets)
+	// are set as RENOVATE_* variables in .github/workflows/renovate.yml.
+	$schema: 'https://docs.renovatebot.com/renovate-schema.json',
+	extends: ['config:recommended', 'helpers:pinGitHubActionDigests'],
+	// Managers (npm with pnpm, pep621/uv, mise, github-actions) use their default file patterns.
+	// Newest majors ship as separate PRs (the default); minors and patches are grouped, weekly.
+	packageRules: [
+		{
+			matchUpdateTypes: ['minor', 'patch'],
+			groupName: 'dependencies (non-major)',
+			schedule: ['before 6am on monday'],
+		},
+		// One PR per tool that is pinned in more than one place.
+		{
+			matchDepNames: ['pnpm'],
+			groupName: 'pnpm',
+		},
+		{
+			matchDepNames: ['trivy', 'aqua:aquasecurity/trivy', 'aquasecurity/trivy'],
+			groupName: 'trivy',
+		},
+	],
+	customManagers: [
+		{
+			// The trivy-action `version:` input mirrors the trivy pin in mise.toml.
+			customType: 'regex',
+			managerFilePatterns: ['/^\\.github/workflows/security\\.yml$/'],
+			matchStrings: ['version: v(?<currentValue>\\d+\\.\\d+\\.\\d+)'],
+			depNameTemplate: 'aquasecurity/trivy',
+			datasourceTemplate: 'github-releases',
+			extractVersionTemplate: '^v(?<version>.+)$',
+		},
+	],
+	hostRules: [
+		{
+			matchHost: 'npm.pkg.github.com',
+			hostType: 'npm',
+			token: '{{ secrets.GITHUB_PACKAGES_TOKEN }}',
+		},
+	],
+}

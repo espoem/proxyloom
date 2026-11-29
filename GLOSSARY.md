@@ -14,3 +14,10 @@ The domain language of proxyloom. Code, APIs, events, and docs use these terms w
 - **Content hash**: a lowercase SHA-256 hex digest (`sha256:<64 hex chars>`) of the canonical normalized record payload; identical hashes cause the normalizer to skip unchanged reruns without emitting duplicate events.
 - **Version (record)**: a monotonically increasing integer starting at `1` that increments each time a record's Content hash changes, giving every historical state an ordered sequence number.
 - **provider.upserted**: the CloudEvent (`cz.espoem.proxyloom.provider.upserted.v1`) emitted by the proxyloom normalizer whenever a Provider Place of care is created or its Content hash changes, carrying the Natural key, record Version, Content hash, normalized ProviderRecord, and Source attribution (`CC BY 4.0`).
+- **release-please**: the tool that opens release pull requests, versions the product, and creates tags and GitHub Releases from Conventional Commits.
+- **Renovate**: the self-hosted dependency update bot that proposes upgrades through pull requests.
+- **Build provenance**: a signed attestation describing how an artifact was built, verified with `gh attestation verify`.
+- **CodeQL**: static analysis that scans TypeScript, Python and GitHub Actions workflows for security issues.
+- **Trivy**: vulnerability and misconfiguration scanner used for the filesystem.
+- **gitleaks**: secret scanner that detects credentials committed to the repository.
+- **dependency review**: a pull-request check that blocks high-severity vulnerabilities and denied licences in changed dependencies.
