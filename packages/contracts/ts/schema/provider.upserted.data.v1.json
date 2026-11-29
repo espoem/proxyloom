@@ -50,7 +50,7 @@
 				},
 				"postal_code": {
 					"description": "Normalized 5-digit Czech postal code (PSČ).",
-					"pattern": "^[0-9]{5}$",
+					"pattern": "^[0-9]{5}(?![\\s\\S])",
 					"title": "Postal Code",
 					"type": "string"
 				},
@@ -117,7 +117,7 @@
 				"email": {
 					"anyOf": [
 						{
-							"pattern": "^[^@\\s\\x00-\\x1f\\x7f-\\x9f]+@[^@\\s\\x00-\\x1f\\x7f-\\x9f]+\\.[^@\\s\\x00-\\x1f\\x7f-\\x9f]+$",
+							"pattern": "^[^@\\s\\x00-\\x1f\\x7f-\\x9f]+@[^@\\s\\x00-\\x1f\\x7f-\\x9f]+\\.[^@\\s\\x00-\\x1f\\x7f-\\x9f]+(?![\\s\\S])",
 							"type": "string"
 						},
 						{
@@ -153,7 +153,7 @@
 			"properties": {
 				"ico": {
 					"description": "Czech 8-digit business registration number (IČO) with a valid modulo-11 checksum.",
-					"pattern": "^[0-9]{8}$",
+					"pattern": "^[0-9]{8}(?![\\s\\S])",
 					"title": "Ico",
 					"type": "string",
 					"x-checksum": "ico-mod11"
@@ -162,7 +162,7 @@
 					"description": "NRPZS place-of-care identifier (MistoPoskytovaniId).",
 					"maxLength": 64,
 					"minLength": 1,
-					"pattern": "^[A-Za-z0-9_-]+$",
+					"pattern": "^[A-Za-z0-9_-]+(?![\\s\\S])",
 					"title": "Place Of Care Id",
 					"type": "string"
 				},
@@ -287,7 +287,7 @@
 	"properties": {
 		"natural_key": {
 			"description": "Canonical entity key combining source, IČO, and place-of-care ID.",
-			"pattern": "^nrpzs:[0-9]{8}:[A-Za-z0-9_-]+$",
+			"pattern": "^nrpzs:[0-9]{8}:[A-Za-z0-9_-]+(?![\\s\\S])",
 			"title": "Natural Key",
 			"type": "string"
 		},
@@ -299,7 +299,7 @@
 		},
 		"content_hash": {
 			"description": "Lowercase SHA-256 hex digest of the canonical normalized provider payload.",
-			"pattern": "^sha256:[0-9a-f]{64}$",
+			"pattern": "^sha256:[0-9a-f]{64}(?![\\s\\S])",
 			"title": "Content Hash",
 			"type": "string"
 		},

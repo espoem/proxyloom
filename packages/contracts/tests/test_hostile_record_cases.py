@@ -9,6 +9,10 @@ import pytest
 from pydantic import ValidationError
 
 from proxyloom_contracts import ProviderRecord
+from scripts.validate_examples import load_validator
+
+SCHEMA_PATH = Path(__file__).parent.parent / "schema" / "provider.record.v1.json"
+JSON_SCHEMA = load_validator(SCHEMA_PATH)
 
 TABLE: dict[str, Any] = json.loads((Path(__file__).parent / "hostile_record_cases.json").read_text(encoding="utf-8"))
 
@@ -44,3 +48,11 @@ def test_pydantic_agrees_with_the_table(case: dict[str, Any]) -> None:
 	for dotted, value in case["set"].items():
 		node, leaf = _walk(stored, dotted)
 		assert node[leaf] == value
+
+
+@pytest.mark.parametrize("case", TABLE["cases"], ids=[case["name"] for case in TABLE["cases"]])
+def test_python_jsonschema_agrees_with_the_table(case: dict[str, Any]) -> None:
+	"""The published schema, read by python-jsonschema (Draft 2020-12, format checking on), gives the same verdict."""
+	record = build_record(case)
+	errors = list(JSON_SCHEMA.iter_errors(record))
+	assert (not errors) is case["valid"], [error.message for error in errors]

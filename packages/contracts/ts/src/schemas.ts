@@ -54,7 +54,7 @@ export const providerRecordV1Schema: JsonSchema = {
 				},
 				postal_code: {
 					description: 'Normalized 5-digit Czech postal code (PSČ).',
-					pattern: '^[0-9]{5}$',
+					pattern: '^[0-9]{5}(?![\\s\\S])',
 					title: 'Postal Code',
 					type: 'string',
 				},
@@ -122,7 +122,7 @@ export const providerRecordV1Schema: JsonSchema = {
 					anyOf: [
 						{
 							pattern:
-								'^[^@\\s\\x00-\\x1f\\x7f-\\x9f]+@[^@\\s\\x00-\\x1f\\x7f-\\x9f]+\\.[^@\\s\\x00-\\x1f\\x7f-\\x9f]+$',
+								'^[^@\\s\\x00-\\x1f\\x7f-\\x9f]+@[^@\\s\\x00-\\x1f\\x7f-\\x9f]+\\.[^@\\s\\x00-\\x1f\\x7f-\\x9f]+(?![\\s\\S])',
 							type: 'string',
 						},
 						{
@@ -158,7 +158,7 @@ export const providerRecordV1Schema: JsonSchema = {
 	properties: {
 		ico: {
 			description: 'Czech 8-digit business registration number (IČO) with a valid modulo-11 checksum.',
-			pattern: '^[0-9]{8}$',
+			pattern: '^[0-9]{8}(?![\\s\\S])',
 			title: 'Ico',
 			type: 'string',
 			'x-checksum': 'ico-mod11',
@@ -167,7 +167,7 @@ export const providerRecordV1Schema: JsonSchema = {
 			description: 'NRPZS place-of-care identifier (MistoPoskytovaniId).',
 			maxLength: 64,
 			minLength: 1,
-			pattern: '^[A-Za-z0-9_-]+$',
+			pattern: '^[A-Za-z0-9_-]+(?![\\s\\S])',
 			title: 'Place Of Care Id',
 			type: 'string',
 		},
@@ -297,7 +297,7 @@ export const providerUpsertedDataV1Schema: JsonSchema = {
 				},
 				postal_code: {
 					description: 'Normalized 5-digit Czech postal code (PSČ).',
-					pattern: '^[0-9]{5}$',
+					pattern: '^[0-9]{5}(?![\\s\\S])',
 					title: 'Postal Code',
 					type: 'string',
 				},
@@ -365,7 +365,7 @@ export const providerUpsertedDataV1Schema: JsonSchema = {
 					anyOf: [
 						{
 							pattern:
-								'^[^@\\s\\x00-\\x1f\\x7f-\\x9f]+@[^@\\s\\x00-\\x1f\\x7f-\\x9f]+\\.[^@\\s\\x00-\\x1f\\x7f-\\x9f]+$',
+								'^[^@\\s\\x00-\\x1f\\x7f-\\x9f]+@[^@\\s\\x00-\\x1f\\x7f-\\x9f]+\\.[^@\\s\\x00-\\x1f\\x7f-\\x9f]+(?![\\s\\S])',
 							type: 'string',
 						},
 						{
@@ -401,7 +401,7 @@ export const providerUpsertedDataV1Schema: JsonSchema = {
 			properties: {
 				ico: {
 					description: 'Czech 8-digit business registration number (IČO) with a valid modulo-11 checksum.',
-					pattern: '^[0-9]{8}$',
+					pattern: '^[0-9]{8}(?![\\s\\S])',
 					title: 'Ico',
 					type: 'string',
 					'x-checksum': 'ico-mod11',
@@ -410,7 +410,7 @@ export const providerUpsertedDataV1Schema: JsonSchema = {
 					description: 'NRPZS place-of-care identifier (MistoPoskytovaniId).',
 					maxLength: 64,
 					minLength: 1,
-					pattern: '^[A-Za-z0-9_-]+$',
+					pattern: '^[A-Za-z0-9_-]+(?![\\s\\S])',
 					title: 'Place Of Care Id',
 					type: 'string',
 				},
@@ -535,7 +535,7 @@ export const providerUpsertedDataV1Schema: JsonSchema = {
 	properties: {
 		natural_key: {
 			description: 'Canonical entity key combining source, IČO, and place-of-care ID.',
-			pattern: '^nrpzs:[0-9]{8}:[A-Za-z0-9_-]+$',
+			pattern: '^nrpzs:[0-9]{8}:[A-Za-z0-9_-]+(?![\\s\\S])',
 			title: 'Natural Key',
 			type: 'string',
 		},
@@ -547,7 +547,7 @@ export const providerUpsertedDataV1Schema: JsonSchema = {
 		},
 		content_hash: {
 			description: 'Lowercase SHA-256 hex digest of the canonical normalized provider payload.',
-			pattern: '^sha256:[0-9a-f]{64}$',
+			pattern: '^sha256:[0-9a-f]{64}(?![\\s\\S])',
 			title: 'Content Hash',
 			type: 'string',
 		},
@@ -615,7 +615,7 @@ export const providerUpsertedV1Schema: JsonSchema = {
 				},
 				postal_code: {
 					description: 'Normalized 5-digit Czech postal code (PSČ).',
-					pattern: '^[0-9]{5}$',
+					pattern: '^[0-9]{5}(?![\\s\\S])',
 					title: 'Postal Code',
 					type: 'string',
 				},
@@ -683,7 +683,7 @@ export const providerUpsertedV1Schema: JsonSchema = {
 					anyOf: [
 						{
 							pattern:
-								'^[^@\\s\\x00-\\x1f\\x7f-\\x9f]+@[^@\\s\\x00-\\x1f\\x7f-\\x9f]+\\.[^@\\s\\x00-\\x1f\\x7f-\\x9f]+$',
+								'^[^@\\s\\x00-\\x1f\\x7f-\\x9f]+@[^@\\s\\x00-\\x1f\\x7f-\\x9f]+\\.[^@\\s\\x00-\\x1f\\x7f-\\x9f]+(?![\\s\\S])',
 							type: 'string',
 						},
 						{
@@ -719,7 +719,7 @@ export const providerUpsertedV1Schema: JsonSchema = {
 			properties: {
 				ico: {
 					description: 'Czech 8-digit business registration number (IČO) with a valid modulo-11 checksum.',
-					pattern: '^[0-9]{8}$',
+					pattern: '^[0-9]{8}(?![\\s\\S])',
 					title: 'Ico',
 					type: 'string',
 					'x-checksum': 'ico-mod11',
@@ -728,7 +728,7 @@ export const providerUpsertedV1Schema: JsonSchema = {
 					description: 'NRPZS place-of-care identifier (MistoPoskytovaniId).',
 					maxLength: 64,
 					minLength: 1,
-					pattern: '^[A-Za-z0-9_-]+$',
+					pattern: '^[A-Za-z0-9_-]+(?![\\s\\S])',
 					title: 'Place Of Care Id',
 					type: 'string',
 				},
@@ -810,7 +810,7 @@ export const providerUpsertedV1Schema: JsonSchema = {
 			properties: {
 				natural_key: {
 					description: 'Canonical entity key combining source, IČO, and place-of-care ID.',
-					pattern: '^nrpzs:[0-9]{8}:[A-Za-z0-9_-]+$',
+					pattern: '^nrpzs:[0-9]{8}:[A-Za-z0-9_-]+(?![\\s\\S])',
 					title: 'Natural Key',
 					type: 'string',
 				},
@@ -822,7 +822,7 @@ export const providerUpsertedV1Schema: JsonSchema = {
 				},
 				content_hash: {
 					description: 'Lowercase SHA-256 hex digest of the canonical normalized provider payload.',
-					pattern: '^sha256:[0-9a-f]{64}$',
+					pattern: '^sha256:[0-9a-f]{64}(?![\\s\\S])',
 					title: 'Content Hash',
 					type: 'string',
 				},
@@ -925,14 +925,14 @@ export const providerUpsertedV1Schema: JsonSchema = {
 			format: 'uri',
 			minLength: 1,
 			pattern:
-				'^https://raw\\.githubusercontent\\.com/espoem/proxyloom/contracts-v(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)/packages/contracts/schema/provider\\.upserted\\.v1\\.json$',
+				'^https://raw\\.githubusercontent\\.com/espoem/proxyloom/contracts-v(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)/packages/contracts/schema/provider\\.upserted\\.v1\\.json(?![\\s\\S])',
 			title: 'Dataschema',
 			type: 'string',
 		},
 		traceparent: {
 			anyOf: [
 				{
-					pattern: '^[0-9a-f]{2}-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$',
+					pattern: '^[0-9a-f]{2}-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}(?![\\s\\S])',
 					type: 'string',
 				},
 				{

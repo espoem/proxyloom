@@ -407,6 +407,83 @@
 			"set": {},
 			"unset": ["name"],
 			"valid": false
+		},
+		{
+			"name": "legal_name rejects a trailing newline",
+			"set": {
+				"legal_name": "MUDr. Novák\n"
+			},
+			"valid": false
+		},
+		{
+			"name": "provider_type rejects a trailing newline",
+			"set": {
+				"provider_type": "Poliklinika\n"
+			},
+			"valid": false
+		},
+		{
+			"name": "a specialty rejects a trailing newline",
+			"set": {
+				"specialties": ["kardiologie\n"]
+			},
+			"valid": false
+		},
+		{
+			"name": "a care form rejects a trailing newline",
+			"set": {
+				"care_forms": ["ambulantní péče\n"]
+			},
+			"valid": false
+		},
+		{
+			"name": "region rejects a trailing newline",
+			"set": {
+				"address.region": "Praha\n"
+			},
+			"valid": false
+		},
+		{
+			"name": "district rejects a trailing newline",
+			"set": {
+				"address.district": "Praha\n"
+			},
+			"valid": false
+		},
+		{
+			"name": "municipality rejects a trailing newline",
+			"set": {
+				"address.municipality": "Praha\n"
+			},
+			"valid": false
+		},
+		{
+			"name": "street rejects a trailing newline",
+			"set": {
+				"address.street": "Hlavní\n"
+			},
+			"valid": false
+		},
+		{
+			"name": "house_number rejects a trailing newline",
+			"set": {
+				"address.house_number": "12\n"
+			},
+			"valid": false
+		},
+		{
+			"name": "phone rejects a trailing newline",
+			"set": {
+				"contacts.phone": "+420 222 111 333\n"
+			},
+			"valid": false
+		},
+		{
+			"name": "country_code rejects a trailing newline",
+			"set": {
+				"address.country_code": "CZ\n"
+			},
+			"valid": false
 		}
 	]
 }
