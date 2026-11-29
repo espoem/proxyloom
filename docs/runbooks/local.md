@@ -13,6 +13,13 @@ hk install --mise               # pre-commit (linters, formatters) and commit-ms
 
 If `mise install` fails on global tools from your own mise config (for example a `pipx:` tool whose dependency has no Python 3.15 wheel), that failure is outside this repository: check `mise ls --current` lists every tool from `mise.toml`, and set `MISE_EXEC_AUTO_INSTALL=0` so `mise exec` stops retrying the global ones.
 
+## Quality gates
+
+- `mise exec -- zizmor .github/workflows` — GitHub Actions security lint (template injection, permissions, persist-credentials, cache poisoning, unpinned images).
+- `mise exec -- hk check --all` — all linters and formatters, including the zizmor step above.
+- `mise exec -- pnpm nx run contracts-ts:package-check` — `publint --strict` and `attw --pack --profile esm-only` for the npm package.
+- `mise exec -- pnpm nx run contracts:wheel-check` — builds the Python wheel and verifies `py.typed` and the schema JSON files are shipped, then smoke-imports `proxyloom_contracts` from a temp venv.
+
 ## 2. Checks
 
 ```sh

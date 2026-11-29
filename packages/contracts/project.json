@@ -52,6 +52,14 @@
 				"cwd": "{workspaceRoot}"
 			},
 			"cache": true
+		},
+		"wheel-check": {
+			"executor": "@nxlv/python:run-commands",
+			"options": {
+				"command": "bash scripts/check_wheel.sh",
+				"cwd": "{projectRoot}"
+			},
+			"cache": true
 		}
 	},
 	"tags": ["lang:python", "scope:contracts"]
