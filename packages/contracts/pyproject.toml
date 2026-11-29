@@ -1,6 +1,6 @@
 [project]
 name = "proxyloom-contracts"
-version = "0.0.0"
+version = "0.1.0"
 description = "Pydantic models for proxyloom records and events; the source of the JSON Schema and TypeScript contracts."
 requires-python = ">=3.15"
 dependencies = ["pydantic==2.14.4"]
