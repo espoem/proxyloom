@@ -1,0 +1,65 @@
+{
+	"$schema": "./node_modules/nx/schemas/nx-schema.json",
+	"neverConnectToCloud": true,
+	"defaultBase": "main",
+	"namedInputs": {
+		"default": ["{projectRoot}/**/*", "sharedGlobals"],
+		"production": [
+			"default",
+			"!{projectRoot}/**/*.test.ts",
+			"!{projectRoot}/vitest.config.mts",
+			"!{projectRoot}/**/?(*.)+(spec|test).[jt]s?(x)?(.snap)",
+			"!{projectRoot}/tsconfig.spec.json"
+		],
+		"sharedGlobals": [
+			"{workspaceRoot}/tsconfig.base.json",
+			"{workspaceRoot}/.oxlintrc.json",
+			"{workspaceRoot}/.oxfmtrc.json",
+			"{workspaceRoot}/mise.toml",
+			"{workspaceRoot}/pyproject.toml",
+			"{workspaceRoot}/uv.lock",
+			"{workspaceRoot}/package.json",
+			"{workspaceRoot}/pnpm-lock.yaml"
+		]
+	},
+	"plugins": [
+		{
+			"plugin": "@nx/js/typescript",
+			"options": {
+				"typecheck": {
+					"targetName": "typecheck"
+				},
+				"build": {
+					"targetName": "build",
+					"configName": "tsconfig.lib.json",
+					"buildDepsName": "build-deps",
+					"watchDepsName": "watch-deps"
+				}
+			}
+		},
+		{
+			"plugin": "@nx/vitest",
+			"options": {
+				"testTargetName": "test"
+			}
+		},
+		{
+			"plugin": "@nxlv/python",
+			"options": {
+				"packageManager": "uv"
+			}
+		}
+	],
+	"targetDefaults": {
+		"lint": {
+			"cache": true,
+			"inputs": ["default", "{workspaceRoot}/.oxlintrc.json"]
+		},
+		"build": {
+			"dependsOn": ["^build"]
+		},
+		"test": {
+			"dependsOn": ["^build"]
+		}
+	}
+}

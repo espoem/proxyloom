@@ -1,0 +1,39 @@
+import { describe, expect, it } from 'vitest';
+import type { CrawlSummary } from './crawler.js';
+import { evaluateOutcome } from './outcome.js';
+
+function summary(overrides: Partial<CrawlSummary>): CrawlSummary {
+	return {
+		recordsPushed: 5,
+		recordsInvalid: 0,
+		requestsSucceeded: 9,
+		requestsFailed: 0,
+		skippedByRobots: [],
+		...overrides,
+	};
+}
+
+describe('evaluateOutcome', () => {
+	it.each([
+		['a clean crawl', summary({}), false],
+		['invalid records alone', summary({ recordsInvalid: 2 }), false],
+		['a few failures among many successes', summary({ requestsFailed: 2, requestsSucceeded: 10 }), false],
+		['every request failing', summary({ recordsPushed: 0, requestsSucceeded: 0, requestsFailed: 4 }), true],
+		['no records and some failures', summary({ recordsPushed: 0, requestsSucceeded: 5, requestsFailed: 1 }), true],
+		['more than half the requests failing', summary({ requestsSucceeded: 3, requestsFailed: 4 }), true],
+		['exactly half the requests failing', summary({ requestsSucceeded: 4, requestsFailed: 4 }), false],
+		[
+			'no page fetched and nothing failed (start URL blocked by robots.txt or a 5xx robots.txt)',
+			summary({ recordsPushed: 0, requestsSucceeded: 0, requestsFailed: 0 }),
+			true,
+		],
+	])('%s', (_name, input, failed) => {
+		expect(evaluateOutcome(input, false).failed).toBe(failed);
+	});
+
+	it('never fails a run that was asked to stop', () => {
+		const outcome = evaluateOutcome(summary({ recordsPushed: 0, requestsSucceeded: 0, requestsFailed: 4 }), true);
+		expect(outcome.failed).toBe(false);
+		expect(outcome.statusMessage).toMatch(/^Stopped early/);
+	});
+});

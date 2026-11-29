@@ -1,0 +1,7 @@
+# Copy to mise.local.toml (git-ignored). Values are read from the macOS Keychain when mise loads the
+# environment, so no secret is ever written to a file.
+[env]
+# Classic personal access token with only `read:packages`, for @espoem packages on GitHub Packages.
+NODE_AUTH_TOKEN = "{{ exec(command='security find-generic-password -s github-packages-read -w') }}"
+# pnpm 12 ignores tokens in the project .npmrc; it reads this variable and expands ${NODE_AUTH_TOKEN} in it.
+pnpm_config__auth = '{"https://npm.pkg.github.com":{"@espoem":{"authToken":"${NODE_AUTH_TOKEN}"}}}'

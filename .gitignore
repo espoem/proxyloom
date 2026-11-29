@@ -1,0 +1,23 @@
+node_modules/
+dist/
+coverage/
+.nx/
+tmp/
+test-results/
+playwright-report/
+*.tsbuildinfo
+# Local secrets and overrides: never commit.
+mise.local.toml
+.env
+.env.*
+vitest.config.*.timestamp*
+.vitest
+out-tsc/
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+.coverage
+!mise.local.toml.example
+test-output/
+.mypy_cache/

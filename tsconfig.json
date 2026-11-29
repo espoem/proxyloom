@@ -1,0 +1,16 @@
+{
+	"extends": "./tsconfig.base.json",
+	"compileOnSave": false,
+	"files": [],
+	"references": [
+		{
+			"path": "./apps/rotator"
+		},
+		{
+			"path": "./packages/contracts/ts"
+		},
+		{
+			"path": "./apps/actor"
+		}
+	]
+}

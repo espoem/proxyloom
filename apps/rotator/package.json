@@ -1,0 +1,44 @@
+{
+	"name": "@proxyloom/rotator",
+	"version": "0.0.0",
+	"private": true,
+	"type": "module",
+	"main": "./dist/index.js",
+	"module": "./dist/index.js",
+	"types": "./dist/index.d.ts",
+	"exports": {
+		"./package.json": "./package.json",
+		".": {
+			"@proxyloom/source": "./src/index.ts",
+			"types": "./dist/index.d.ts",
+			"import": "./dist/index.js",
+			"default": "./dist/index.js"
+		}
+	},
+	"scripts": {
+		"lint": "oxlint --deny-warnings src",
+		"integration": "vitest run --config vitest.integration.config.mts",
+		"start": "node ./dist/main.js"
+	},
+	"dependencies": {
+		"@opentelemetry/api": "1.10.0",
+		"@opentelemetry/sdk-node": "0.301.2",
+		"@opentelemetry/semantic-conventions": "1.45.0",
+		"ioredis": "6.1.0",
+		"tslib": "2.9.1",
+		"undici": "8.14.0",
+		"zod": "4.6.7"
+	},
+	"devDependencies": {
+		"@opentelemetry/sdk-metrics": "3.1.1",
+		"@testcontainers/valkey": "12.2.2"
+	},
+	"nx": {
+		"name": "rotator",
+		"targets": {
+			"integration": {
+				"cache": false
+			}
+		}
+	}
+}

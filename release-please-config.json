@@ -1,0 +1,14 @@
+{
+	"$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+	"bump-minor-pre-major": true,
+	"include-component-in-tag": true,
+	"packages": {
+		"packages/contracts/ts": {
+			"release-type": "node",
+			"package-name": "@espoem/proxyloom-contracts",
+			"component": "contracts",
+			"bump-minor-pre-major": true,
+			"extra-files": [{ "type": "toml", "path": "../pyproject.toml", "jsonpath": "$.project.version" }]
+		}
+	}
+}

@@ -1,0 +1,29 @@
+name: renovate
+
+on:
+  schedule:
+    - cron: '0 3 * * *'
+  workflow_dispatch:
+
+# Renovate acts with RENOVATE_TOKEN, so the workflow token needs no scopes.
+permissions: {}
+
+concurrency:
+  group: renovate-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  renovate:
+    name: Renovate
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: renovatebot/github-action@1376d90bcd3a4d4e7393ae762eea56ac684aee38 # v48.0.0
+        env:
+          # Global (administrator) options live here; renovate.json5 holds only repository options.
+          RENOVATE_REPOSITORIES: espoem/proxyloom
+          RENOVATE_ONBOARDING: 'false'
+          RENOVATE_REQUIRE_CONFIG: required
+          RENOVATE_SECRETS: ${{ format('{{"GITHUB_PACKAGES_TOKEN":"{0}"}}', secrets.RENOVATE_GITHUB_PACKAGES_TOKEN) }} # zizmor: ignore[secrets-outside-env] repository secret read only by this scheduled job; moving it into a branch-restricted environment is tracked in pending-owner (needs a repo setting)
+        with:
+          token: ${{ secrets.RENOVATE_TOKEN }} # zizmor: ignore[secrets-outside-env] repository secret read only by this scheduled job; moving it into a branch-restricted environment is tracked in pending-owner (needs a repo setting)

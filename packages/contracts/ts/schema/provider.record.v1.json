@@ -1,0 +1,241 @@
+{
+	"$schema": "https://json-schema.org/draft/2020-12/schema",
+	"$id": "https://raw.githubusercontent.com/espoem/proxyloom/main/packages/contracts/schema/provider.record.v1.json",
+	"$defs": {
+		"GeoPoint": {
+			"description": "WGS 84 geographic coordinate pair.",
+			"properties": {
+				"latitude": {
+					"description": "WGS 84 latitude in decimal degrees.",
+					"maximum": 90.0,
+					"minimum": -90.0,
+					"title": "Latitude",
+					"type": "number"
+				},
+				"longitude": {
+					"description": "WGS 84 longitude in decimal degrees.",
+					"maximum": 180.0,
+					"minimum": -180.0,
+					"title": "Longitude",
+					"type": "number"
+				}
+			},
+			"required": ["latitude", "longitude"],
+			"title": "GeoPoint",
+			"type": "object"
+		},
+		"ProviderAddress": {
+			"description": "Structured Czech postal address from NRPZS open data.",
+			"properties": {
+				"region": {
+					"description": "Administrative region (Kraj).",
+					"minLength": 1,
+					"pattern": "^(?![\\s\\S]*[\\x00-\\x1f\\x7f-\\x9f])[\\s\\S]*\\S",
+					"title": "Region",
+					"type": "string"
+				},
+				"district": {
+					"description": "Administrative district (Okres).",
+					"minLength": 1,
+					"pattern": "^(?![\\s\\S]*[\\x00-\\x1f\\x7f-\\x9f])[\\s\\S]*\\S",
+					"title": "District",
+					"type": "string"
+				},
+				"municipality": {
+					"description": "Municipality or city (Obec).",
+					"minLength": 1,
+					"pattern": "^(?![\\s\\S]*[\\x00-\\x1f\\x7f-\\x9f])[\\s\\S]*\\S",
+					"title": "Municipality",
+					"type": "string"
+				},
+				"postal_code": {
+					"description": "Normalized 5-digit Czech postal code (PSČ).",
+					"pattern": "^[0-9]{5}(?![\\s\\S])",
+					"title": "Postal Code",
+					"type": "string"
+				},
+				"street": {
+					"anyOf": [
+						{
+							"minLength": 1,
+							"pattern": "^(?![\\s\\S]*[\\x00-\\x1f\\x7f-\\x9f])[\\s\\S]*\\S",
+							"type": "string"
+						},
+						{
+							"type": "null"
+						}
+					],
+					"default": null,
+					"description": "Street name when present (Ulice).",
+					"title": "Street"
+				},
+				"house_number": {
+					"anyOf": [
+						{
+							"minLength": 1,
+							"pattern": "^(?![\\s\\S]*[\\x00-\\x1f\\x7f-\\x9f])[\\s\\S]*\\S",
+							"type": "string"
+						},
+						{
+							"type": "null"
+						}
+					],
+					"default": null,
+					"description": "Building / orientation number (CisloDomovniOrientacni).",
+					"title": "House Number"
+				},
+				"country_code": {
+					"const": "CZ",
+					"default": "CZ",
+					"description": "ISO 3166-1 alpha-2 country code.",
+					"title": "Country Code",
+					"type": "string"
+				}
+			},
+			"required": ["region", "district", "municipality", "postal_code", "country_code"],
+			"title": "ProviderAddress",
+			"type": "object"
+		},
+		"ProviderContacts": {
+			"description": "Optional public contact details published by NRPZS for a place of care.",
+			"properties": {
+				"phone": {
+					"anyOf": [
+						{
+							"minLength": 1,
+							"pattern": "^(?![\\s\\S]*[\\x00-\\x1f\\x7f-\\x9f])[\\s\\S]*\\S",
+							"type": "string"
+						},
+						{
+							"type": "null"
+						}
+					],
+					"default": null,
+					"description": "Public telephone number.",
+					"title": "Phone"
+				},
+				"email": {
+					"anyOf": [
+						{
+							"pattern": "^[^@\\s\\x00-\\x1f\\x7f-\\x9f]+@[^@\\s\\x00-\\x1f\\x7f-\\x9f]+\\.[^@\\s\\x00-\\x1f\\x7f-\\x9f]+(?![\\s\\S])",
+							"type": "string"
+						},
+						{
+							"type": "null"
+						}
+					],
+					"default": null,
+					"description": "Public contact email address.",
+					"title": "Email"
+				},
+				"website": {
+					"anyOf": [
+						{
+							"format": "uri",
+							"maxLength": 2048,
+							"pattern": "^https?://[^\\s\\x00-\\x1f\\x7f-\\x9f]+(?![\\s\\S])",
+							"type": "string"
+						},
+						{
+							"type": "null"
+						}
+					],
+					"default": null,
+					"description": "Public website URL.",
+					"title": "Website"
+				}
+			},
+			"title": "ProviderContacts",
+			"type": "object"
+		}
+	},
+	"description": "Normalized NRPZS place-of-care record.",
+	"properties": {
+		"ico": {
+			"description": "Czech 8-digit business registration number (IČO) with a valid modulo-11 checksum.",
+			"pattern": "^[0-9]{8}(?![\\s\\S])",
+			"title": "Ico",
+			"type": "string",
+			"x-checksum": "ico-mod11"
+		},
+		"place_of_care_id": {
+			"description": "NRPZS place-of-care identifier (MistoPoskytovaniId).",
+			"maxLength": 64,
+			"minLength": 1,
+			"pattern": "^[A-Za-z0-9_-]+(?![\\s\\S])",
+			"title": "Place Of Care Id",
+			"type": "string"
+		},
+		"name": {
+			"description": "Facility name (NazevZarizeni).",
+			"minLength": 1,
+			"pattern": "^(?![\\s\\S]*[\\x00-\\x1f\\x7f-\\x9f])[\\s\\S]*\\S",
+			"title": "Name",
+			"type": "string"
+		},
+		"legal_name": {
+			"anyOf": [
+				{
+					"minLength": 1,
+					"pattern": "^(?![\\s\\S]*[\\x00-\\x1f\\x7f-\\x9f])[\\s\\S]*\\S",
+					"type": "string"
+				},
+				{
+					"type": "null"
+				}
+			],
+			"default": null,
+			"description": "Legal provider name (NazevPoskytovatele) when distinct from the facility name.",
+			"title": "Legal Name"
+		},
+		"provider_type": {
+			"description": "Facility category (DruhZarizeni).",
+			"minLength": 1,
+			"pattern": "^(?![\\s\\S]*[\\x00-\\x1f\\x7f-\\x9f])[\\s\\S]*\\S",
+			"title": "Provider Type",
+			"type": "string"
+		},
+		"specialties": {
+			"description": "Medical specialties / fields of care (OborPece).",
+			"items": {
+				"minLength": 1,
+				"pattern": "^(?![\\s\\S]*[\\x00-\\x1f\\x7f-\\x9f])[\\s\\S]*\\S",
+				"type": "string"
+			},
+			"minItems": 1,
+			"title": "Specialties",
+			"type": "array"
+		},
+		"care_forms": {
+			"description": "Forms of care (FormaPece), e.g. ambulantní péče.",
+			"items": {
+				"minLength": 1,
+				"pattern": "^(?![\\s\\S]*[\\x00-\\x1f\\x7f-\\x9f])[\\s\\S]*\\S",
+				"type": "string"
+			},
+			"title": "Care Forms",
+			"type": "array"
+		},
+		"address": {
+			"$ref": "#/$defs/ProviderAddress"
+		},
+		"geo": {
+			"anyOf": [
+				{
+					"$ref": "#/$defs/GeoPoint"
+				},
+				{
+					"type": "null"
+				}
+			],
+			"default": null,
+			"description": "Optional WGS 84 coordinates of the place of care."
+		},
+		"contacts": {
+			"$ref": "#/$defs/ProviderContacts"
+		}
+	},
+	"required": ["ico", "place_of_care_id", "name", "provider_type", "specialties", "address"],
+	"title": "ProviderRecord",
+	"type": "object"
+}

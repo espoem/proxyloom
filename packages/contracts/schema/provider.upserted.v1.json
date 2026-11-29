@@ -1,0 +1,387 @@
+{
+	"$schema": "https://json-schema.org/draft/2020-12/schema",
+	"$id": "https://raw.githubusercontent.com/espoem/proxyloom/main/packages/contracts/schema/provider.upserted.v1.json",
+	"$defs": {
+		"GeoPoint": {
+			"description": "WGS 84 geographic coordinate pair.",
+			"properties": {
+				"latitude": {
+					"description": "WGS 84 latitude in decimal degrees.",
+					"maximum": 90.0,
+					"minimum": -90.0,
+					"title": "Latitude",
+					"type": "number"
+				},
+				"longitude": {
+					"description": "WGS 84 longitude in decimal degrees.",
+					"maximum": 180.0,
+					"minimum": -180.0,
+					"title": "Longitude",
+					"type": "number"
+				}
+			},
+			"required": ["latitude", "longitude"],
+			"title": "GeoPoint",
+			"type": "object"
+		},
+		"ProviderAddress": {
+			"description": "Structured Czech postal address from NRPZS open data.",
+			"properties": {
+				"region": {
+					"description": "Administrative region (Kraj).",
+					"minLength": 1,
+					"pattern": "^(?![\\s\\S]*[\\x00-\\x1f\\x7f-\\x9f])[\\s\\S]*\\S",
+					"title": "Region",
+					"type": "string"
+				},
+				"district": {
+					"description": "Administrative district (Okres).",
+					"minLength": 1,
+					"pattern": "^(?![\\s\\S]*[\\x00-\\x1f\\x7f-\\x9f])[\\s\\S]*\\S",
+					"title": "District",
+					"type": "string"
+				},
+				"municipality": {
+					"description": "Municipality or city (Obec).",
+					"minLength": 1,
+					"pattern": "^(?![\\s\\S]*[\\x00-\\x1f\\x7f-\\x9f])[\\s\\S]*\\S",
+					"title": "Municipality",
+					"type": "string"
+				},
+				"postal_code": {
+					"description": "Normalized 5-digit Czech postal code (PSČ).",
+					"pattern": "^[0-9]{5}(?![\\s\\S])",
+					"title": "Postal Code",
+					"type": "string"
+				},
+				"street": {
+					"anyOf": [
+						{
+							"minLength": 1,
+							"pattern": "^(?![\\s\\S]*[\\x00-\\x1f\\x7f-\\x9f])[\\s\\S]*\\S",
+							"type": "string"
+						},
+						{
+							"type": "null"
+						}
+					],
+					"default": null,
+					"description": "Street name when present (Ulice).",
+					"title": "Street"
+				},
+				"house_number": {
+					"anyOf": [
+						{
+							"minLength": 1,
+							"pattern": "^(?![\\s\\S]*[\\x00-\\x1f\\x7f-\\x9f])[\\s\\S]*\\S",
+							"type": "string"
+						},
+						{
+							"type": "null"
+						}
+					],
+					"default": null,
+					"description": "Building / orientation number (CisloDomovniOrientacni).",
+					"title": "House Number"
+				},
+				"country_code": {
+					"const": "CZ",
+					"default": "CZ",
+					"description": "ISO 3166-1 alpha-2 country code.",
+					"title": "Country Code",
+					"type": "string"
+				}
+			},
+			"required": ["region", "district", "municipality", "postal_code", "country_code"],
+			"title": "ProviderAddress",
+			"type": "object"
+		},
+		"ProviderContacts": {
+			"description": "Optional public contact details published by NRPZS for a place of care.",
+			"properties": {
+				"phone": {
+					"anyOf": [
+						{
+							"minLength": 1,
+							"pattern": "^(?![\\s\\S]*[\\x00-\\x1f\\x7f-\\x9f])[\\s\\S]*\\S",
+							"type": "string"
+						},
+						{
+							"type": "null"
+						}
+					],
+					"default": null,
+					"description": "Public telephone number.",
+					"title": "Phone"
+				},
+				"email": {
+					"anyOf": [
+						{
+							"pattern": "^[^@\\s\\x00-\\x1f\\x7f-\\x9f]+@[^@\\s\\x00-\\x1f\\x7f-\\x9f]+\\.[^@\\s\\x00-\\x1f\\x7f-\\x9f]+(?![\\s\\S])",
+							"type": "string"
+						},
+						{
+							"type": "null"
+						}
+					],
+					"default": null,
+					"description": "Public contact email address.",
+					"title": "Email"
+				},
+				"website": {
+					"anyOf": [
+						{
+							"format": "uri",
+							"maxLength": 2048,
+							"pattern": "^https?://[^\\s\\x00-\\x1f\\x7f-\\x9f]+(?![\\s\\S])",
+							"type": "string"
+						},
+						{
+							"type": "null"
+						}
+					],
+					"default": null,
+					"description": "Public website URL.",
+					"title": "Website"
+				}
+			},
+			"title": "ProviderContacts",
+			"type": "object"
+		},
+		"ProviderRecord": {
+			"description": "Normalized NRPZS place-of-care record.",
+			"properties": {
+				"ico": {
+					"description": "Czech 8-digit business registration number (IČO) with a valid modulo-11 checksum.",
+					"pattern": "^[0-9]{8}(?![\\s\\S])",
+					"title": "Ico",
+					"type": "string",
+					"x-checksum": "ico-mod11"
+				},
+				"place_of_care_id": {
+					"description": "NRPZS place-of-care identifier (MistoPoskytovaniId).",
+					"maxLength": 64,
+					"minLength": 1,
+					"pattern": "^[A-Za-z0-9_-]+(?![\\s\\S])",
+					"title": "Place Of Care Id",
+					"type": "string"
+				},
+				"name": {
+					"description": "Facility name (NazevZarizeni).",
+					"minLength": 1,
+					"pattern": "^(?![\\s\\S]*[\\x00-\\x1f\\x7f-\\x9f])[\\s\\S]*\\S",
+					"title": "Name",
+					"type": "string"
+				},
+				"legal_name": {
+					"anyOf": [
+						{
+							"minLength": 1,
+							"pattern": "^(?![\\s\\S]*[\\x00-\\x1f\\x7f-\\x9f])[\\s\\S]*\\S",
+							"type": "string"
+						},
+						{
+							"type": "null"
+						}
+					],
+					"default": null,
+					"description": "Legal provider name (NazevPoskytovatele) when distinct from the facility name.",
+					"title": "Legal Name"
+				},
+				"provider_type": {
+					"description": "Facility category (DruhZarizeni).",
+					"minLength": 1,
+					"pattern": "^(?![\\s\\S]*[\\x00-\\x1f\\x7f-\\x9f])[\\s\\S]*\\S",
+					"title": "Provider Type",
+					"type": "string"
+				},
+				"specialties": {
+					"description": "Medical specialties / fields of care (OborPece).",
+					"items": {
+						"minLength": 1,
+						"pattern": "^(?![\\s\\S]*[\\x00-\\x1f\\x7f-\\x9f])[\\s\\S]*\\S",
+						"type": "string"
+					},
+					"minItems": 1,
+					"title": "Specialties",
+					"type": "array"
+				},
+				"care_forms": {
+					"description": "Forms of care (FormaPece), e.g. ambulantní péče.",
+					"items": {
+						"minLength": 1,
+						"pattern": "^(?![\\s\\S]*[\\x00-\\x1f\\x7f-\\x9f])[\\s\\S]*\\S",
+						"type": "string"
+					},
+					"title": "Care Forms",
+					"type": "array"
+				},
+				"address": {
+					"$ref": "#/$defs/ProviderAddress"
+				},
+				"geo": {
+					"anyOf": [
+						{
+							"$ref": "#/$defs/GeoPoint"
+						},
+						{
+							"type": "null"
+						}
+					],
+					"default": null,
+					"description": "Optional WGS 84 coordinates of the place of care."
+				},
+				"contacts": {
+					"$ref": "#/$defs/ProviderContacts"
+				}
+			},
+			"required": ["ico", "place_of_care_id", "name", "provider_type", "specialties", "address"],
+			"title": "ProviderRecord",
+			"type": "object"
+		},
+		"ProviderUpsertedData": {
+			"description": "Event data for cz.espoem.proxyloom.provider.upserted.v1.",
+			"properties": {
+				"natural_key": {
+					"description": "Canonical entity key combining source, IČO, and place-of-care ID.",
+					"pattern": "^nrpzs:[0-9]{8}:[A-Za-z0-9_-]+(?![\\s\\S])",
+					"title": "Natural Key",
+					"type": "string"
+				},
+				"version": {
+					"description": "Monotonically increasing record version starting at 1.",
+					"minimum": 1,
+					"title": "Version",
+					"type": "integer"
+				},
+				"content_hash": {
+					"description": "Lowercase SHA-256 hex digest of the canonical normalized provider payload.",
+					"pattern": "^sha256:[0-9a-f]{64}(?![\\s\\S])",
+					"title": "Content Hash",
+					"type": "string"
+				},
+				"provider": {
+					"$ref": "#/$defs/ProviderRecord"
+				},
+				"attribution": {
+					"$ref": "#/$defs/SourceAttribution"
+				}
+			},
+			"required": ["natural_key", "version", "content_hash", "provider", "attribution"],
+			"title": "ProviderUpsertedData",
+			"type": "object"
+		},
+		"SourceAttribution": {
+			"description": "Upstream source provenance and licence metadata carried on every normalized event.",
+			"properties": {
+				"source_name": {
+					"description": "Human-readable name of the upstream Source, e.g. 'NRPZS (ÚZIS ČR)'.",
+					"minLength": 1,
+					"pattern": "^(?![\\s\\S]*[\\x00-\\x1f\\x7f-\\x9f])[\\s\\S]*\\S",
+					"title": "Source Name",
+					"type": "string"
+				},
+				"source_url": {
+					"anyOf": [
+						{
+							"format": "uri",
+							"minLength": 1,
+							"type": "string"
+						},
+						{
+							"type": "null"
+						}
+					],
+					"default": null,
+					"description": "Canonical URL of the upstream dataset or page.",
+					"title": "Source Url"
+				},
+				"licence": {
+					"const": "CC BY 4.0",
+					"default": "CC BY 4.0",
+					"description": "Licence under which the upstream Source publishes the record.",
+					"title": "Licence",
+					"type": "string"
+				},
+				"retrieved_at": {
+					"description": "RFC 3339 timestamp with timezone when the record was retrieved from the Source.",
+					"format": "date-time",
+					"title": "Retrieved At",
+					"type": "string"
+				}
+			},
+			"required": ["source_name", "retrieved_at", "licence"],
+			"title": "SourceAttribution",
+			"type": "object"
+		}
+	},
+	"description": "CloudEvents 1.0 envelope for a normalized NRPZS provider upsert.",
+	"properties": {
+		"specversion": {
+			"const": "1.0",
+			"default": "1.0",
+			"title": "Specversion",
+			"type": "string"
+		},
+		"id": {
+			"minLength": 1,
+			"title": "Id",
+			"type": "string"
+		},
+		"source": {
+			"description": "URI-reference of the producer.",
+			"minLength": 1,
+			"pattern": "^[^\\s\\x00-\\x1f\\x7f-\\x9f]+(?![\\s\\S])",
+			"title": "Source",
+			"type": "string"
+		},
+		"type": {
+			"const": "cz.espoem.proxyloom.provider.upserted.v1",
+			"default": "cz.espoem.proxyloom.provider.upserted.v1",
+			"description": "Versioned CloudEvent type for provider.upserted v1.",
+			"title": "Type",
+			"type": "string"
+		},
+		"time": {
+			"description": "RFC 3339 timestamp; a timezone offset is required.",
+			"format": "date-time",
+			"title": "Time",
+			"type": "string"
+		},
+		"datacontenttype": {
+			"const": "application/json",
+			"default": "application/json",
+			"title": "Datacontenttype",
+			"type": "string"
+		},
+		"dataschema": {
+			"description": "Immutable tag-pinned schema URL for provider.upserted v1.",
+			"format": "uri",
+			"minLength": 1,
+			"pattern": "^https://raw\\.githubusercontent\\.com/espoem/proxyloom/contracts-v(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)/packages/contracts/schema/provider\\.upserted\\.v1\\.json(?![\\s\\S])",
+			"title": "Dataschema",
+			"type": "string"
+		},
+		"traceparent": {
+			"anyOf": [
+				{
+					"pattern": "^[0-9a-f]{2}-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}(?![\\s\\S])",
+					"type": "string"
+				},
+				{
+					"type": "null"
+				}
+			],
+			"default": null,
+			"description": "W3C trace context (distributed tracing extension).",
+			"pattern": "^(?!ff)[0-9a-f]{2}-(?!0{32})[0-9a-f]{32}-(?!0{16})[0-9a-f]{16}-[0-9a-f]{2}(?![\\s\\S])",
+			"title": "Traceparent"
+		},
+		"data": {
+			"$ref": "#/$defs/ProviderUpsertedData"
+		}
+	},
+	"required": ["id", "source", "time", "dataschema", "data", "specversion", "type", "datacontenttype"],
+	"title": "ProviderUpsertedEvent",
+	"type": "object"
+}

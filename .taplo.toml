@@ -1,0 +1,3 @@
+# Tabs wherever the format allows.
+[formatting]
+indent_string = "\t"

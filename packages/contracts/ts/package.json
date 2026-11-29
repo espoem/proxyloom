@@ -1,0 +1,63 @@
+{
+	"name": "@espoem/proxyloom-contracts",
+	"version": "0.0.0",
+	"description": "Generated JSON Schemas and TypeScript types for proxyloom contracts.",
+	"license": "MIT",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/espoem/proxyloom.git",
+		"directory": "packages/contracts/ts"
+	},
+	"files": [
+		"src",
+		"!src/**/*.spec.ts",
+		"dist/**/*.js",
+		"dist/**/*.d.ts",
+		"dist/**/*.d.ts.map",
+		"schema"
+	],
+	"type": "module",
+	"sideEffects": false,
+	"main": "./dist/index.js",
+	"module": "./dist/index.js",
+	"types": "./dist/index.d.ts",
+	"exports": {
+		"./package.json": "./package.json",
+		".": {
+			"@proxyloom/source": "./src/index.ts",
+			"types": "./dist/index.d.ts",
+			"import": "./dist/index.js",
+			"default": "./dist/index.js"
+		},
+		"./schema/provider.record.v1.json": "./schema/provider.record.v1.json",
+		"./schema/provider.upserted.data.v1.json": "./schema/provider.upserted.data.v1.json",
+		"./schema/provider.upserted.v1.json": "./schema/provider.upserted.v1.json"
+	},
+	"publishConfig": {
+		"registry": "https://npm.pkg.github.com"
+	},
+	"scripts": {
+		"lint": "oxlint --deny-warnings src",
+		"package-check": "publint --strict && attw --pack --profile esm-only"
+	},
+	"devDependencies": {
+		"@arethetypeswrong/cli": "0.18.5",
+		"json-schema-to-typescript": "16.0.0",
+		"publint": "0.3.25"
+	},
+	"nx": {
+		"name": "contracts-ts",
+		"tags": [
+			"lang:ts",
+			"scope:contracts"
+		],
+		"targets": {
+			"package-check": {
+				"dependsOn": [
+					"build"
+				],
+				"cache": true
+			}
+		}
+	}
+}

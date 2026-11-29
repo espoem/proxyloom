@@ -1,0 +1,202 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main, mvp]
+
+permissions:
+  contents: read
+  packages: read # GITHUB_TOKEN reads this repository's @espoem packages
+  actions: read # nrwl/nx-set-shas looks up the last successful run on push
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  DO_NOT_TRACK: "1"
+  DISABLE_TELEMETRY: "1"
+  NX_NO_CLOUD: "true"
+
+jobs:
+  checks:
+    name: lint, typecheck, test, build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        with:
+          cache: true
+      - name: Cache pnpm store
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.local/share/pnpm/store
+          key: pnpm-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: pnpm-${{ runner.os }}-
+      - name: Install dependencies
+        # pnpm 12 ignores credentials in the project .npmrc; the token reaches only this step through pnpm_config__auth.
+        # `pnpm install` runs the root package's lifecycle scripts, which a pull request controls, so pull requests
+        # from forks get no token.
+        env:
+          NODE_AUTH_TOKEN: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && secrets.GITHUB_TOKEN || '' }}
+          pnpm_config__auth: '{"https://npm.pkg.github.com":{"@espoem":{"authToken":"${NODE_AUTH_TOKEN}"}}}'
+        run: pnpm install --frozen-lockfile
+      - name: Cache uv
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/uv
+          key: uv-${{ runner.os }}-${{ hashFiles('uv.lock') }}
+          restore-keys: uv-${{ runner.os }}-
+      - name: Python dependencies from wheels only (no source builds on cp315)
+        run: uv sync --all-packages --frozen --no-build
+      - name: Cache Nx
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .nx/cache
+          key: nx-${{ runner.os }}-${{ github.sha }}
+          restore-keys: nx-${{ runner.os }}-
+      - uses: nrwl/nx-set-shas@e602fada7ad5987b0f7b1905e7a99ea1c661514c # v5.1.0
+        with:
+          main-branch-name: ${{ github.base_ref || github.ref_name }}
+      - run: pnpm exec nx affected -t lint typecheck test build
+      - name: Contracts generated schemas and types have no drift
+        run: |
+          pnpm exec nx run contracts:generate
+          git diff --exit-code packages/contracts
+          test -z "$(git status --porcelain packages/contracts)"
+      - name: Package checks (publint, attw, wheel)
+        run: |
+          pnpm exec nx run contracts-ts:package-check
+          pnpm exec nx run contracts:wheel-check
+      - name: Linters and formatters (same as the pre-commit hook)
+        run: hk check --all
+      - name: Commit messages follow Conventional Commits
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          if ! [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]]; then echo "invalid base sha" >&2; exit 1; fi
+          if ! [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]; then echo "invalid head sha" >&2; exit 1; fi
+          pnpm exec commitlint --from "$BASE_SHA" --to "$HEAD_SHA"
+
+  consumer-contracts:
+    name: consumer-driven contract checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        with:
+          cache: true
+      - name: Cache uv
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/uv
+          key: uv-${{ runner.os }}-${{ hashFiles('uv.lock') }}
+          restore-keys: uv-${{ runner.os }}-
+      - name: Python dependencies from wheels only
+        run: uv sync --all-packages --frozen --no-build
+      - name: Validate proxyloom committed example events
+        run: uv run --no-sync python packages/contracts/scripts/validate_examples.py --valid-dir packages/contracts/examples/provider.upserted.v1/valid --invalid-dir packages/contracts/examples/provider.upserted.v1/invalid
+      - name: Validate teleward consumer example events
+        env:
+          GH_TOKEN: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && secrets.GITHUB_TOKEN || '' }}
+          # The agreed path (ADR 0002). Ticket 16 commits the first examples there and flips this
+          # to 'true', after which a missing directory fails the job instead of passing quietly.
+          CONSUMER_EXAMPLES_REQUIRED: "false"
+        run: |
+          set -euo pipefail
+          if [ -n "${GH_TOKEN:-}" ]; then
+            teleward_sha="$(curl -fsSL -H "Authorization: Bearer ${GH_TOKEN}" https://api.github.com/repos/espoem/teleward/commits/mvp | jq -r .sha)"
+          else
+            teleward_sha="$(curl -fsSL https://api.github.com/repos/espoem/teleward/commits/mvp | jq -r .sha)"
+          fi
+          contents_url="https://api.github.com/repos/espoem/teleward/contents/apps/functions/directory-consumer/examples/provider.upserted?ref=${teleward_sha}"
+          raw_base="https://raw.githubusercontent.com/espoem/teleward/${teleward_sha}/apps/functions/directory-consumer/examples/provider.upserted"
+          tmp_dir="$(mktemp -d)"
+          trap 'rm -rf "$tmp_dir"' EXIT
+
+          if [ -n "${GH_TOKEN:-}" ]; then
+            http_code="$(curl -sS -o "$tmp_dir/response.json" -w "%{http_code}" -H "Authorization: Bearer ${GH_TOKEN}" "$contents_url")"
+          else
+            http_code="$(curl -sS -o "$tmp_dir/response.json" -w "%{http_code}" "$contents_url")"
+          fi
+          if [ "$http_code" = "404" ]; then
+            if [ "$CONSUMER_EXAMPLES_REQUIRED" != "true" ]; then
+              echo "::notice::No consumer examples yet in espoem/teleward (expected until ticket 16)."
+              exit 0
+            fi
+            cat "$tmp_dir/response.json" >&2
+            exit 1
+          fi
+          if [ "$http_code" != "200" ]; then
+            cat "$tmp_dir/response.json" >&2
+            exit 1
+          fi
+          response="$(cat "$tmp_dir/response.json")"
+
+          mapfile -t names < <(printf '%s\n' "$response" | jq -r '.[] | select(.type == "file" and (.name | endswith(".json"))) | .name')
+          if [ "${#names[@]}" -eq 0 ] && [ "$CONSUMER_EXAMPLES_REQUIRED" != "true" ]; then
+            echo "::notice::No consumer examples yet in espoem/teleward (expected until ticket 16)."
+            exit 0
+          fi
+
+          for name in "${names[@]}"; do
+            curl -fsSL "$raw_base/$name" -o "$tmp_dir/$name"
+          done
+
+          uv run --no-sync python packages/contracts/scripts/validate_examples.py --valid-dir "$tmp_dir"
+
+  floci-probe:
+    name: floci probe (Docker)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      AWS_ENDPOINT_URL: http://localhost:4566
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
+      AWS_DEFAULT_REGION: eu-north-1
+      CONTAINER_ENGINE: docker
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Start floci with the same flags as the local runbook
+        run: docker run -d --name floci -p 127.0.0.1:4566:4566 -p 127.0.0.1:7001-7010:7001-7010 -u root --security-opt label=disable -v /var/run/docker.sock:/var/run/docker.sock docker.io/floci/floci:2.5.0
+      - run: scripts/floci-probe.sh
+      - name: floci logs
+        if: failure()
+        run: docker logs floci
+
+  actor-integration:
+    name: actor integration (Docker)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # No package token: the workspace packages come from the repository, and nothing here reads GitHub Packages.
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        with:
+          cache: true
+      - name: Cache pnpm store
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.local/share/pnpm/store
+          key: pnpm-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: pnpm-${{ runner.os }}-
+      - run: pnpm install --frozen-lockfile
+      - name: Actor against tinyproxy and the fixture site (Testcontainers on Docker)
+        run: pnpm exec nx run actor:integration

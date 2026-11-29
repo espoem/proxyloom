@@ -1,0 +1,66 @@
+{
+	"name": "contracts",
+	"$schema": "../../node_modules/nx/schemas/project-schema.json",
+	"projectType": "library",
+	"sourceRoot": "packages/contracts/proxyloom_contracts",
+	"targets": {
+		"lint": {
+			"executor": "@nxlv/python:run-commands",
+			"options": {
+				"command": "uv run --no-sync ruff check . && uv run --no-sync ruff format --check .",
+				"cwd": "{projectRoot}"
+			},
+			"cache": true
+		},
+		"typecheck": {
+			"executor": "@nxlv/python:run-commands",
+			"options": {
+				"command": "uv run --no-sync mypy proxyloom_contracts scripts tests",
+				"cwd": "{projectRoot}"
+			},
+			"cache": true
+		},
+		"test": {
+			"executor": "@nxlv/python:run-commands",
+			"options": {
+				"command": "uv run --no-sync pytest",
+				"cwd": "{projectRoot}"
+			},
+			"cache": true
+		},
+		"generate": {
+			"executor": "@nxlv/python:run-commands",
+			"options": {
+				"command": "uv run --no-sync python scripts/generate.py",
+				"cwd": "{projectRoot}"
+			},
+			"cache": false
+		},
+		"validate-examples": {
+			"executor": "@nxlv/python:run-commands",
+			"options": {
+				"command": "uv run --no-sync python scripts/validate_examples.py --valid-dir examples/provider.upserted.v1/valid --invalid-dir examples/provider.upserted.v1/invalid",
+				"cwd": "{projectRoot}"
+			},
+			"cache": true
+		},
+		"build": {
+			"executor": "@nxlv/python:run-commands",
+			"outputs": ["{workspaceRoot}/dist/packages/contracts"],
+			"options": {
+				"command": "uv build --package proxyloom-contracts --out-dir dist/packages/contracts",
+				"cwd": "{workspaceRoot}"
+			},
+			"cache": true
+		},
+		"wheel-check": {
+			"executor": "@nxlv/python:run-commands",
+			"options": {
+				"command": "bash scripts/check_wheel.sh",
+				"cwd": "{projectRoot}"
+			},
+			"cache": true
+		}
+	},
+	"tags": ["lang:python", "scope:contracts"]
+}
