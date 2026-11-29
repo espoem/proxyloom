@@ -69,6 +69,9 @@ function hostRateEntrySchema(defaultBurst: number) {
 		),
 		z.object({
 			host: z.string().check(
+				z.refine((host) => !/[\s\p{Cc}]/u.test(host), {
+					error: 'a host must not contain whitespace or control characters',
+				}),
 				z.refine((host) => !/^(\[[^\]]+\]|[^:]+):(\d+)$/.test(host), {
 					error: 'a rate applies to the host across all ports, so omit the port',
 				}),

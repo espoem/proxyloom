@@ -176,3 +176,27 @@ jobs:
       - name: floci logs
         if: failure()
         run: docker logs floci
+
+  actor-integration:
+    name: actor integration (Docker)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # No package token: the workspace packages come from the repository, and nothing here reads GitHub Packages.
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        with:
+          cache: true
+      - name: Cache pnpm store
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.local/share/pnpm/store
+          key: pnpm-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: pnpm-${{ runner.os }}-
+      - run: pnpm install --frozen-lockfile
+      - name: Actor against tinyproxy and the fixture site (Testcontainers on Docker)
+        run: pnpm exec nx run actor:integration

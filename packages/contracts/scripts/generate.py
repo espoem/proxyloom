@@ -92,11 +92,34 @@ def _open_for_consumers(node: Any) -> None:
 			_open_for_consumers(item)
 
 
+_END_ANCHOR = "$"
+_END_OF_STRING = r"(?![\s\S])"
+
+
+def _anchor_patterns(node: Any) -> None:
+	"""Replace a trailing `$` in every `pattern` with `(?![\\s\\S])`.
+
+	Python's `re` (used by python-jsonschema) lets `$` match before a trailing newline, so `^[0-9]{8}$` would accept
+	"00064165\\n". `(?![\\s\\S])` is end-of-string in ECMA-262 and Python alike. Pydantic's Rust regex has no
+	lookaheads and its `$` is already end-of-string, so the models keep `$` and only the published schema changes.
+	"""
+	if isinstance(node, dict):
+		pattern = node.get("pattern")
+		if isinstance(pattern, str) and pattern.endswith(_END_ANCHOR) and not pattern.endswith("\\" + _END_ANCHOR):
+			node["pattern"] = pattern[: -len(_END_ANCHOR)] + _END_OF_STRING
+		for value in node.values():
+			_anchor_patterns(value)
+	elif isinstance(node, list):
+		for item in node:
+			_anchor_patterns(item)
+
+
 def build_schema(spec: ContractSpec) -> dict[str, Any]:
 	"""Build a draft 2020-12 JSON Schema dictionary from a Pydantic model."""
 	raw = spec.model.model_json_schema(mode="validation")
 	_require_const_fields(raw)
 	_open_for_consumers(raw)
+	_anchor_patterns(raw)
 	return {
 		"$schema": DRAFT_2020_12,
 		"$id": f"{SCHEMA_ID_BASE}/{spec.stem}.json",

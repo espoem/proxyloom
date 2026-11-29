@@ -15,7 +15,10 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-from jsonschema import Draft202012Validator, FormatChecker
+from jsonschema import Draft202012Validator, FormatChecker, validators
+from jsonschema.exceptions import ValidationError
+
+from proxyloom_contracts.types import validate_ico
 
 CONTRACTS_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_SCHEMA = CONTRACTS_ROOT / "schema" / "provider.upserted.v1.json"
@@ -48,11 +51,26 @@ def build_format_checker() -> FormatChecker:
 	return checker
 
 
+def _x_checksum(validator: Any, kind: object, instance: object, schema: object) -> Any:
+	"""The `x-checksum` keyword the schema uses for rules a pattern cannot express (the IČO modulo-11 check)."""
+	if kind == "ico-mod11" and isinstance(instance, str):
+		try:
+			validate_ico(instance)
+		except ValueError as error:
+			yield ValidationError(str(error))
+
+
+ContractValidator: type[Draft202012Validator] = validators.extend(  # type: ignore[no-untyped-call]
+	Draft202012Validator, {"x-checksum": _x_checksum}
+)
+
+
 def load_validator(schema_path: Path) -> Draft202012Validator:
 	"""Load and self-check a Draft 2020-12 JSON Schema file."""
 	schema: dict[str, Any] = json.loads(schema_path.read_text(encoding="utf-8"))
 	Draft202012Validator.check_schema(schema)
-	return Draft202012Validator(schema, format_checker=build_format_checker())
+	validator: Draft202012Validator = ContractValidator(schema, format_checker=build_format_checker())
+	return validator
 
 
 def validate_example(validator: Draft202012Validator, example_path: Path) -> list[str]:

@@ -2,9 +2,9 @@
 
 from typing import Literal
 
-from pydantic import AnyUrl, BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field
 
-from proxyloom_contracts.types import GeoPoint, Ico, NonEmptyStr, PlaceOfCareId, PostalCode
+from proxyloom_contracts.types import GeoPoint, HttpUrlStr, Ico, NonEmptyStr, PlaceOfCareId, PostalCode
 
 
 class ProviderAddress(BaseModel):
@@ -32,10 +32,10 @@ class ProviderContacts(BaseModel):
 	phone: NonEmptyStr | None = Field(default=None, description="Public telephone number.")
 	email: str | None = Field(
 		default=None,
-		pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$",
+		pattern=r"^[^@\s\x00-\x1f\x7f-\x9f]+@[^@\s\x00-\x1f\x7f-\x9f]+\.[^@\s\x00-\x1f\x7f-\x9f]+$",
 		description="Public contact email address.",
 	)
-	website: AnyUrl | None = Field(default=None, description="Public website URL.")
+	website: HttpUrlStr | None = Field(default=None, description="Public website URL.")
 
 
 class ProviderRecord(BaseModel):

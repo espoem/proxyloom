@@ -13,6 +13,8 @@
 		],
 		"sharedGlobals": [
 			"{workspaceRoot}/tsconfig.base.json",
+			"{workspaceRoot}/.oxlintrc.json",
+			"{workspaceRoot}/.oxfmtrc.json",
 			"{workspaceRoot}/mise.toml",
 			"{workspaceRoot}/pyproject.toml",
 			"{workspaceRoot}/uv.lock",

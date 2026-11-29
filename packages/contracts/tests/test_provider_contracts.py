@@ -159,9 +159,9 @@ def test_provider_upserted_rejects_wrong_event_type_or_licence() -> None:
 		ProviderUpsertedEvent.model_validate(bad_licence)
 
 
-def test_non_empty_str_strips_surrounding_whitespace_in_model() -> None:
+def test_non_empty_str_keeps_surrounding_whitespace_in_model() -> None:
 	record = ProviderRecord.model_validate(realistic_provider(name=" a "))
-	assert record.name == "a"
+	assert record.name == " a "
 
 
 def test_non_empty_str_rejects_whitespace_only_in_model() -> None:

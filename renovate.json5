@@ -20,6 +20,12 @@
 			matchDepNames: ['trivy', 'aqua:aquasecurity/trivy', 'aquasecurity/trivy'],
 			groupName: 'trivy',
 		},
+		// Crawlee and the Apify SDK ship as a matched pair (issue 22: Crawlee 4.0.0-rc.3 with apify 4.0.0-rc.2);
+		// they move together in one PR, never one without the other.
+		{
+			matchPackageNames: ['apify', 'crawlee', '@crawlee/**'],
+			groupName: 'crawlee and apify',
+		},
 	],
 	customManagers: [
 		{

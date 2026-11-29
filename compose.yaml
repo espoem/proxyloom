@@ -1,0 +1,54 @@
+# Local stack for the proxyloom Actor: a pool of two tinyproxy upstreams and the NRPZS fixture site.
+# Works with `podman compose` (PODMAN_COMPOSE_PROVIDER=docker-compose, pinned in mise.toml) and `docker compose`.
+# Everything publishes on 127.0.0.1 only. Images are pinned by the digest of their multi-arch index.
+# Ports can be overridden: TINYPROXY_1_PORT, TINYPROXY_2_PORT, FIXTURE_PORT.
+# See docs/runbooks/actor.md for the rootless Podman notes.
+services:
+  tinyproxy-1:
+    # docker.io/kalaksi/tinyproxy:1.7 (tinyproxy 1.11.3)
+    image: docker.io/kalaksi/tinyproxy@sha256:722837f29ee6b9f27405b2c10c14f38e84a9f1e1b2ce833b32cebc019329fc4f
+    environment:
+      PORT: "8888"
+      LOG_LEVEL: Info
+    ports:
+      - "127.0.0.1:${TINYPROXY_1_PORT:-8881}:8888"
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 8888"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+      start_period: 2s
+
+  tinyproxy-2:
+    image: docker.io/kalaksi/tinyproxy@sha256:722837f29ee6b9f27405b2c10c14f38e84a9f1e1b2ce833b32cebc019329fc4f
+    environment:
+      PORT: "8888"
+      LOG_LEVEL: Info
+    ports:
+      - "127.0.0.1:${TINYPROXY_2_PORT:-8882}:8888"
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 8888"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+      start_period: 2s
+
+  # The tinyproxy containers resolve this service by name, so the crawl starts at http://fixture:8080/poskytovatele/.
+  fixture:
+    # docker.io/library/node:26.13.1-alpine. Node runs the TypeScript server directly (type stripping).
+    image: docker.io/library/node@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5
+    command: ["node", "/fixture/server.ts"]
+    environment:
+      FIXTURE_HOST: 0.0.0.0
+      FIXTURE_PORT: "8080"
+      FIXTURE_RECORD_REQUESTS: "true"
+    volumes:
+      - ./apps/actor/fixtures:/fixture:ro
+    ports:
+      - "127.0.0.1:${FIXTURE_PORT:-8090}:8080"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/robots.txt').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+      start_period: 2s

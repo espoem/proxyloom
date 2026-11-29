@@ -34,27 +34,27 @@ export const providerRecordV1Schema: JsonSchema = {
 				region: {
 					description: 'Administrative region (Kraj).',
 					minLength: 1,
-					pattern: '\\S',
+					pattern: '^(?![\\s\\S]*[\\x00-\\x1f\\x7f-\\x9f])[\\s\\S]*\\S',
 					title: 'Region',
 					type: 'string',
 				},
 				district: {
 					description: 'Administrative district (Okres).',
 					minLength: 1,
-					pattern: '\\S',
+					pattern: '^(?![\\s\\S]*[\\x00-\\x1f\\x7f-\\x9f])[\\s\\S]*\\S',
 					title: 'District',
 					type: 'string',
 				},
 				municipality: {
 					description: 'Municipality or city (Obec).',
 					minLength: 1,
-					pattern: '\\S',
+					pattern: '^(?![\\s\\S]*[\\x00-\\x1f\\x7f-\\x9f])[\\s\\S]*\\S',
 					title: 'Municipality',
 					type: 'string',
 				},
 				postal_code: {
 					description: 'Normalized 5-digit Czech postal code (PSČ).',
-					pattern: '^[0-9]{5}$',
+					pattern: '^[0-9]{5}(?![\\s\\S])',
 					title: 'Postal Code',
 					type: 'string',
 				},
@@ -62,7 +62,7 @@ export const providerRecordV1Schema: JsonSchema = {
 					anyOf: [
 						{
 							minLength: 1,
-							pattern: '\\S',
+							pattern: '^(?![\\s\\S]*[\\x00-\\x1f\\x7f-\\x9f])[\\s\\S]*\\S',
 							type: 'string',
 						},
 						{
@@ -77,7 +77,7 @@ export const providerRecordV1Schema: JsonSchema = {
 					anyOf: [
 						{
 							minLength: 1,
-							pattern: '\\S',
+							pattern: '^(?![\\s\\S]*[\\x00-\\x1f\\x7f-\\x9f])[\\s\\S]*\\S',
 							type: 'string',
 						},
 						{
@@ -107,7 +107,7 @@ export const providerRecordV1Schema: JsonSchema = {
 					anyOf: [
 						{
 							minLength: 1,
-							pattern: '\\S',
+							pattern: '^(?![\\s\\S]*[\\x00-\\x1f\\x7f-\\x9f])[\\s\\S]*\\S',
 							type: 'string',
 						},
 						{
@@ -121,7 +121,8 @@ export const providerRecordV1Schema: JsonSchema = {
 				email: {
 					anyOf: [
 						{
-							pattern: '^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$',
+							pattern:
+								'^[^@\\s\\x00-\\x1f\\x7f-\\x9f]+@[^@\\s\\x00-\\x1f\\x7f-\\x9f]+\\.[^@\\s\\x00-\\x1f\\x7f-\\x9f]+(?![\\s\\S])',
 							type: 'string',
 						},
 						{
@@ -136,7 +137,8 @@ export const providerRecordV1Schema: JsonSchema = {
 					anyOf: [
 						{
 							format: 'uri',
-							minLength: 1,
+							maxLength: 2048,
+							pattern: '^https?://[^\\s\\x00-\\x1f\\x7f-\\x9f]+(?![\\s\\S])',
 							type: 'string',
 						},
 						{
@@ -156,22 +158,23 @@ export const providerRecordV1Schema: JsonSchema = {
 	properties: {
 		ico: {
 			description: 'Czech 8-digit business registration number (IČO) with a valid modulo-11 checksum.',
-			pattern: '^[0-9]{8}$',
+			pattern: '^[0-9]{8}(?![\\s\\S])',
 			title: 'Ico',
 			type: 'string',
+			'x-checksum': 'ico-mod11',
 		},
 		place_of_care_id: {
 			description: 'NRPZS place-of-care identifier (MistoPoskytovaniId).',
 			maxLength: 64,
 			minLength: 1,
-			pattern: '^[A-Za-z0-9_-]+$',
+			pattern: '^[A-Za-z0-9_-]+(?![\\s\\S])',
 			title: 'Place Of Care Id',
 			type: 'string',
 		},
 		name: {
 			description: 'Facility name (NazevZarizeni).',
 			minLength: 1,
-			pattern: '\\S',
+			pattern: '^(?![\\s\\S]*[\\x00-\\x1f\\x7f-\\x9f])[\\s\\S]*\\S',
 			title: 'Name',
 			type: 'string',
 		},
@@ -179,7 +182,7 @@ export const providerRecordV1Schema: JsonSchema = {
 			anyOf: [
 				{
 					minLength: 1,
-					pattern: '\\S',
+					pattern: '^(?![\\s\\S]*[\\x00-\\x1f\\x7f-\\x9f])[\\s\\S]*\\S',
 					type: 'string',
 				},
 				{
@@ -193,7 +196,7 @@ export const providerRecordV1Schema: JsonSchema = {
 		provider_type: {
 			description: 'Facility category (DruhZarizeni).',
 			minLength: 1,
-			pattern: '\\S',
+			pattern: '^(?![\\s\\S]*[\\x00-\\x1f\\x7f-\\x9f])[\\s\\S]*\\S',
 			title: 'Provider Type',
 			type: 'string',
 		},
@@ -201,7 +204,7 @@ export const providerRecordV1Schema: JsonSchema = {
 			description: 'Medical specialties / fields of care (OborPece).',
 			items: {
 				minLength: 1,
-				pattern: '\\S',
+				pattern: '^(?![\\s\\S]*[\\x00-\\x1f\\x7f-\\x9f])[\\s\\S]*\\S',
 				type: 'string',
 			},
 			minItems: 1,
@@ -212,7 +215,7 @@ export const providerRecordV1Schema: JsonSchema = {
 			description: 'Forms of care (FormaPece), e.g. ambulantní péče.',
 			items: {
 				minLength: 1,
-				pattern: '\\S',
+				pattern: '^(?![\\s\\S]*[\\x00-\\x1f\\x7f-\\x9f])[\\s\\S]*\\S',
 				type: 'string',
 			},
 			title: 'Care Forms',
@@ -274,27 +277,27 @@ export const providerUpsertedDataV1Schema: JsonSchema = {
 				region: {
 					description: 'Administrative region (Kraj).',
 					minLength: 1,
-					pattern: '\\S',
+					pattern: '^(?![\\s\\S]*[\\x00-\\x1f\\x7f-\\x9f])[\\s\\S]*\\S',
 					title: 'Region',
 					type: 'string',
 				},
 				district: {
 					description: 'Administrative district (Okres).',
 					minLength: 1,
-					pattern: '\\S',
+					pattern: '^(?![\\s\\S]*[\\x00-\\x1f\\x7f-\\x9f])[\\s\\S]*\\S',
 					title: 'District',
 					type: 'string',
 				},
 				municipality: {
 					description: 'Municipality or city (Obec).',
 					minLength: 1,
-					pattern: '\\S',
+					pattern: '^(?![\\s\\S]*[\\x00-\\x1f\\x7f-\\x9f])[\\s\\S]*\\S',
 					title: 'Municipality',
 					type: 'string',
 				},
 				postal_code: {
 					description: 'Normalized 5-digit Czech postal code (PSČ).',
-					pattern: '^[0-9]{5}$',
+					pattern: '^[0-9]{5}(?![\\s\\S])',
 					title: 'Postal Code',
 					type: 'string',
 				},
@@ -302,7 +305,7 @@ export const providerUpsertedDataV1Schema: JsonSchema = {
 					anyOf: [
 						{
 							minLength: 1,
-							pattern: '\\S',
+							pattern: '^(?![\\s\\S]*[\\x00-\\x1f\\x7f-\\x9f])[\\s\\S]*\\S',
 							type: 'string',
 						},
 						{
@@ -317,7 +320,7 @@ export const providerUpsertedDataV1Schema: JsonSchema = {
 					anyOf: [
 						{
 							minLength: 1,
-							pattern: '\\S',
+							pattern: '^(?![\\s\\S]*[\\x00-\\x1f\\x7f-\\x9f])[\\s\\S]*\\S',
 							type: 'string',
 						},
 						{
@@ -347,7 +350,7 @@ export const providerUpsertedDataV1Schema: JsonSchema = {
 					anyOf: [
 						{
 							minLength: 1,
-							pattern: '\\S',
+							pattern: '^(?![\\s\\S]*[\\x00-\\x1f\\x7f-\\x9f])[\\s\\S]*\\S',
 							type: 'string',
 						},
 						{
@@ -361,7 +364,8 @@ export const providerUpsertedDataV1Schema: JsonSchema = {
 				email: {
 					anyOf: [
 						{
-							pattern: '^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$',
+							pattern:
+								'^[^@\\s\\x00-\\x1f\\x7f-\\x9f]+@[^@\\s\\x00-\\x1f\\x7f-\\x9f]+\\.[^@\\s\\x00-\\x1f\\x7f-\\x9f]+(?![\\s\\S])',
 							type: 'string',
 						},
 						{
@@ -376,7 +380,8 @@ export const providerUpsertedDataV1Schema: JsonSchema = {
 					anyOf: [
 						{
 							format: 'uri',
-							minLength: 1,
+							maxLength: 2048,
+							pattern: '^https?://[^\\s\\x00-\\x1f\\x7f-\\x9f]+(?![\\s\\S])',
 							type: 'string',
 						},
 						{
@@ -396,22 +401,23 @@ export const providerUpsertedDataV1Schema: JsonSchema = {
 			properties: {
 				ico: {
 					description: 'Czech 8-digit business registration number (IČO) with a valid modulo-11 checksum.',
-					pattern: '^[0-9]{8}$',
+					pattern: '^[0-9]{8}(?![\\s\\S])',
 					title: 'Ico',
 					type: 'string',
+					'x-checksum': 'ico-mod11',
 				},
 				place_of_care_id: {
 					description: 'NRPZS place-of-care identifier (MistoPoskytovaniId).',
 					maxLength: 64,
 					minLength: 1,
-					pattern: '^[A-Za-z0-9_-]+$',
+					pattern: '^[A-Za-z0-9_-]+(?![\\s\\S])',
 					title: 'Place Of Care Id',
 					type: 'string',
 				},
 				name: {
 					description: 'Facility name (NazevZarizeni).',
 					minLength: 1,
-					pattern: '\\S',
+					pattern: '^(?![\\s\\S]*[\\x00-\\x1f\\x7f-\\x9f])[\\s\\S]*\\S',
 					title: 'Name',
 					type: 'string',
 				},
@@ -419,7 +425,7 @@ export const providerUpsertedDataV1Schema: JsonSchema = {
 					anyOf: [
 						{
 							minLength: 1,
-							pattern: '\\S',
+							pattern: '^(?![\\s\\S]*[\\x00-\\x1f\\x7f-\\x9f])[\\s\\S]*\\S',
 							type: 'string',
 						},
 						{
@@ -433,7 +439,7 @@ export const providerUpsertedDataV1Schema: JsonSchema = {
 				provider_type: {
 					description: 'Facility category (DruhZarizeni).',
 					minLength: 1,
-					pattern: '\\S',
+					pattern: '^(?![\\s\\S]*[\\x00-\\x1f\\x7f-\\x9f])[\\s\\S]*\\S',
 					title: 'Provider Type',
 					type: 'string',
 				},
@@ -441,7 +447,7 @@ export const providerUpsertedDataV1Schema: JsonSchema = {
 					description: 'Medical specialties / fields of care (OborPece).',
 					items: {
 						minLength: 1,
-						pattern: '\\S',
+						pattern: '^(?![\\s\\S]*[\\x00-\\x1f\\x7f-\\x9f])[\\s\\S]*\\S',
 						type: 'string',
 					},
 					minItems: 1,
@@ -452,7 +458,7 @@ export const providerUpsertedDataV1Schema: JsonSchema = {
 					description: 'Forms of care (FormaPece), e.g. ambulantní péče.',
 					items: {
 						minLength: 1,
-						pattern: '\\S',
+						pattern: '^(?![\\s\\S]*[\\x00-\\x1f\\x7f-\\x9f])[\\s\\S]*\\S',
 						type: 'string',
 					},
 					title: 'Care Forms',
@@ -487,7 +493,7 @@ export const providerUpsertedDataV1Schema: JsonSchema = {
 				source_name: {
 					description: "Human-readable name of the upstream Source, e.g. 'NRPZS (ÚZIS ČR)'.",
 					minLength: 1,
-					pattern: '\\S',
+					pattern: '^(?![\\s\\S]*[\\x00-\\x1f\\x7f-\\x9f])[\\s\\S]*\\S',
 					title: 'Source Name',
 					type: 'string',
 				},
@@ -529,7 +535,7 @@ export const providerUpsertedDataV1Schema: JsonSchema = {
 	properties: {
 		natural_key: {
 			description: 'Canonical entity key combining source, IČO, and place-of-care ID.',
-			pattern: '^nrpzs:[0-9]{8}:[A-Za-z0-9_-]+$',
+			pattern: '^nrpzs:[0-9]{8}:[A-Za-z0-9_-]+(?![\\s\\S])',
 			title: 'Natural Key',
 			type: 'string',
 		},
@@ -541,7 +547,7 @@ export const providerUpsertedDataV1Schema: JsonSchema = {
 		},
 		content_hash: {
 			description: 'Lowercase SHA-256 hex digest of the canonical normalized provider payload.',
-			pattern: '^sha256:[0-9a-f]{64}$',
+			pattern: '^sha256:[0-9a-f]{64}(?![\\s\\S])',
 			title: 'Content Hash',
 			type: 'string',
 		},
@@ -589,27 +595,27 @@ export const providerUpsertedV1Schema: JsonSchema = {
 				region: {
 					description: 'Administrative region (Kraj).',
 					minLength: 1,
-					pattern: '\\S',
+					pattern: '^(?![\\s\\S]*[\\x00-\\x1f\\x7f-\\x9f])[\\s\\S]*\\S',
 					title: 'Region',
 					type: 'string',
 				},
 				district: {
 					description: 'Administrative district (Okres).',
 					minLength: 1,
-					pattern: '\\S',
+					pattern: '^(?![\\s\\S]*[\\x00-\\x1f\\x7f-\\x9f])[\\s\\S]*\\S',
 					title: 'District',
 					type: 'string',
 				},
 				municipality: {
 					description: 'Municipality or city (Obec).',
 					minLength: 1,
-					pattern: '\\S',
+					pattern: '^(?![\\s\\S]*[\\x00-\\x1f\\x7f-\\x9f])[\\s\\S]*\\S',
 					title: 'Municipality',
 					type: 'string',
 				},
 				postal_code: {
 					description: 'Normalized 5-digit Czech postal code (PSČ).',
-					pattern: '^[0-9]{5}$',
+					pattern: '^[0-9]{5}(?![\\s\\S])',
 					title: 'Postal Code',
 					type: 'string',
 				},
@@ -617,7 +623,7 @@ export const providerUpsertedV1Schema: JsonSchema = {
 					anyOf: [
 						{
 							minLength: 1,
-							pattern: '\\S',
+							pattern: '^(?![\\s\\S]*[\\x00-\\x1f\\x7f-\\x9f])[\\s\\S]*\\S',
 							type: 'string',
 						},
 						{
@@ -632,7 +638,7 @@ export const providerUpsertedV1Schema: JsonSchema = {
 					anyOf: [
 						{
 							minLength: 1,
-							pattern: '\\S',
+							pattern: '^(?![\\s\\S]*[\\x00-\\x1f\\x7f-\\x9f])[\\s\\S]*\\S',
 							type: 'string',
 						},
 						{
@@ -662,7 +668,7 @@ export const providerUpsertedV1Schema: JsonSchema = {
 					anyOf: [
 						{
 							minLength: 1,
-							pattern: '\\S',
+							pattern: '^(?![\\s\\S]*[\\x00-\\x1f\\x7f-\\x9f])[\\s\\S]*\\S',
 							type: 'string',
 						},
 						{
@@ -676,7 +682,8 @@ export const providerUpsertedV1Schema: JsonSchema = {
 				email: {
 					anyOf: [
 						{
-							pattern: '^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$',
+							pattern:
+								'^[^@\\s\\x00-\\x1f\\x7f-\\x9f]+@[^@\\s\\x00-\\x1f\\x7f-\\x9f]+\\.[^@\\s\\x00-\\x1f\\x7f-\\x9f]+(?![\\s\\S])',
 							type: 'string',
 						},
 						{
@@ -691,7 +698,8 @@ export const providerUpsertedV1Schema: JsonSchema = {
 					anyOf: [
 						{
 							format: 'uri',
-							minLength: 1,
+							maxLength: 2048,
+							pattern: '^https?://[^\\s\\x00-\\x1f\\x7f-\\x9f]+(?![\\s\\S])',
 							type: 'string',
 						},
 						{
@@ -711,22 +719,23 @@ export const providerUpsertedV1Schema: JsonSchema = {
 			properties: {
 				ico: {
 					description: 'Czech 8-digit business registration number (IČO) with a valid modulo-11 checksum.',
-					pattern: '^[0-9]{8}$',
+					pattern: '^[0-9]{8}(?![\\s\\S])',
 					title: 'Ico',
 					type: 'string',
+					'x-checksum': 'ico-mod11',
 				},
 				place_of_care_id: {
 					description: 'NRPZS place-of-care identifier (MistoPoskytovaniId).',
 					maxLength: 64,
 					minLength: 1,
-					pattern: '^[A-Za-z0-9_-]+$',
+					pattern: '^[A-Za-z0-9_-]+(?![\\s\\S])',
 					title: 'Place Of Care Id',
 					type: 'string',
 				},
 				name: {
 					description: 'Facility name (NazevZarizeni).',
 					minLength: 1,
-					pattern: '\\S',
+					pattern: '^(?![\\s\\S]*[\\x00-\\x1f\\x7f-\\x9f])[\\s\\S]*\\S',
 					title: 'Name',
 					type: 'string',
 				},
@@ -734,7 +743,7 @@ export const providerUpsertedV1Schema: JsonSchema = {
 					anyOf: [
 						{
 							minLength: 1,
-							pattern: '\\S',
+							pattern: '^(?![\\s\\S]*[\\x00-\\x1f\\x7f-\\x9f])[\\s\\S]*\\S',
 							type: 'string',
 						},
 						{
@@ -748,7 +757,7 @@ export const providerUpsertedV1Schema: JsonSchema = {
 				provider_type: {
 					description: 'Facility category (DruhZarizeni).',
 					minLength: 1,
-					pattern: '\\S',
+					pattern: '^(?![\\s\\S]*[\\x00-\\x1f\\x7f-\\x9f])[\\s\\S]*\\S',
 					title: 'Provider Type',
 					type: 'string',
 				},
@@ -756,7 +765,7 @@ export const providerUpsertedV1Schema: JsonSchema = {
 					description: 'Medical specialties / fields of care (OborPece).',
 					items: {
 						minLength: 1,
-						pattern: '\\S',
+						pattern: '^(?![\\s\\S]*[\\x00-\\x1f\\x7f-\\x9f])[\\s\\S]*\\S',
 						type: 'string',
 					},
 					minItems: 1,
@@ -767,7 +776,7 @@ export const providerUpsertedV1Schema: JsonSchema = {
 					description: 'Forms of care (FormaPece), e.g. ambulantní péče.',
 					items: {
 						minLength: 1,
-						pattern: '\\S',
+						pattern: '^(?![\\s\\S]*[\\x00-\\x1f\\x7f-\\x9f])[\\s\\S]*\\S',
 						type: 'string',
 					},
 					title: 'Care Forms',
@@ -801,7 +810,7 @@ export const providerUpsertedV1Schema: JsonSchema = {
 			properties: {
 				natural_key: {
 					description: 'Canonical entity key combining source, IČO, and place-of-care ID.',
-					pattern: '^nrpzs:[0-9]{8}:[A-Za-z0-9_-]+$',
+					pattern: '^nrpzs:[0-9]{8}:[A-Za-z0-9_-]+(?![\\s\\S])',
 					title: 'Natural Key',
 					type: 'string',
 				},
@@ -813,7 +822,7 @@ export const providerUpsertedV1Schema: JsonSchema = {
 				},
 				content_hash: {
 					description: 'Lowercase SHA-256 hex digest of the canonical normalized provider payload.',
-					pattern: '^sha256:[0-9a-f]{64}$',
+					pattern: '^sha256:[0-9a-f]{64}(?![\\s\\S])',
 					title: 'Content Hash',
 					type: 'string',
 				},
@@ -834,7 +843,7 @@ export const providerUpsertedV1Schema: JsonSchema = {
 				source_name: {
 					description: "Human-readable name of the upstream Source, e.g. 'NRPZS (ÚZIS ČR)'.",
 					minLength: 1,
-					pattern: '\\S',
+					pattern: '^(?![\\s\\S]*[\\x00-\\x1f\\x7f-\\x9f])[\\s\\S]*\\S',
 					title: 'Source Name',
 					type: 'string',
 				},
@@ -916,14 +925,14 @@ export const providerUpsertedV1Schema: JsonSchema = {
 			format: 'uri',
 			minLength: 1,
 			pattern:
-				'^https://raw\\.githubusercontent\\.com/espoem/proxyloom/contracts-v(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)/packages/contracts/schema/provider\\.upserted\\.v1\\.json$',
+				'^https://raw\\.githubusercontent\\.com/espoem/proxyloom/contracts-v(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)/packages/contracts/schema/provider\\.upserted\\.v1\\.json(?![\\s\\S])',
 			title: 'Dataschema',
 			type: 'string',
 		},
 		traceparent: {
 			anyOf: [
 				{
-					pattern: '^[0-9a-f]{2}-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$',
+					pattern: '^[0-9a-f]{2}-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}(?![\\s\\S])',
 					type: 'string',
 				},
 				{
