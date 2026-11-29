@@ -42,7 +42,8 @@ The service reads the token from the SSM parameter the bootstrap created and cac
 From another terminal, send a batch (the token is the one the bootstrap stored):
 
 ```sh
-curl -sS -X POST http://127.0.0.1:8080/ingest -H 'x-ingest-token: dev-ingest-token' -H 'content-type: application/json' \
+INGEST_TOKEN=dev-ingest-token
+curl -sS -X POST http://127.0.0.1:8080/ingest -H "x-ingest-token: ${INGEST_TOKEN}" -H 'content-type: application/json' \
   -d '{"crawled_at":"2026-11-29T10:00:00+00:00","records":[{"ico":"27082512","place_of_care_id":"P1","name":"Nemocnice","provider_type":"nemocnice","specialties":["interní"],"address":{"region":"Hlavní město Praha","district":"Praha","municipality":"Praha","postal_code":"15000"}}]}'
 ```
 
