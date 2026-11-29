@@ -231,3 +231,10 @@ jobs:
         run: uv sync --all-packages --frozen --no-build
       - name: Ingest pipeline seam (Testcontainers on Docker)
         run: pnpm exec nx run normalizer:integration
+      - name: Ingest image builds and serves /health as non-root
+        run: |
+          docker build -f apps/ingest/Dockerfile -t proxyloom-ingest:ci .
+          docker run -d --name ingest-smoke -p 127.0.0.1:18080:8080 -e INGEST_TOKEN=ci proxyloom-ingest:ci
+          curl --retry 10 --retry-connrefused --retry-all-errors --retry-delay 1 -fsS http://127.0.0.1:18080/health
+          test "$(docker exec ingest-smoke id -u)" != 0
+          docker rm -f ingest-smoke
