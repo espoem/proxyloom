@@ -69,7 +69,8 @@ jobs:
       - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
         with:
           cache: true
-      - run: gitleaks detect --no-banner --source . --config .gitleaks.toml
+      # Scan only history reachable from the checked-out commit; the default --all includes every fetched branch.
+      - run: gitleaks detect --no-banner --source . --config .gitleaks.toml --log-opts=HEAD
 
   trivy-fs:
     name: Trivy filesystem scan
