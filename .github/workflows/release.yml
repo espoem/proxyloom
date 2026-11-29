@@ -43,7 +43,7 @@ jobs:
         with:
           # Releases and tags made with GITHUB_TOKEN trigger no workflows, so the release PR gets no CI.
           # RELEASE_PLEASE_TOKEN (a PAT or app token, optional) lifts that; see docs/runbooks/release.md.
-          token: ${{ secrets.RELEASE_PLEASE_TOKEN || secrets.GITHUB_TOKEN }} # zizmor: ignore[secrets-outside-env] release-please requires a token; job permissions are least-privilege and no environment protection is configured
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN || secrets.GITHUB_TOKEN }} # zizmor: ignore[secrets-outside-env] release-please requires a token; job permissions are least-privilege; moving it into a branch-restricted environment is tracked in pending-owner (needs a repo setting)
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
 

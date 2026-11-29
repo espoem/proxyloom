@@ -15,7 +15,7 @@ if [ -z "$wheel" ]; then
 	exit 1
 fi
 
-python3 - "$wheel" <<'PY'
+python3 - "$wheel" schema/*.json <<'PY'
 import sys
 import zipfile
 
@@ -25,8 +25,11 @@ missing = []
 if "proxyloom_contracts/py.typed" not in names:
 	missing.append("proxyloom_contracts/py.typed")
 schemas = [n for n in names if n.startswith("schema/") and n.endswith(".json")]
-if not schemas:
-	missing.append("schema/*.json")
+# Every schema in the source tree must ship; a dropped file fails the check.
+expected = sys.argv[2:]
+if not expected:
+	missing.append("schema/*.json (none in the source tree)")
+missing.extend(sorted(set(expected) - set(schemas)))
 if missing:
 	print("Missing in wheel:", ", ".join(missing), file=sys.stderr)
 	print("Wheel contents:", file=sys.stderr)

@@ -10,6 +10,7 @@
 	},
 	"files": [
 		"src",
+		"!src/**/*.spec.ts",
 		"dist/**/*.js",
 		"dist/**/*.d.ts",
 		"dist/**/*.d.ts.map",

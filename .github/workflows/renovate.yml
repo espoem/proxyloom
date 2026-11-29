@@ -24,6 +24,6 @@ jobs:
           RENOVATE_REPOSITORIES: espoem/proxyloom
           RENOVATE_ONBOARDING: 'false'
           RENOVATE_REQUIRE_CONFIG: required
-          RENOVATE_SECRETS: ${{ format('{{"GITHUB_PACKAGES_TOKEN":"{0}"}}', secrets.RENOVATE_GITHUB_PACKAGES_TOKEN) }} # zizmor: ignore[secrets-outside-env] Renovate runs on a schedule with no environment; token is scoped to this job
+          RENOVATE_SECRETS: ${{ format('{{"GITHUB_PACKAGES_TOKEN":"{0}"}}', secrets.RENOVATE_GITHUB_PACKAGES_TOKEN) }} # zizmor: ignore[secrets-outside-env] repository secret read only by this scheduled job; moving it into a branch-restricted environment is tracked in pending-owner (needs a repo setting)
         with:
-          token: ${{ secrets.RENOVATE_TOKEN }} # zizmor: ignore[secrets-outside-env] Renovate runs on a schedule with no environment; token is scoped to this job
+          token: ${{ secrets.RENOVATE_TOKEN }} # zizmor: ignore[secrets-outside-env] repository secret read only by this scheduled job; moving it into a branch-restricted environment is tracked in pending-owner (needs a repo setting)
