@@ -16,8 +16,17 @@ class Settings(BaseSettings):
 	ssm_parameter_name: str = Field(default="/proxyloom/ingest-token")
 	ingest_token: str | None = Field(default=None, description="Direct token override for tests.")
 	rate_limit_per_minute: int = Field(default=60, ge=1)
-	host: str = Field(default="0.0.0.0")
-	port: int = Field(default=8080)
+	trusted_proxy_hops: int = Field(
+		default=0,
+		ge=0,
+		le=10,
+		description=(
+			"Number of trusted reverse proxies in front of the service. 0 keys the rate limit on the TCP peer and "
+			"ignores X-Forwarded-For; n takes the n-th entry from the right, which the nearest trusted proxy appended."
+		),
+	)
+	# One CloudEvent per record must fit the 256 KB EventBridge entry limit, so the body is capped below it.
+	max_body_bytes: int = Field(default=200_000, ge=1, le=5_000_000)
 
 
 @lru_cache(maxsize=1)

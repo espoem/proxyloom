@@ -3,100 +3,90 @@
 from __future__ import annotations
 
 import json
-import uuid
-from datetime import UTC, datetime
 from typing import Any
 
 import boto3  # type: ignore[import-untyped]
 import structlog
+from opentelemetry.trace import SpanKind
 
-from proxyloom_contracts.events import (
-	PROVIDER_UPSERTED_V1_TYPE,
-	ProviderUpsertedData,
-	ProviderUpsertedEvent,
-	provider_upserted_dataschema,
-)
+from proxyloom_contracts.cloudevent import CloudEvent
 from proxyloom_contracts.provider import ProviderRecord
-from proxyloom_contracts.types import SourceAttribution
-from proxyloom_normalizer.settings import get_settings
-from proxyloom_normalizer.upsert import upsert_provider
+from proxyloom_normalizer.db import connect
+from proxyloom_normalizer.outbox import drain_outbox
+from proxyloom_normalizer.settings import Settings, get_settings
+from proxyloom_normalizer.telemetry import (
+	build_tracer_provider,
+	context_from_traceparent,
+	current_traceparent,
+)
+from proxyloom_normalizer.upsert import IngestedRecord, Outcome, upsert_provider
 
 logger = structlog.get_logger("proxyloom.normalizer")
 
-_CONTRACTS_VERSION = "0.0.0"
+INGESTED_EVENT_TYPE = "cz.espoem.proxyloom.provider.record.ingested.v1"
+
+tracer_provider = build_tracer_provider()
+tracer = tracer_provider.get_tracer("proxyloom.normalizer")
 
 
-def _events_client() -> Any:
-	settings = get_settings()
+def _events_client(settings: Settings) -> Any:
 	kwargs: dict[str, Any] = {"region_name": settings.aws_region}
 	if settings.aws_endpoint_url:
 		kwargs["endpoint_url"] = settings.aws_endpoint_url
 	return boto3.client("events", **kwargs)
 
 
-def _extract_detail(record: dict[str, Any]) -> dict[str, Any]:
-	body = json.loads(record["body"])
-	if isinstance(body, dict) and isinstance(body.get("detail"), dict):
-		detail = body["detail"]
-		if isinstance(detail, dict):
-			return {str(k): v for k, v in detail.items()}
+def parse_message(body: str) -> IngestedRecord:
+	"""Read the ingested CloudEvent from an SQS body (the EventBridge envelope or the bare CloudEvent)."""
+	payload = json.loads(body)
+	if not isinstance(payload, dict):
 		raise ValueError("unexpected message body")
-	if isinstance(body, dict):
-		return {str(k): v for k, v in body.items()}
-	raise ValueError("unexpected message body")
+	detail = payload.get("detail", payload)
+	event = CloudEvent[ProviderRecord].model_validate(detail)
+	if event.type != INGESTED_EVENT_TYPE:
+		raise ValueError("unexpected event type")
+	return IngestedRecord(record=event.data, event_id=event.id, event_time=event.time, traceparent=event.traceparent)
 
 
-def _emit_upserted(result: Any, record: ProviderRecord) -> None:
-	settings = get_settings()
-	attribution = SourceAttribution(
-		source_name="NRPZS (ÚZIS ČR)",
-		source_url=None,
-		licence="CC BY 4.0",
-		retrieved_at=datetime.now(UTC),
-	)
-	data = ProviderUpsertedData(
-		natural_key=result.natural_key,
-		version=result.version,
-		content_hash=result.content_hash,
-		provider=record,
-		attribution=attribution,
-	)
-	event = ProviderUpsertedEvent(
-		id=str(uuid.uuid4()),
-		source="https://proxyloom/normalizer",
-		type=PROVIDER_UPSERTED_V1_TYPE,
-		time=datetime.now(UTC),
-		dataschema=provider_upserted_dataschema(_CONTRACTS_VERSION),
-		data=data,
-	)
-	entry: dict[str, Any] = {
-		"Source": "cz.espoem.proxyloom.normalizer",
-		"DetailType": "provider.upserted",
-		"Detail": json.dumps(event.model_dump(mode="json")),
-		"EventBusName": settings.event_bus_name,
-	}
-	_events_client().put_events(Entries=[entry])
+def process_event(settings: Settings, event: dict[str, Any], events: Any) -> dict[str, Any]:
+	"""Handle an SQS batch and report the messages to retry (partial batch response)."""
+	failures: list[dict[str, str]] = []
+	conn: Any = None
+	try:
+		for sqs_record in event.get("Records", []):
+			message_id = sqs_record.get("messageId", "")
+			try:
+				ingested = parse_message(sqs_record["body"])
+				with tracer.start_as_current_span(
+					"normalize provider",
+					context=context_from_traceparent(ingested.traceparent),
+					kind=SpanKind.CONSUMER,
+				):
+					if conn is None:
+						conn = connect(settings)
+					result = upsert_provider(conn, ingested, current_traceparent())
+					# Also re-sends an event left unsent by an earlier failed attempt for this key.
+					sent = drain_outbox(conn, result.natural_key, events, settings.event_bus_name)
+				logger.info(
+					"provider_processed",
+					natural_key=result.natural_key,
+					version=result.version,
+					outcome=result.outcome,
+					events_sent=sent,
+				)
+				if result.outcome is Outcome.STALE:
+					logger.info("provider_event_not_newer", natural_key=result.natural_key)
+			except Exception as exc:
+				logger.exception("normalizer_record_failed", error_type=type(exc).__name__)
+				if message_id:
+					failures.append({"itemIdentifier": message_id})
+	finally:
+		if conn is not None:
+			conn.close()
+		tracer_provider.force_flush()
+	return {"batchItemFailures": failures}
 
 
 def handler(event: dict[str, Any], context: Any = None) -> dict[str, Any]:
-	batch_item_failures: list[dict[str, str]] = []
-	for sqs_record in event.get("Records", []):
-		message_id = sqs_record.get("messageId", "")
-		try:
-			detail = _extract_detail(sqs_record)
-			record = ProviderRecord.model_validate(detail.get("data", detail))
-			result = upsert_provider(get_settings(), record)
-			if result.changed:
-				_emit_upserted(result, record)
-				logger.info(
-					"provider_upserted",
-					natural_key=result.natural_key,
-					version=result.version,
-				)
-			else:
-				logger.info("provider_unchanged", natural_key=result.natural_key)
-		except Exception as exc:
-			logger.exception("normalizer_record_failed", error_type=type(exc).__name__)
-			if message_id:
-				batch_item_failures.append({"itemIdentifier": message_id})
-	return {"batchItemFailures": batch_item_failures}
+	settings = get_settings()
+	return process_event(settings, event, _events_client(settings))

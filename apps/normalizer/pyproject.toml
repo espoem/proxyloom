@@ -8,6 +8,9 @@ dependencies = [
 	"pg8000==1.31.6",
 	"pydantic-settings==2.16.3",
 	"structlog==26.1.0",
+	"opentelemetry-api==1.45.2",
+	"opentelemetry-sdk==1.45.2",
+	"opentelemetry-exporter-otlp-proto-http==1.45.2",
 	"proxyloom-contracts",
 ]
 
