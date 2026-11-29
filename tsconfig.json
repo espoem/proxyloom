@@ -8,6 +8,9 @@
 		},
 		{
 			"path": "./packages/contracts/ts"
+		},
+		{
+			"path": "./apps/actor"
 		}
 	]
 }

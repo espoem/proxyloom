@@ -1,0 +1,234 @@
+import { spawn } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { ProviderRecord } from '@espoem/proxyloom-contracts';
+import { GenericContainer, Network, Wait, type StartedNetwork, type StartedTestContainer } from 'testcontainers';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { startFixtureServer, type FixtureServer } from '../fixtures/server.js';
+import { startTestUpstream, type TestUpstream } from '../fixtures/upstream-proxy.js';
+import { createRecordValidator } from './record-validator.js';
+
+// The same images as compose.yaml, pinned by multi-arch index digest.
+const TINYPROXY_IMAGE =
+	'docker.io/kalaksi/tinyproxy@sha256:722837f29ee6b9f27405b2c10c14f38e84a9f1e1b2ce833b32cebc019329fc4f';
+const NODE_IMAGE = 'docker.io/library/node@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5';
+const ACTOR_DIR = join(import.meta.dirname, '..');
+const MAIN = join(ACTOR_DIR, 'dist', 'main.js');
+const USER_AGENT_PREFIX = 'proxyloom-actor/';
+
+interface ActorRun {
+	readonly exitCode: number | null;
+	readonly output: string;
+	readonly storageDir: string;
+}
+
+/** Runs the built Actor the way `apify run` does: a child process with a local storage directory and an INPUT record. */
+async function runActor(options: {
+	input: Record<string, unknown>;
+	env: Record<string, string>;
+	killAfterMs?: number;
+}): Promise<ActorRun> {
+	const storageDir = mkdtempSync(join(tmpdir(), 'actor-storage-'));
+	mkdirSync(join(storageDir, 'key_value_stores', 'default'), { recursive: true });
+	writeFileSync(join(storageDir, 'key_value_stores', 'default', 'INPUT.json'), JSON.stringify(options.input));
+	// An explicit environment: the test process may hold tokens the Actor must never see.
+	const child = spawn(process.execPath, [MAIN], {
+		cwd: ACTOR_DIR,
+		env: {
+			PATH: process.env['PATH'] ?? '',
+			APIFY_LOCAL_STORAGE_DIR: storageDir,
+			CRAWLEE_STORAGE_DIR: storageDir,
+			APIFY_DISABLE_OUTDATED_WARNING: '1',
+			...options.env,
+		},
+		stdio: ['ignore', 'pipe', 'pipe'],
+	});
+	let output = '';
+	child.stdout.on('data', (chunk: Buffer) => (output += chunk.toString()));
+	child.stderr.on('data', (chunk: Buffer) => (output += chunk.toString()));
+	if (options.killAfterMs !== undefined) {
+		setTimeout(() => child.kill('SIGTERM'), options.killAfterMs);
+	}
+	const exitCode = await new Promise<number | null>((resolve) => child.once('close', resolve));
+	return { exitCode, output, storageDir };
+}
+
+/** Asserts the exit code and, on a mismatch, shows the Actor's output in the failure. */
+function expectExit(result: ActorRun, exitCode: number): void {
+	expect({ exitCode: result.exitCode, output: result.output }).toMatchObject({ exitCode });
+}
+
+function datasetItems(storageDir: string): ProviderRecord[] {
+	const dir = join(storageDir, 'datasets', 'default');
+	return readdirSync(dir)
+		.filter((name) => /^\d+\.json$/.test(name))
+		.toSorted()
+		.map((name) => JSON.parse(readFileSync(join(dir, name), 'utf8')) as ProviderRecord);
+}
+
+describe('Actor against tinyproxy and the fixture site in containers', () => {
+	let network: StartedNetwork;
+	let fixtureContainer: StartedTestContainer;
+	let proxies: StartedTestContainer[];
+	let run: ActorRun;
+	let requestLog: { path: string; headers: Record<string, string> }[];
+
+	beforeAll(async () => {
+		network = await new Network().start();
+		fixtureContainer = await new GenericContainer(NODE_IMAGE)
+			.withNetwork(network)
+			.withNetworkAliases('fixture')
+			.withBindMounts([{ source: join(ACTOR_DIR, 'fixtures'), target: '/fixture', mode: 'ro' }])
+			.withEnvironment({ FIXTURE_HOST: '0.0.0.0', FIXTURE_PORT: '8080', FIXTURE_RECORD_REQUESTS: 'true' })
+			.withCommand(['node', '/fixture/server.ts'])
+			.withExposedPorts(8080)
+			.withWaitStrategy(Wait.forHttp('/robots.txt', 8080))
+			.start();
+		proxies = await Promise.all(
+			[1, 2].map((index) =>
+				new GenericContainer(TINYPROXY_IMAGE)
+					.withNetwork(network)
+					.withNetworkAliases(`tinyproxy-${index}`)
+					.withEnvironment({ PORT: '8888', LOG_LEVEL: 'Info' })
+					.withExposedPorts(8888)
+					.withWaitStrategy(Wait.forListeningPorts())
+					.start(),
+			),
+		);
+		const upstreams = proxies.map((proxy) => `http://${proxy.getHost()}:${proxy.getMappedPort(8888)}`).join(',');
+		run = await runActor({
+			input: { startUrl: 'http://fixture:8080/poskytovatele/', hostRates: 'fixture=5/s' },
+			// ROTATOR_ALLOW_PRIVATE_TARGETS: the rotator passes the name `fixture` to tinyproxy, which resolves it.
+			env: { ROTATOR_UPSTREAMS: upstreams, ROTATOR_ALLOW_PRIVATE_TARGETS: 'true' },
+		});
+		const log = await fetch(`http://${fixtureContainer.getHost()}:${fixtureContainer.getMappedPort(8080)}/__requests`);
+		requestLog = (await log.json()) as typeof requestLog;
+	}, 180_000);
+
+	afterAll(async () => {
+		await Promise.allSettled([...(proxies ?? []).map((proxy) => proxy.stop()), fixtureContainer?.stop()]);
+		await network?.stop();
+		if (run) rmSync(run.storageDir, { recursive: true, force: true });
+	}, 60_000);
+
+	it('exits 0 and leaves the valid records in the default dataset', () => {
+		expectExit(run, 0);
+		const records = datasetItems(run.storageDir);
+		expect(records.map((record) => record.ico).toSorted()).toEqual([
+			'00064165',
+			'25697013',
+			'27082512',
+			'45678901',
+			'60949121',
+		]);
+		const validate = createRecordValidator();
+		for (const record of records) {
+			expect(validate(record)).toMatchObject({ valid: true });
+		}
+	});
+
+	it('counts the invalid records in the OUTPUT summary and never pushes them', () => {
+		const output = JSON.parse(
+			readFileSync(join(run.storageDir, 'key_value_stores', 'default', 'OUTPUT'), 'utf8'),
+		) as Record<string, unknown>;
+		expect(output).toMatchObject({ recordsPushed: 5, recordsInvalid: 2, requestsFailed: 0 });
+		expect(run.output).toContain('Record rejected by provider.record.v1');
+		expect(run.output).not.toContain('chybným');
+	});
+
+	it('requests robots.txt, skips the disallowed path, and reaches the site only through tinyproxy', () => {
+		const crawled = requestLog.filter((request) => request.headers['user-agent']?.startsWith(USER_AGENT_PREFIX));
+		const paths = crawled.map((request) => request.path);
+		expect(paths).toContain('/robots.txt');
+		expect(paths).toContain('/poskytovatele/strana-2/');
+		expect(paths.some((path) => path.startsWith('/interni/'))).toBe(false);
+		expect(crawled.length).toBeGreaterThanOrEqual(10);
+		for (const request of crawled) {
+			expect(request.headers['via']).toContain('tinyproxy');
+		}
+	});
+});
+
+describe('Actor process lifecycle', () => {
+	let fixture: FixtureServer;
+	let upstream: TestUpstream;
+
+	beforeAll(async () => {
+		fixture = await startFixtureServer();
+		upstream = await startTestUpstream('lifecycle');
+	});
+
+	afterAll(async () => {
+		await upstream?.close();
+		await fixture?.close();
+	});
+
+	it('exits 1 on a failed start, with a fixed message and no credentials in the output', async () => {
+		const result = await runActor({
+			input: { startUrl: `${fixture.origin}/poskytovatele/` },
+			env: { APIFY_PROXY_PASSWORD: 'hunter2-secret' },
+		});
+		try {
+			expectExit(result, 1);
+			expect(result.output).toContain('Actor failed');
+			expect(result.output).not.toContain('hunter2');
+		} finally {
+			rmSync(result.storageDir, { recursive: true, force: true });
+		}
+	}, 30_000);
+
+	it('exits 1 on invalid input without starting the rotator', async () => {
+		const result = await runActor({
+			input: { startUrl: 'file:///etc/passwd' },
+			env: { ROTATOR_UPSTREAMS: upstream.url },
+		});
+		try {
+			expectExit(result, 1);
+			expect(result.output).not.toContain('Rotator started');
+		} finally {
+			rmSync(result.storageDir, { recursive: true, force: true });
+		}
+	}, 30_000);
+
+	it('takes the Apify in-platform proxy variables as its upstream and keeps the password out of the output', async () => {
+		const { port } = new URL(upstream.url);
+		const result = await runActor({
+			input: { startUrl: `${fixture.origin}/poskytovatele/`, hostRates: '127.0.0.1=20/s' },
+			env: {
+				APIFY_PROXY_HOSTNAME: '127.0.0.1',
+				APIFY_PROXY_PORT: port,
+				APIFY_PROXY_PASSWORD: 'platform-secret-value',
+				ROTATOR_ALLOW_PRIVATE_TARGETS: 'true',
+			},
+		});
+		try {
+			expectExit(result, 0);
+			expect(datasetItems(result.storageDir)).toHaveLength(5);
+			expect(upstream.proxyAuthorizations.length).toBeGreaterThan(0);
+			const expected = `Basic ${Buffer.from('auto:platform-secret-value').toString('base64')}`;
+			expect(upstream.proxyAuthorizations.every((header) => header === expected)).toBe(true);
+			expect(result.output).not.toContain('platform-secret-value');
+			expect(result.output).not.toContain(Buffer.from('auto:platform-secret-value').toString('base64'));
+		} finally {
+			rmSync(result.storageDir, { recursive: true, force: true });
+		}
+	}, 30_000);
+
+	it('drains and exits 0 on SIGTERM in the middle of a crawl', async () => {
+		const started = performance.now();
+		const result = await runActor({
+			input: { startUrl: `${fixture.origin}/poskytovatele/`, hostRates: '127.0.0.1=1/s' },
+			env: { ROTATOR_UPSTREAMS: upstream.url, ROTATOR_ALLOW_PRIVATE_TARGETS: 'true' },
+			killAfterMs: 2_500,
+		});
+		try {
+			expectExit(result, 0);
+			// A full crawl at 1 request per second takes about 9 s; a drained one ends soon after the signal.
+			expect(performance.now() - started).toBeLessThan(8_000);
+			expect(datasetItems(result.storageDir).length).toBeLessThan(5);
+		} finally {
+			rmSync(result.storageDir, { recursive: true, force: true });
+		}
+	}, 30_000);
+});

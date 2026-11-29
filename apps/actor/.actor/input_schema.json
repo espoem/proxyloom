@@ -1,0 +1,30 @@
+{
+	"title": "proxyloom NRPZS crawler input",
+	"type": "object",
+	"schemaVersion": 1,
+	"properties": {
+		"startUrl": {
+			"title": "First list page",
+			"type": "string",
+			"description": "URL of the first NRPZS provider list page. Only this host is crawled. robots.txt of the host is honoured.",
+			"editor": "textfield",
+			"prefill": "http://fixture:8080/poskytovatele/"
+		},
+		"maxRecords": {
+			"title": "Maximum records",
+			"type": "integer",
+			"description": "The crawl stops after this many valid records.",
+			"default": 1000,
+			"minimum": 1,
+			"maximum": 100000
+		},
+		"hostRates": {
+			"title": "Per-host rate limits",
+			"type": "string",
+			"description": "Rotator rate limits as `host=rate/unit[:burst=N]`, comma separated, units s, m or h. Example: nrpzs.uzis.cz=1/s",
+			"default": "nrpzs.uzis.cz=1/s",
+			"editor": "textfield"
+		}
+	},
+	"required": ["startUrl"]
+}

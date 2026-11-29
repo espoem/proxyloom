@@ -25,6 +25,14 @@ The domain language of proxyloom. Code, APIs, events, and docs use these terms w
 - **Resolved-address check**: the destination policy applied to every address a target name resolves to; the rotator resolves once and connects to the checked address so DNS rebinding cannot swap it.
 - **Generation token**: the circuit breaker's state-epoch number returned by `acquire` and required by `recordSuccess`, `recordFailure` and `releaseProbe`, so a stale result from an earlier state is ignored.
 - **Host bucket**: the GCRA state kept per target host, shared across all ports of that host.
+- **Actor**: the Apify program in `apps/actor` that crawls a Source and pushes records to its dataset; it runs locally with `apify run` and on the Apify platform from the same code.
+- **Dataset**: the Apify (and Crawlee) append-only store where the Actor pushes one item per valid record; locally `storage/datasets/default`.
+- **NRPZS**: the Czech national register of healthcare providers (`Národní registr poskytovatelů zdravotních služeb`, ÚZIS ČR), the primary Source, published under CC BY 4.0.
+- **Fixture site**: the static look-alike of the NRPZS list and detail pages in `apps/actor/fixtures`, served on loopback or the compose network so crawls and tests never touch the real Source.
+- **robots.txt exclusion**: a URL the Source's `robots.txt` disallows for the crawler; Crawlee skips it before any request and the Actor reports it in `skippedByRobots`.
+- **In-process rotator**: the rotator started inside the Actor process on loopback and an ephemeral port, used identically locally and on Apify (ADR 4).
+- **tinyproxy pool**: the two tinyproxy containers in `compose.yaml` that serve as the Upstream pool for local runs.
+- **Record validator**: the Ajv `Ajv2020` check of each scraped record against `provider.record.v1` from `@espoem/proxyloom-contracts`, plus the IČO checksum and control-character rules the generated schema lacks; invalid records are counted and logged by path and rule, never by value.
 - **release-please**: the tool that opens release pull requests, versions the product, and creates tags and GitHub Releases from Conventional Commits.
 - **Renovate**: the self-hosted dependency update bot that proposes upgrades through pull requests.
 - **Build provenance**: a signed attestation describing how an artifact was built, verified with `gh attestation verify`.

@@ -1,0 +1,3 @@
+# Fixture mimicking the permissive NRPZS robots.txt, with one disallowed path.
+User-agent: *
+Disallow: /interni/

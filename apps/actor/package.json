@@ -1,0 +1,48 @@
+{
+	"name": "@proxyloom/actor",
+	"version": "0.0.0",
+	"private": true,
+	"type": "module",
+	"main": "./dist/main.js",
+	"scripts": {
+		"lint": "oxlint --deny-warnings src",
+		"integration": "vitest run --config vitest.integration.config.mts",
+		"start": "node ./dist/main.js"
+	},
+	"dependencies": {
+		"@crawlee/cheerio": "4.0.0-rc.3",
+		"@crawlee/impit-client": "4.0.0-rc.3",
+		"@espoem/proxyloom-contracts": "workspace:*",
+		"@proxyloom/rotator": "workspace:*",
+		"ajv": "8.20.0",
+		"apify": "4.0.0-rc.2",
+		"cheerio": "1.2.0",
+		"tslib": "2.9.1",
+		"zod": "4.6.7"
+	},
+	"devDependencies": {
+		"testcontainers": "12.2.2"
+	},
+	"nx": {
+		"name": "actor",
+		"targets": {
+			"integration": {
+				"cache": false,
+				"dependsOn": [
+					"build"
+				]
+			},
+			"bundle": {
+				"executor": "nx:run-commands",
+				"cache": false,
+				"dependsOn": [
+					"build"
+				],
+				"options": {
+					"cwd": "{workspaceRoot}",
+					"command": "rm -rf tmp/actor-bundle && pnpm_config_supported_architectures='{\"os\":[\"linux\"],\"cpu\":[\"x64\",\"arm64\"],\"libc\":[\"musl\"]}' pnpm --filter @proxyloom/actor deploy --prod tmp/actor-bundle && cp -R apps/actor/.actor tmp/actor-bundle/.actor"
+				}
+			}
+		}
+	}
+}

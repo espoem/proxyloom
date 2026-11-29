@@ -1,0 +1,45 @@
+{
+	"actorSpecification": 1,
+	"name": "proxyloom-nrpzs",
+	"title": "proxyloom NRPZS crawler",
+	"description": "Crawls the NRPZS provider list and detail pages through the proxyloom rotator and pushes records that validate against provider.record.v1.",
+	"version": "0.0",
+	"buildTag": "latest",
+	"input": "./input_schema.json",
+	"dockerfile": "./Dockerfile",
+	"storages": {
+		"dataset": {
+			"actorSpecification": 1,
+			"title": "NRPZS places of care",
+			"views": {
+				"places": {
+					"title": "Places of care",
+					"transformation": {
+						"fields": ["ico", "place_of_care_id", "name", "provider_type", "specialties", "address"]
+					},
+					"display": {
+						"component": "table",
+						"properties": {
+							"ico": {
+								"label": "IČO",
+								"format": "text"
+							},
+							"place_of_care_id": {
+								"label": "Place of care",
+								"format": "text"
+							},
+							"name": {
+								"label": "Name",
+								"format": "text"
+							},
+							"provider_type": {
+								"label": "Type",
+								"format": "text"
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+}

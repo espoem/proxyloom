@@ -1,0 +1,127 @@
+# Actor runbook
+
+How to run the NRPZS Actor locally against the tinyproxy pool and the fixture site, how to test it, and how to build its image. Commands naming `podman` work unchanged with `docker`. Run everything from the repository root unless a step says otherwise.
+
+```sh
+export MISE_EXEC_AUTO_INSTALL=0
+```
+
+## 1. Checks
+
+```sh
+mise exec -- pnpm nx run-many -t lint typecheck test build -p actor
+```
+
+`test` runs the unit tests (extraction against the fixture HTML, the record validator's hostile-input table, input and rotator start-up) and the seam test. The seam test crawls the fixture through the rotator and two in-process upstream proxies and asserts the dataset contents, that `robots.txt` was requested and the disallowed path never, that every request carried the upstream's `Via` header, and that the request spacing is at least the GCRA emission interval.
+
+## 2. Start the local stack
+
+`compose.yaml` runs two tinyproxy instances (`127.0.0.1:8881` and `127.0.0.1:8882`) and the fixture site (`127.0.0.1:8090`). The images are pinned by index digest. Override the ports with `TINYPROXY_1_PORT`, `TINYPROXY_2_PORT` and `FIXTURE_PORT`.
+
+```sh
+mise exec -- podman compose up -d --wait
+curl -s -x http://127.0.0.1:8881 http://fixture:8080/robots.txt
+```
+
+The second command goes through tinyproxy to the fixture by its compose service name and prints the fixture's `robots.txt`, which disallows `/interni/`.
+
+## 3. Run the Actor with `apify run`
+
+`apify-cli` runs through `pnpm dlx` at a pinned version, so there is no global install. `apify run` needs no Apify account locally. Build first, because the `start` script runs `dist/main.js`.
+
+```sh
+mise exec -- pnpm nx run actor:build
+cd apps/actor
+mkdir -p storage/key_value_stores/default
+printf '%s\n' '{"startUrl":"http://fixture:8080/poskytovatele/","hostRates":"fixture=5/s"}' > storage/key_value_stores/default/INPUT.json
+ROTATOR_UPSTREAMS=http://127.0.0.1:8881,http://127.0.0.1:8882 \
+ROTATOR_ALLOW_PRIVATE_TARGETS=true \
+APIFY_CLI_DISABLE_TELEMETRY=1 \
+mise exec -- pnpm dlx apify-cli@1.14.0 run --purge
+ls storage/datasets/default
+cd ../..
+```
+
+The run ends with five records in `storage/datasets/default` and a summary in `storage/key_value_stores/default/OUTPUT`. Two fixture pages are invalid on purpose (a bad IČO checksum and a whitespace-only name). The log names their path and the failing rule and never the value, and they are counted in `recordsInvalid`.
+
+Check what the fixture saw. Every crawler request, `robots.txt` included, carries `Via: 1.1 tinyproxy`, and the disallowed path is absent from the list of paths:
+
+```sh
+curl -s http://127.0.0.1:8090/__requests | grep -o '"via":"[^"]*"' | sort | uniq -c
+curl -s http://127.0.0.1:8090/__requests | grep -o '"path":"[^"]*"' | sort | uniq -c
+```
+
+The compose health check also requests `/robots.txt` directly, so that path shows more hits than the crawler made, and those hits have no `Via` header.
+
+### Environment
+
+| Variable                        | Where                      | Purpose                                                                                                                                          |
+| ------------------------------- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `ROTATOR_UPSTREAMS`             | local                      | Comma-separated tinyproxy URLs. Wins over the `APIFY_PROXY_*` variables.                                                                         |
+| `ROTATOR_ALLOW_PRIVATE_TARGETS` | local                      | `true` for the compose fixture: the rotator passes the host name `fixture` to tinyproxy instead of resolving it on the host. Never set on Apify. |
+| `ROTATOR_ALLOW_DIRECT`          | local, optional            | `true` to crawl without an upstream. Without it the Actor refuses to start with an empty pool.                                                   |
+| `ROTATOR_VALKEY_URL`            | optional                   | Valkey store for rate limits shared across replicas. In-memory otherwise.                                                                        |
+| `APIFY_PROXY_HOSTNAME`          | Apify platform (set by it) | Upstream host of the in-platform Apify Proxy.                                                                                                    |
+| `APIFY_PROXY_PORT`              | Apify platform (set by it) | Upstream port, default `8000`.                                                                                                                   |
+| `APIFY_PROXY_PASSWORD`          | Apify platform (set by it) | Upstream password. Read from the environment only and never logged.                                                                              |
+
+Other `ROTATOR_*` variables are described in [the rotator runbook](rotator.md). `ROTATOR_RATE` is set from the input field `hostRates`.
+
+## 4. Integration test
+
+`actor:integration` starts two tinyproxy containers and the fixture site on a Testcontainers network, runs the built Actor as a child process (the way `apify run` does) and checks the dataset, the `OUTPUT` summary and the fixture's request log. It also covers the process lifecycle: exit code 1 on a failed start and on invalid input, the Apify `APIFY_PROXY_*` path with a password that must not appear in the output, and a drain on `SIGTERM` in the middle of a crawl.
+
+### On macOS with Podman
+
+```sh
+export DOCKER_HOST="unix://$(podman machine inspect --format '{{.ConnectionInfo.PodmanSocket.Path}}')"
+export TESTCONTAINERS_RYUK_DISABLED=true
+mise exec -- pnpm nx run actor:integration
+```
+
+### On Linux or CI with Docker
+
+```sh
+mise exec -- pnpm nx run actor:integration
+```
+
+## 5. Build the Actor image
+
+The Actor depends on two workspace packages, so the Docker build context is the output of `actor:bundle` (`pnpm deploy`, with the Linux musl and glibc native modules for x64 and arm64), not `apps/actor`.
+
+```sh
+mise exec -- pnpm nx run actor:bundle
+podman build -t proxyloom-actor:local -f tmp/actor-bundle/.actor/Dockerfile tmp/actor-bundle
+```
+
+Run the image on the compose network against the same pool. The storage directory must be under your home directory on macOS, because the Podman machine does not share `/tmp`:
+
+```sh
+mkdir -p tmp/img-storage/key_value_stores/default
+printf '%s\n' '{"startUrl":"http://fixture:8080/poskytovatele/","hostRates":"fixture=5/s"}' > tmp/img-storage/key_value_stores/default/INPUT.json
+chmod -R 777 tmp/img-storage
+podman run --rm \
+  --network "$(basename "$PWD")_default" \
+  -v "$PWD/tmp/img-storage:/usr/src/app/storage:z" \
+  -e ROTATOR_UPSTREAMS=http://tinyproxy-1:8888,http://tinyproxy-2:8888 \
+  -e ROTATOR_ALLOW_PRIVATE_TARGETS=true \
+  localhost/proxyloom-actor:local
+ls tmp/img-storage/datasets/default
+```
+
+On the Apify platform the same image takes `APIFY_PROXY_HOSTNAME`, `APIFY_PROXY_PORT` and `APIFY_PROXY_PASSWORD` from the run environment and needs no `ROTATOR_*` variable. Deploying it (`apify push` or `apify/push-actor-action` with the `APIFY_TOKEN` secret) is not part of this runbook.
+
+## 6. Stop the stack
+
+```sh
+mise exec -- podman compose down -v
+```
+
+## Rootless Podman notes
+
+- **Compose provider.** `mise.toml` sets `PODMAN_COMPOSE_PROVIDER=docker-compose`, so run `podman compose` through `mise exec --` and it uses the pinned Docker Compose 5.8.1, the same implementation CI uses. `compose.yaml` works with plain `docker compose` too.
+- **Loopback only.** Every published port binds `127.0.0.1`. tinyproxy's default policy allows any client, so never publish it on another interface.
+- **Ports in use.** If `8881`, `8882` or `8090` is taken, set `TINYPROXY_1_PORT`, `TINYPROXY_2_PORT` or `FIXTURE_PORT`, and pass the same ports in `ROTATOR_UPSTREAMS`.
+- **Bind mounts.** The fixture container mounts `apps/actor/fixtures` read-only. On macOS the Podman machine shares only `$HOME`, so keep the checkout and any mounted storage there. On Linux hosts with SELinux add `:z` to the volume.
+- **Testcontainers.** Point `DOCKER_HOST` at the Podman machine socket and set `TESTCONTAINERS_RYUK_DISABLED=true`, as in the rotator runbook. The tests stop the containers and the network themselves.
+- **Container-to-container names.** Only containers on the compose (or Testcontainers) network resolve `fixture` and `tinyproxy-N`. The host cannot, which is why the crawl reaches the fixture through tinyproxy.
