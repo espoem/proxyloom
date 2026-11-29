@@ -22,8 +22,8 @@ export {
 } from './config.js';
 export {
 	checkDestinationPolicy,
+	checkResolvedAddresses,
 	formatAuthority,
-	normalizeBucketKey,
 	normalizeHost,
 	type DestinationPolicyResult,
 } from './destination-policy.js';
@@ -38,7 +38,12 @@ export {
 	type RotatorMetrics,
 	type ThrottleReason,
 } from './metrics.js';
-export { createRotatorProxyServer, type RotatorProxyServer, type RotatorProxyServerOptions } from './proxy-server.js';
+export {
+	createRotatorProxyServer,
+	type HostResolver,
+	type RotatorProxyServer,
+	type RotatorProxyServerOptions,
+} from './proxy-server.js';
 export {
 	computeGcraParameters,
 	evaluateGcra,

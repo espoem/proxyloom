@@ -1,5 +1,7 @@
 import { systemClock, type Clock } from '../clock.js';
-import { evaluateGcra, type GcraState } from './gcra.js';
+import * as z from 'zod/mini';
+import { isPositiveDuration, parseOrThrow } from '../validation.js';
+import { computeGcraParameters, evaluateGcra, type GcraState } from './gcra.js';
 import type { RateLimitDecision, RateLimitPolicy, RateLimitStore } from './store.js';
 
 export interface InMemoryRateLimitStoreOptions {
@@ -13,6 +15,10 @@ export interface InMemoryRateLimitStoreOptions {
 
 const DEFAULT_MAX_ENTRIES = 10_000;
 const DEFAULT_SWEEP_INTERVAL_MS = 60_000;
+const storeOptionsSchema = z.object({
+	maxEntries: z.int().check(z.gte(1, { error: 'must be a positive integer' })),
+	sweepIntervalMs: z.number().check(z.gte(0, { error: 'must be a non-negative finite number' })),
+});
 const EMPTY_STATE: GcraState = { tatMs: 0, pausedUntilMs: 0 };
 
 function isExpired(entry: GcraState, nowMs: number): boolean {
@@ -26,14 +32,14 @@ export class InMemoryRateLimitStore implements RateLimitStore {
 	private sweepTimer: ReturnType<typeof setInterval> | undefined;
 
 	constructor(options: InMemoryRateLimitStoreOptions = {}) {
-		const maxEntries = options.maxEntries ?? DEFAULT_MAX_ENTRIES;
-		if (!Number.isInteger(maxEntries) || maxEntries < 1) {
-			throw new RangeError(`maxEntries must be a positive integer, got ${maxEntries}`);
-		}
-		const sweepIntervalMs = options.sweepIntervalMs ?? DEFAULT_SWEEP_INTERVAL_MS;
-		if (!Number.isFinite(sweepIntervalMs) || sweepIntervalMs < 0) {
-			throw new RangeError(`sweepIntervalMs must be a non-negative finite number, got ${sweepIntervalMs}`);
-		}
+		const { maxEntries, sweepIntervalMs } = parseOrThrow(
+			storeOptionsSchema,
+			{
+				maxEntries: options.maxEntries ?? DEFAULT_MAX_ENTRIES,
+				sweepIntervalMs: options.sweepIntervalMs ?? DEFAULT_SWEEP_INTERVAL_MS,
+			},
+			'Invalid InMemoryRateLimitStore options',
+		);
 
 		this.maxEntries = maxEntries;
 		this.clock = options.clock ?? systemClock;
@@ -73,25 +79,43 @@ export class InMemoryRateLimitStore implements RateLimitStore {
 			this.entries.delete(key);
 		}
 
+		if (state === EMPTY_STATE && !this.hasRoomForNewKey(nowMs)) {
+			// Refuse rather than evict: evicting live entries would let a client reset another host's budget.
+			const { emissionIntervalMs } = computeGcraParameters(policy);
+			return {
+				allowed: false,
+				retryAfterMs: Math.max(1, Math.ceil(emissionIntervalMs)),
+				resetAtMs: Math.ceil(nowMs + emissionIntervalMs),
+				remaining: 0,
+				reason: 'rate_limit',
+			};
+		}
+
 		const { decision, nextState, stateChanged } = evaluateGcra(state, policy, nowMs);
 		if (stateChanged) {
-			this.writeEntry(key, nextState, nowMs);
+			this.writeEntry(key, nextState);
 		}
 		return decision;
 	}
 
 	async pause(key: string, durationMs: number, nowMs: number = this.clock.now()): Promise<void> {
-		if (!Number.isFinite(durationMs) || durationMs <= 0) {
+		if (!isPositiveDuration(durationMs)) {
 			return;
 		}
 		const targetUntil = nowMs + durationMs;
 		const existing = this.entries.get(key);
 		if (!existing || isExpired(existing, nowMs)) {
-			this.writeEntry(key, { tatMs: 0, pausedUntilMs: targetUntil }, nowMs);
+			if (existing) {
+				this.entries.delete(key);
+			}
+			// At capacity a pause for a new key is dropped: that host is refused by `checkAndConsume` anyway.
+			if (this.hasRoomForNewKey(nowMs)) {
+				this.writeEntry(key, { tatMs: 0, pausedUntilMs: targetUntil });
+			}
 			return;
 		}
 		if (targetUntil > existing.pausedUntilMs) {
-			this.writeEntry(key, { tatMs: existing.tatMs, pausedUntilMs: targetUntil }, nowMs);
+			this.writeEntry(key, { tatMs: existing.tatMs, pausedUntilMs: targetUntil });
 		}
 	}
 
@@ -103,23 +127,18 @@ export class InMemoryRateLimitStore implements RateLimitStore {
 		this.entries.clear();
 	}
 
-	private writeEntry(key: string, state: GcraState, nowMs: number): void {
-		if (this.entries.has(key)) {
-			// Refresh insertion order so active keys are not evicted before idle ones.
-			this.entries.delete(key);
-			this.entries.set(key, state);
-			return;
+	/** True when a new key fits, sweeping expired entries first; live entries are never evicted. */
+	private hasRoomForNewKey(nowMs: number): boolean {
+		if (this.entries.size < this.maxEntries) {
+			return true;
 		}
-		if (this.entries.size >= this.maxEntries) {
-			this.sweep(nowMs);
-		}
-		while (this.entries.size >= this.maxEntries) {
-			const oldestKey = this.entries.keys().next().value;
-			if (oldestKey === undefined) {
-				break;
-			}
-			this.entries.delete(oldestKey);
-		}
+		this.sweep(nowMs);
+		return this.entries.size < this.maxEntries;
+	}
+
+	private writeEntry(key: string, state: GcraState): void {
+		// Delete first so an active key moves to the end of the iteration order the sweep walks.
+		this.entries.delete(key);
 		this.entries.set(key, state);
 	}
 }

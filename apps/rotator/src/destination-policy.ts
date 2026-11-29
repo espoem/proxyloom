@@ -2,7 +2,7 @@ import net from 'node:net';
 
 export type DestinationPolicyResult = { readonly allowed: true } | { readonly allowed: false; readonly reason: string };
 
-const DEFAULT_WEB_PORTS = new Set([80, 443]);
+const LOOPBACK_HOSTNAMES = new Set(['localhost', 'ip6-localhost', 'ip6-loopback']);
 
 /**
  * Strips enclosing IPv6 brackets and trailing DNS dots and lowercases the host.
@@ -26,18 +26,6 @@ export function normalizeHost(rawHost: string): string {
 export function formatAuthority(rawHost: string, port: number): string {
 	const host = normalizeHost(rawHost);
 	return host.includes(':') ? `[${host}]:${port}` : `${host}:${port}`;
-}
-
-/**
- * Normalizes a per-host GCRA bucket key across HTTP and CONNECT traffic:
- * lowercase host without trailing dots, with `:port` appended only when `port` is non-default (not 80 or 443).
- */
-export function normalizeBucketKey(rawHost: string, port: number): string {
-	const host = normalizeHost(rawHost);
-	if (DEFAULT_WEB_PORTS.has(port)) {
-		return host;
-	}
-	return formatAuthority(host, port);
 }
 
 function parseIpv4Octets(ip: string): [number, number, number, number] | undefined {
@@ -137,14 +125,47 @@ function classifyBlockedIpv6(groups: number[]): string | undefined {
 		return 'Link-local IPv6 destination (fe80::/10) is forbidden by destination policy';
 	}
 
-	// IPv4-mapped IPv6 (::ffff:0:0/96)
-	const isIpv4Mapped = groups.slice(0, 5).every((g) => g === 0) && groups[5] === 0xffff;
-	if (isIpv4Mapped) {
-		const high = groups[6] ?? 0;
-		const low = groups[7] ?? 0;
-		return classifyBlockedIpv4([(high >> 8) & 0xff, high & 0xff, (low >> 8) & 0xff, low & 0xff]);
+	// fec0::/10 (deprecated site-local)
+	if (((groups[0] ?? 0) & 0xffc0) === 0xfec0) {
+		return 'Site-local IPv6 destination (fec0::/10) is forbidden by destination policy';
 	}
 
+	// fc00::/7 (unique-local)
+	if (((groups[0] ?? 0) & 0xfe00) === 0xfc00) {
+		return 'Unique-local IPv6 destination (fc00::/7) is forbidden by destination policy';
+	}
+
+	const embedded = decodeEmbeddedIpv4(groups);
+	if (embedded) {
+		return classifyBlockedIpv4(embedded);
+	}
+
+	return undefined;
+}
+
+function ipv4FromGroups(high: number, low: number): [number, number, number, number] {
+	return [(high >> 8) & 0xff, high & 0xff, (low >> 8) & 0xff, low & 0xff];
+}
+
+/**
+ * Decodes the IPv4 address embedded in IPv6 transition forms so it can be re-checked:
+ * IPv4-mapped `::ffff:0:0/96`, IPv4-compatible `::/96`, SIIT `::ffff:0:0:0/96`, NAT64 `64:ff9b::/96`,
+ * and 6to4 `2002::/16`.
+ */
+function decodeEmbeddedIpv4(groups: number[]): [number, number, number, number] | undefined {
+	const g = (index: number): number => groups[index] ?? 0;
+	const zero = (from: number, to: number): boolean => groups.slice(from, to).every((value) => value === 0);
+
+	const isMapped = zero(0, 5) && g(5) === 0xffff;
+	const isCompatible = zero(0, 6);
+	const isSiit = zero(0, 4) && g(4) === 0xffff && g(5) === 0;
+	const isNat64 = g(0) === 0x64 && g(1) === 0xff9b && zero(2, 6);
+	if (isMapped || isCompatible || isSiit || isNat64) {
+		return ipv4FromGroups(g(6), g(7));
+	}
+	if (g(0) === 0x2002) {
+		return ipv4FromGroups(g(1), g(2));
+	}
 	return undefined;
 }
 
@@ -175,7 +196,7 @@ export function checkDestinationPolicy(rawHost: string, allowPrivateTargets: boo
 		return { allowed: false, reason: 'Empty target host is forbidden by destination policy' };
 	}
 
-	if (bareHost === 'localhost' || bareHost.endsWith('.localhost')) {
+	if (LOOPBACK_HOSTNAMES.has(bareHost) || bareHost.endsWith('.localhost')) {
 		return { allowed: false, reason: 'Loopback hostname destination is forbidden by destination policy' };
 	}
 
@@ -199,5 +220,28 @@ export function checkDestinationPolicy(rawHost: string, allowPrivateTargets: boo
 		return { allowed: true };
 	}
 
+	return { allowed: true };
+}
+
+/**
+ * Applies the destination policy to every address a host name resolved to. One blocked address refuses the
+ * whole name, so a mixed answer cannot slip a loopback or metadata address past the check.
+ */
+export function checkResolvedAddresses(
+	addresses: readonly string[],
+	allowPrivateTargets: boolean,
+): DestinationPolicyResult {
+	if (allowPrivateTargets) {
+		return { allowed: true };
+	}
+	if (addresses.length === 0) {
+		return { allowed: false, reason: 'Target host resolved to no addresses' };
+	}
+	for (const address of addresses) {
+		const result = checkDestinationPolicy(address, false);
+		if (!result.allowed) {
+			return { allowed: false, reason: `Resolved address is refused: ${result.reason}` };
+		}
+	}
 	return { allowed: true };
 }

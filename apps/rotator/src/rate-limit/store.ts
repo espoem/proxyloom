@@ -1,3 +1,6 @@
+import * as z from 'zod/mini';
+import { parseOrThrow, positiveNumberSchema } from '../validation.js';
+
 export interface RateLimitPolicy {
 	/** Requests permitted per `periodMs` (must be > 0). */
 	readonly rate: number;
@@ -35,14 +38,12 @@ export interface RateLimitStore {
 	close(): Promise<void>;
 }
 
+export const rateLimitPolicySchema = z.object({
+	rate: positiveNumberSchema,
+	periodMs: positiveNumberSchema,
+	burst: z.int().check(z.gte(1, { error: 'must be an integer >= 1' })),
+});
+
 export function validateRateLimitPolicy(policy: RateLimitPolicy): void {
-	if (!Number.isFinite(policy.rate) || policy.rate <= 0) {
-		throw new RangeError(`RateLimitPolicy.rate must be a positive finite number, got ${policy.rate}`);
-	}
-	if (!Number.isFinite(policy.periodMs) || policy.periodMs <= 0) {
-		throw new RangeError(`RateLimitPolicy.periodMs must be a positive finite number, got ${policy.periodMs}`);
-	}
-	if (!Number.isInteger(policy.burst) || policy.burst < 1) {
-		throw new RangeError(`RateLimitPolicy.burst must be an integer >= 1, got ${policy.burst}`);
-	}
+	parseOrThrow(rateLimitPolicySchema, policy, 'Invalid RateLimitPolicy');
 }

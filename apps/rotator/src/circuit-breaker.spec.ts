@@ -22,19 +22,20 @@ describe('CircuitBreaker', () => {
 		});
 
 		expect(breaker.getState()).toBe('closed');
-		expect(breaker.acquire()).toBeDefined();
-		breaker.recordFailure();
-		breaker.recordFailure();
+		const token = breaker.acquire();
+		expect(token).toBeDefined();
+		breaker.recordFailure(token!);
+		breaker.recordFailure(token!);
 		expect(breaker.getState()).toBe('closed');
 
 		// A success resets the consecutive failure streak.
-		breaker.recordSuccess();
-		breaker.recordFailure();
-		breaker.recordFailure();
+		breaker.recordSuccess(token!);
+		breaker.recordFailure(token!);
+		breaker.recordFailure(token!);
 		expect(breaker.getState()).toBe('closed');
 
 		// Third consecutive failure trips the breaker.
-		breaker.recordFailure();
+		breaker.recordFailure(token!);
 		expect(breaker.getState()).toBe('open');
 		expect(breaker.acquire()).toBeUndefined();
 		expect(transitions).toEqual([['closed', 'open']]);
@@ -51,8 +52,9 @@ describe('CircuitBreaker', () => {
 			onStateChange: (from, to) => transitions.push([from, to]),
 		});
 
-		breaker.recordFailure();
-		breaker.recordFailure();
+		const token = breaker.acquire();
+		breaker.recordFailure(token!);
+		breaker.recordFailure(token!);
 		expect(breaker.getState()).toBe('open');
 
 		clock.advance(4_999);
@@ -80,11 +82,12 @@ describe('CircuitBreaker', () => {
 			onStateChange: (from, to) => transitions.push([from, to]),
 		});
 
-		breaker.recordFailure();
+		breaker.recordFailure(breaker.acquire()!);
 		clock.advance(5_000);
-		expect(breaker.acquire()).toBeDefined();
+		const probe = breaker.acquire();
+		expect(probe).toBeDefined();
 
-		breaker.recordSuccess();
+		breaker.recordSuccess(probe!);
 		expect(breaker.getState()).toBe('closed');
 		expect(breaker.acquire()).toBeDefined();
 		expect(breaker.acquire()).toBeDefined();
@@ -105,11 +108,12 @@ describe('CircuitBreaker', () => {
 			onStateChange: (from, to) => transitions.push([from, to]),
 		});
 
-		breaker.recordFailure();
+		breaker.recordFailure(breaker.acquire()!);
 		clock.advance(5_000);
-		expect(breaker.acquire()).toBeDefined();
+		const probe = breaker.acquire();
+		expect(probe).toBeDefined();
 
-		breaker.recordFailure();
+		breaker.recordFailure(probe!);
 		expect(breaker.getState()).toBe('open');
 		expect(breaker.acquire()).toBeUndefined();
 
@@ -136,12 +140,13 @@ describe('CircuitBreaker', () => {
 			clock,
 		});
 
-		breaker.recordFailure();
+		breaker.recordFailure(breaker.acquire()!);
 		clock.advance(1_000);
-		expect(breaker.acquire()).toBeDefined();
+		const probe = breaker.acquire();
+		expect(probe).toBeDefined();
 		expect(breaker.acquire()).toBeUndefined();
 
-		breaker.releaseProbe();
+		breaker.releaseProbe(probe!);
 		expect(breaker.getState()).toBe('half-open');
 		expect(breaker.acquire()).toBeDefined();
 	});
@@ -163,41 +168,58 @@ describe('CircuitBreaker', () => {
 
 		// Request acquired while closed.
 		const closedToken = breaker.acquire();
-		expect(closedToken).toBeDefined();
+		expect(closedToken!).toBeDefined();
 
 		// Another request trips the breaker to open.
 		const tripToken = breaker.acquire();
-		expect(tripToken).toBeDefined();
-		breaker.recordFailure(tripToken);
+		expect(tripToken!).toBeDefined();
+		breaker.recordFailure(tripToken!);
 		expect(breaker.getState()).toBe('open');
 
 		// Stale failure arriving during open must NOT extend cooldown.
 		clock.advance(4_000);
-		breaker.recordFailure(closedToken);
+		breaker.recordFailure(closedToken!);
 		clock.advance(1_000);
 		expect(breaker.getState()).toBe('half-open');
 
 		// Acquire an active probe in half-open.
 		const probeToken = breaker.acquire();
-		expect(probeToken).toBeDefined();
+		expect(probeToken!).toBeDefined();
 		expect(breaker.acquire()).toBeUndefined();
 
 		// Stale success from the earlier closed epoch must NOT close the half-open breaker.
-		breaker.recordSuccess(closedToken);
+		breaker.recordSuccess(closedToken!);
 		expect(breaker.getState()).toBe('half-open');
 		expect(breaker.acquire()).toBeUndefined();
 
 		// Stale failure from the earlier closed epoch must NOT reopen or clear inFlightProbes.
-		breaker.recordFailure(closedToken);
+		breaker.recordFailure(closedToken!);
 		expect(breaker.getState()).toBe('half-open');
 		expect(breaker.acquire()).toBeUndefined();
 
 		// Stale releaseProbe must NOT free the active probe slot.
-		breaker.releaseProbe(closedToken);
+		breaker.releaseProbe(closedToken!);
 		expect(breaker.acquire()).toBeUndefined();
 
 		// Now the actual probe succeeds and closes the breaker.
-		breaker.recordSuccess(probeToken);
+		breaker.recordSuccess(probeToken!);
 		expect(breaker.getState()).toBe('closed');
+	});
+
+	it('requires the generation token on every outcome call', () => {
+		const breaker = new CircuitBreaker({ failureThreshold: 1, cooldownMs: 5_000 });
+		const token = breaker.acquire();
+		expect(token).toBeDefined();
+
+		// @ts-expect-error the generation token is required
+		expect(breaker.recordFailure()).toBe(false);
+		expect(breaker.getState()).toBe('closed');
+		// @ts-expect-error the generation token is required
+		expect(breaker.recordSuccess()).toBe(false);
+		// @ts-expect-error the generation token is required
+		breaker.releaseProbe();
+
+		expect(breaker.recordFailure(token!)).toBe(true);
+		expect(breaker.getState()).toBe('open');
 	});
 });

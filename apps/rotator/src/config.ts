@@ -1,8 +1,10 @@
+import * as z from 'zod/mini';
 import type { BackoffPolicy } from './backoff.js';
 import { DEFAULT_BACKOFF_POLICY } from './backoff.js';
-import { normalizeBucketKey, normalizeHost } from './destination-policy.js';
-import type { RateLimitPolicy } from './rate-limit/store.js';
+import { normalizeHost } from './destination-policy.js';
+import { rateLimitPolicySchema, type RateLimitPolicy } from './rate-limit/store.js';
 import { sanitizeUpstreamUrl } from './upstream-pool.js';
+import { boundedInt, parseOrThrow } from './validation.js';
 
 export type RateLimitMode = 'wait' | 'reject';
 
@@ -30,31 +32,49 @@ const PERIOD_MS_BY_UNIT: Record<string, number> = {
 };
 
 const RATE_SPEC_RE = /^(\d+(?:\.\d+)?)\/([smh])(?::burst=(\d+))?$/i;
+const RATE_SPEC_HINT = 'expected "<number>/<s|m|h>" with optional ":burst=<int>" (e.g. "1/s" or "10/m:burst=3")';
+
+/** `<rate>/<unit>[:burst=<n>]` text, decoded into a `RateLimitPolicy` and validated as one. */
+function rateSpecSchema(defaultBurst: number) {
+	const decoded = z.pipe(
+		z.string().check(z.trim(), z.regex(RATE_SPEC_RE, { error: RATE_SPEC_HINT })),
+		z.transform((text): RateLimitPolicy => {
+			const match = RATE_SPEC_RE.exec(text);
+			return {
+				rate: Number(match?.[1]),
+				periodMs: PERIOD_MS_BY_UNIT[(match?.[2] ?? '').toLowerCase()] ?? Number.NaN,
+				burst: match?.[3] !== undefined ? Number(match[3]) : defaultBurst,
+			};
+		}),
+	);
+	return z.pipe(decoded, rateLimitPolicySchema);
+}
 
 export function parseRateSpec(spec: string, defaultBurst = 1): RateLimitPolicy {
-	const trimmed = spec.trim();
-	const match = RATE_SPEC_RE.exec(trimmed);
-	if (!match) {
-		throw new RangeError(
-			`Invalid rate spec "${spec}"; expected "<number>/<s|m|h>" with optional ":burst=<int>" (e.g. "1/s" or "10/m:burst=3")`,
-		);
-	}
-	const rate = Number(match[1]);
-	const unit = (match[2] ?? '').toLowerCase();
-	const periodMs = PERIOD_MS_BY_UNIT[unit];
-	const burst = match[3] !== undefined ? Number(match[3]) : defaultBurst;
+	return parseOrThrow(rateSpecSchema(defaultBurst), spec, `Invalid rate spec "${spec}"`);
+}
 
-	if (!Number.isFinite(rate) || rate <= 0) {
-		throw new RangeError(`Rate must be positive in "${spec}"`);
-	}
-	if (periodMs === undefined) {
-		throw new RangeError(`Unsupported rate period unit "${unit}" in "${spec}"`);
-	}
-	if (!Number.isInteger(burst) || burst < 1) {
-		throw new RangeError(`Burst must be a positive integer in "${spec}"`);
-	}
-
-	return { rate, periodMs, burst };
+/** One `ROTATOR_RATE` entry, `<host>=<rate>`. A `host:port` key is refused: a rate covers all ports of the host. */
+function hostRateEntrySchema(defaultBurst: number) {
+	return z.pipe(
+		z.pipe(
+			z
+				.string()
+				.check(z.trim(), z.regex(/^[^=]+=.+$/, { error: 'expected "<host>=<rate>" (e.g. "nrpzs.uzis.cz=1/s")' })),
+			z.transform((entry) => {
+				const eqIndex = entry.indexOf('=');
+				return { host: entry.slice(0, eqIndex).trim(), spec: entry.slice(eqIndex + 1).trim() };
+			}),
+		),
+		z.object({
+			host: z.string().check(
+				z.refine((host) => !/^(\[[^\]]+\]|[^:]+):(\d+)$/.test(host), {
+					error: 'a rate applies to the host across all ports, so omit the port',
+				}),
+			),
+			spec: rateSpecSchema(defaultBurst),
+		}),
+	);
 }
 
 export function parseHostRates(raw: string | undefined, defaultBurst = 1): Map<string, RateLimitPolicy> {
@@ -63,87 +83,87 @@ export function parseHostRates(raw: string | undefined, defaultBurst = 1): Map<s
 		return map;
 	}
 
+	const entrySchema = hostRateEntrySchema(defaultBurst);
 	for (const part of raw.split(',')) {
 		const entry = part.trim();
 		if (!entry) {
 			continue;
 		}
-		const eqIndex = entry.indexOf('=');
-		if (eqIndex <= 0 || eqIndex === entry.length - 1) {
-			throw new RangeError(
-				`Invalid ROTATOR_RATE entry "${entry}"; expected "<host>=<rate>" (e.g. "nrpzs.uzis.cz=1/s")`,
-			);
-		}
-		const rawHost = entry.slice(0, eqIndex).trim();
-		const spec = entry.slice(eqIndex + 1).trim();
-		let host: string;
-		const portMatch = /^(\[[^\]]+\]|[^:]+):(\d+)$/.exec(rawHost);
-		if (portMatch?.[1] && portMatch[2]) {
-			host = normalizeBucketKey(portMatch[1], Number(portMatch[2]));
-		} else {
-			host = normalizeHost(rawHost);
-		}
-		map.set(host, parseRateSpec(spec, defaultBurst));
+		const { host, spec } = parseOrThrow(entrySchema, entry, `Invalid ROTATOR_RATE entry "${entry}"`);
+		map.set(normalizeHost(host), spec);
 	}
 
 	return map;
 }
 
-function parseIntEnv(env: NodeJS.ProcessEnv, name: string, fallback: number, min: number, max: number): number {
+/** Reads `name` from `env`, trimmed; a missing or blank variable yields `fallback`, anything else must satisfy `schema`. */
+function readEnv<T extends z.ZodMiniType, F>(
+	env: NodeJS.ProcessEnv,
+	name: string,
+	schema: T,
+	fallback: F,
+): z.output<T> | F {
 	const raw = env[name]?.trim();
 	if (!raw) {
 		return fallback;
 	}
-	if (!/^\d+$/.test(raw)) {
-		throw new RangeError(`${name} must be an integer between ${min} and ${max}, got "${raw}"`);
-	}
-	const value = Number(raw);
-	if (!Number.isSafeInteger(value) || value < min || value > max) {
-		throw new RangeError(`${name} must be between ${min} and ${max}, got ${value}`);
-	}
-	return value;
+	return parseOrThrow(schema, raw, `Invalid ${name}`);
 }
 
-function parseBooleanEnv(env: NodeJS.ProcessEnv, name: string, fallback: boolean): boolean {
-	const raw = env[name]?.trim().toLowerCase();
-	if (!raw) {
-		return fallback;
-	}
-	if (raw === 'true' || raw === '1') {
-		return true;
-	}
-	if (raw === 'false' || raw === '0') {
-		return false;
-	}
-	throw new RangeError(`${name} must be "true" or "false", got "${env[name]}"`);
+/** Decimal digits only, then bounded: rejects signs, decimals, exponents and hex before `Number` sees them. */
+function intEnvSchema(min: number, max: number) {
+	return z.pipe(
+		z.pipe(z.string().check(z.regex(/^\d+$/, { error: 'must be a non-negative integer' })), z.transform(Number)),
+		boundedInt(min, max),
+	);
 }
+
+const booleanEnvSchema = z.pipe(
+	z.pipe(
+		z.string().check(z.toLowerCase()),
+		z.enum(['true', '1', 'false', '0'], { error: 'must be "true" or "false"' }),
+	),
+	z.transform((value) => value === 'true' || value === '1'),
+);
+
+const rateLimitModeSchema = z.pipe(
+	z.string().check(z.toLowerCase()),
+	z.enum(['wait', 'reject'], { error: 'must be "wait" or "reject"' }),
+);
+
+const valkeyUrlSchema = z.url({
+	protocol: /^(redis|rediss|valkey|valkeys)$/,
+	error: 'expected a redis:, rediss:, valkey: or valkeys: URL',
+});
+
+const nonEmptyEnvSchema = z.string().check(z.minLength(1));
 
 function resolveUpstreams(env: NodeJS.ProcessEnv): string[] {
 	const rawUpstreams = env['ROTATOR_UPSTREAMS']?.trim();
 	if (rawUpstreams) {
-		const urls = rawUpstreams
-			.split(',')
-			.map((u) => u.trim())
-			.filter((u) => u.length > 0);
-		for (const url of urls) {
-			sanitizeUpstreamUrl(url);
+		const urls: string[] = [];
+		for (const [index, entry] of rawUpstreams.split(',').entries()) {
+			const url = entry.trim();
+			if (url.length > 0) {
+				sanitizeUpstreamUrl(url, index);
+				urls.push(url);
+			}
 		}
 		return urls;
 	}
 
 	const apifyHost = env['APIFY_PROXY_HOSTNAME']?.trim();
 	const apifyPassword = env['APIFY_PROXY_PASSWORD']?.trim();
-	const apifyPortRaw = env['APIFY_PROXY_PORT']?.trim();
 	if (apifyHost || apifyPassword) {
 		if (!apifyHost || !apifyPassword) {
 			throw new RangeError(
 				'Incomplete Apify Proxy configuration: both APIFY_PROXY_HOSTNAME and APIFY_PROXY_PASSWORD must be set',
 			);
 		}
-		const apifyPort = apifyPortRaw ? parseIntEnv(env, 'APIFY_PROXY_PORT', 8000, 1, 65_535) : 8000;
+		const apifyPort = readEnv(env, 'APIFY_PROXY_PORT', intEnvSchema(1, 65_535), 8000);
 		const apifyUsername = env['APIFY_PROXY_USERNAME']?.trim() || 'auto';
 		const url = `http://${encodeURIComponent(apifyUsername)}:${encodeURIComponent(apifyPassword)}@${apifyHost}:${apifyPort}`;
-		sanitizeUpstreamUrl(url);
+		sanitizeUpstreamUrl(url, 0);
 		return [url];
 	}
 
@@ -151,45 +171,29 @@ function resolveUpstreams(env: NodeJS.ProcessEnv): string[] {
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): RotatorConfig {
-	const host = env['ROTATOR_HOST']?.trim() || '127.0.0.1';
-	const port = parseIntEnv(env, 'ROTATOR_PORT', 8080, 0, 65_535);
-	const defaultBurst = parseIntEnv(env, 'ROTATOR_DEFAULT_BURST', 1, 1, 10_000);
+	const host = readEnv(env, 'ROTATOR_HOST', nonEmptyEnvSchema, '127.0.0.1');
+	const port = readEnv(env, 'ROTATOR_PORT', intEnvSchema(0, 65_535), 8080);
+	const defaultBurst = readEnv(env, 'ROTATOR_DEFAULT_BURST', intEnvSchema(1, 10_000), 1);
 	const defaultRateRaw = env['ROTATOR_DEFAULT_RATE']?.trim() || '5/s';
 	const defaultRate = parseRateSpec(defaultRateRaw, defaultBurst);
 	const hostRates = parseHostRates(env['ROTATOR_RATE'], defaultBurst);
 	const upstreams = resolveUpstreams(env);
-	const allowDirectWhenEmpty = parseBooleanEnv(env, 'ROTATOR_ALLOW_DIRECT', true);
-	const allowPrivateTargets = parseBooleanEnv(env, 'ROTATOR_ALLOW_PRIVATE_TARGETS', false);
+	const allowDirectWhenEmpty = readEnv(env, 'ROTATOR_ALLOW_DIRECT', booleanEnvSchema, true);
+	const allowPrivateTargets = readEnv(env, 'ROTATOR_ALLOW_PRIVATE_TARGETS', booleanEnvSchema, false);
 
-	const rawMode = env['ROTATOR_RATE_LIMIT_MODE']?.trim().toLowerCase() || 'wait';
-	if (rawMode !== 'wait' && rawMode !== 'reject') {
-		throw new RangeError(`ROTATOR_RATE_LIMIT_MODE must be "wait" or "reject", got "${rawMode}"`);
-	}
+	const rateLimitMode: RateLimitMode = readEnv(env, 'ROTATOR_RATE_LIMIT_MODE', rateLimitModeSchema, 'wait');
+	const maxWaitMs = readEnv(env, 'ROTATOR_MAX_WAIT_MS', intEnvSchema(0, 300_000), 30_000);
+	// The schema's messages never echo the URL, so credentials in it cannot reach the error text.
+	const valkeyUrl = readEnv(env, 'ROTATOR_VALKEY_URL', valkeyUrlSchema, undefined);
 
-	const maxWaitMs = parseIntEnv(env, 'ROTATOR_MAX_WAIT_MS', 30_000, 0, 300_000);
-	const valkeyUrl = env['ROTATOR_VALKEY_URL']?.trim() || undefined;
-	if (valkeyUrl) {
-		let parsed: URL;
-		try {
-			parsed = new URL(valkeyUrl);
-		} catch (error) {
-			throw new RangeError(`Invalid ROTATOR_VALKEY_URL`, { cause: error });
-		}
-		if (!['redis:', 'rediss:', 'valkey:', 'valkeys:'].includes(parsed.protocol)) {
-			throw new RangeError(
-				`Unsupported ROTATOR_VALKEY_URL protocol "${parsed.protocol}"; expected redis:, rediss:, valkey:, or valkeys:`,
-			);
-		}
-	}
-
-	const breakerFailureThreshold = parseIntEnv(env, 'ROTATOR_BREAKER_FAILURE_THRESHOLD', 5, 1, 1_000);
-	const breakerCooldownMs = parseIntEnv(env, 'ROTATOR_BREAKER_COOLDOWN_MS', 30_000, 100, 3_600_000);
+	const breakerFailureThreshold = readEnv(env, 'ROTATOR_BREAKER_FAILURE_THRESHOLD', intEnvSchema(1, 1_000), 5);
+	const breakerCooldownMs = readEnv(env, 'ROTATOR_BREAKER_COOLDOWN_MS', intEnvSchema(100, 3_600_000), 30_000);
 	const backoff: BackoffPolicy = {
-		baseDelayMs: parseIntEnv(env, 'ROTATOR_BACKOFF_BASE_MS', DEFAULT_BACKOFF_POLICY.baseDelayMs, 0, 60_000),
-		maxDelayMs: parseIntEnv(env, 'ROTATOR_BACKOFF_MAX_MS', DEFAULT_BACKOFF_POLICY.maxDelayMs, 0, 300_000),
-		maxAttempts: parseIntEnv(env, 'ROTATOR_BACKOFF_MAX_ATTEMPTS', DEFAULT_BACKOFF_POLICY.maxAttempts, 0, 20),
+		baseDelayMs: readEnv(env, 'ROTATOR_BACKOFF_BASE_MS', intEnvSchema(0, 60_000), DEFAULT_BACKOFF_POLICY.baseDelayMs),
+		maxDelayMs: readEnv(env, 'ROTATOR_BACKOFF_MAX_MS', intEnvSchema(0, 300_000), DEFAULT_BACKOFF_POLICY.maxDelayMs),
+		maxAttempts: readEnv(env, 'ROTATOR_BACKOFF_MAX_ATTEMPTS', intEnvSchema(0, 20), DEFAULT_BACKOFF_POLICY.maxAttempts),
 	};
-	const requestTimeoutMs = parseIntEnv(env, 'ROTATOR_REQUEST_TIMEOUT_MS', 30_000, 100, 300_000);
+	const requestTimeoutMs = readEnv(env, 'ROTATOR_REQUEST_TIMEOUT_MS', intEnvSchema(100, 300_000), 30_000);
 
 	return {
 		host,
@@ -199,7 +203,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): RotatorConfig 
 		allowPrivateTargets,
 		defaultRate,
 		hostRates,
-		rateLimitMode: rawMode,
+		rateLimitMode,
 		maxWaitMs,
 		valkeyUrl,
 		breakerFailureThreshold,
@@ -215,7 +219,7 @@ function redactUrl(rawUrl: string): string {
 }
 
 export function formatSafeConfigSummary(config: RotatorConfig): string {
-	const safeUpstreams = config.upstreams.map((url) => sanitizeUpstreamUrl(url));
+	const safeUpstreams = config.upstreams.map((url, index) => sanitizeUpstreamUrl(url, index));
 	const safeValkey = config.valkeyUrl ? redactUrl(config.valkeyUrl) : 'in-memory';
 	return JSON.stringify({
 		listen: `${config.host}:${config.port}`,

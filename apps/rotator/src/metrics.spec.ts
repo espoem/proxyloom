@@ -36,7 +36,8 @@ describe('createRotatorMetrics', () => {
 		metrics.recordRotation('http://u2.local:8080');
 
 		// Trip u1 to open; u2 stays closed.
-		pool.recordFailure('http://u1.local:8080');
+		const u1 = pool.acquire();
+		pool.recordFailure('http://u1.local:8080', u1!.token);
 
 		const { resourceMetrics } = await reader.collect();
 		const scopeMetrics = resourceMetrics.scopeMetrics[0]?.metrics ?? [];

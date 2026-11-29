@@ -1,4 +1,9 @@
-import { checkDestinationPolicy, formatAuthority, normalizeBucketKey, normalizeHost } from './destination-policy.js';
+import {
+	checkDestinationPolicy,
+	checkResolvedAddresses,
+	formatAuthority,
+	normalizeHost,
+} from './destination-policy.js';
 
 describe('host and bucket normalization', () => {
 	it('normalizes hostnames, trailing dots, case, and IPv6 brackets', () => {
@@ -6,14 +11,6 @@ describe('host and bucket normalization', () => {
 		expect(normalizeHost('[::1]')).toBe('::1');
 		expect(normalizeHost('[FE80::1]')).toBe('fe80::1');
 		expect(normalizeHost('127.0.0.1')).toBe('127.0.0.1');
-	});
-
-	it('normalizes bucket keys identically across HTTP and CONNECT default ports', () => {
-		expect(normalizeBucketKey('example.com', 80)).toBe('example.com');
-		expect(normalizeBucketKey('EXAMPLE.COM.', 443)).toBe('example.com');
-		expect(normalizeBucketKey('example.com', 8080)).toBe('example.com:8080');
-		expect(normalizeBucketKey('[::1]', 443)).toBe('::1');
-		expect(normalizeBucketKey('::1', 8443)).toBe('[::1]:8443');
 	});
 
 	it('re-brackets IPv6 literals when formatting authorities', () => {
@@ -68,5 +65,68 @@ describe('checkDestinationPolicy', () => {
 		expect(checkDestinationPolicy('::1', true)).toEqual({ allowed: true });
 		expect(checkDestinationPolicy('169.254.169.254', true)).toEqual({ allowed: true });
 		expect(checkDestinationPolicy('0.0.0.0', true)).toEqual({ allowed: true });
+	});
+});
+
+describe('IPv6 transition forms and hostnames (F6)', () => {
+	const blocked: Array<[string, string]> = [
+		['IPv4-compatible loopback', '::127.0.0.1'],
+		['IPv4-compatible loopback (hex)', '::7f00:1'],
+		['IPv4-compatible metadata', '::169.254.169.254'],
+		['IPv4-compatible 0.0.0.2', '::2'],
+		['SIIT loopback', '::ffff:0:127.0.0.1'],
+		['SIIT loopback (hex)', '::ffff:0:7f00:1'],
+		['NAT64 loopback', '64:ff9b::7f00:1'],
+		['NAT64 loopback (dotted)', '64:ff9b::127.0.0.1'],
+		['NAT64 metadata', '64:ff9b::a9fe:a9fe'],
+		['NAT64 metadata (bracketed)', '[64:ff9b::169.254.169.254]'],
+		['6to4 loopback', '2002:7f00:1::'],
+		['6to4 metadata', '2002:a9fe:a9fe::1'],
+		['6to4 unspecified net', '2002:0:1::'],
+		['site-local fec0::/10', 'fec0::1'],
+		['site-local upper edge', 'feff::1'],
+		['unique-local fc00::/7', 'fc00::1'],
+		['unique-local fd', 'fd12:3456:789a::1'],
+		['hostname ip6-localhost', 'ip6-localhost'],
+		['hostname ip6-loopback', 'ip6-loopback'],
+		['hostname ip6-loopback with dot and case', 'IP6-Loopback.'],
+	];
+
+	it.each(blocked)('refuses %s (%s)', (_name, host) => {
+		expect(checkDestinationPolicy(host, false).allowed).toBe(false);
+	});
+
+	const allowed: Array<[string, string]> = [
+		['IPv4-compatible public', '::8.8.8.8'],
+		['NAT64 public', '64:ff9b::808:808'],
+		['6to4 public', '2002:808:808::1'],
+		['global unicast', '2606:4700:4700::1111'],
+		['just outside fc00::/7', 'fe00::1'],
+		['just outside fec0::/10', 'ff02::1'],
+	];
+
+	it.each(allowed)('permits %s (%s)', (_name, host) => {
+		expect(checkDestinationPolicy(host, false)).toEqual({ allowed: true });
+	});
+
+	it('permits the transition forms when allowPrivateTargets is true', () => {
+		expect(checkDestinationPolicy('64:ff9b::7f00:1', true)).toEqual({ allowed: true });
+	});
+});
+
+describe('checkResolvedAddresses (F2)', () => {
+	it('refuses when any resolved address is blocked', () => {
+		expect(checkResolvedAddresses(['93.184.216.34', '127.0.0.1'], false).allowed).toBe(false);
+		expect(checkResolvedAddresses(['169.254.169.254'], false).allowed).toBe(false);
+		expect(checkResolvedAddresses(['2606:4700::1111', '64:ff9b::7f00:1'], false).allowed).toBe(false);
+	});
+
+	it('permits an all-public set and any set when private targets are allowed', () => {
+		expect(checkResolvedAddresses(['93.184.216.34', '2606:4700::1111'], false)).toEqual({ allowed: true });
+		expect(checkResolvedAddresses(['127.0.0.1'], true)).toEqual({ allowed: true });
+	});
+
+	it('refuses an empty address set', () => {
+		expect(checkResolvedAddresses([], false).allowed).toBe(false);
 	});
 });

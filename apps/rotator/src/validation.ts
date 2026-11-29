@@ -1,0 +1,34 @@
+import * as z from 'zod/mini';
+
+/**
+ * Parses `value` with `schema` or throws a `RangeError` whose message is `label` plus the schema's own issue
+ * messages. Issue messages never echo the input, so a secret in `value` cannot reach the error text.
+ */
+export function parseOrThrow<T extends z.ZodMiniType>(schema: T, value: unknown, label: string): z.output<T> {
+	const result = z.safeParse(schema, value);
+	if (!result.success) {
+		throw new RangeError(`${label}: ${z.prettifyError(result.error)}`);
+	}
+	return result.data;
+}
+
+/** Integer in `[min, max]`. */
+export function boundedInt(min: number, max: number): z.ZodMiniInt {
+	return z
+		.int()
+		.check(
+			z.gte(min, { error: `must be at least ${min}` }),
+			z.lte(max, { error: `must be at most ${max}` }),
+		) as z.ZodMiniInt;
+}
+
+/** Network port, 1 to 65535. */
+export const portSchema = boundedInt(1, 65_535);
+
+/** Strictly positive finite number (zod numbers already reject NaN and Infinity). */
+export const positiveNumberSchema = z.number().check(z.positive({ error: 'must be a positive finite number' }));
+
+/** True for a usable pause duration; anything else (zero, negative, NaN) means "nothing to pause". */
+export function isPositiveDuration(value: number): boolean {
+	return z.safeParse(positiveNumberSchema, value).success;
+}

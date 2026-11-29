@@ -93,4 +93,41 @@ describe('loadConfig', () => {
 		const message = thrown instanceof Error ? thrown.message : String(thrown);
 		expect(message).not.toContain('leaked-secret-value');
 	});
+
+	it('reports the ROTATOR_UPSTREAMS index and no URL text for an unparsable upstream', () => {
+		expect(() => loadConfig({ ROTATOR_UPSTREAMS: 'http://ok.local:1,http://auto:ab/cd+ef@proxy:8000' })).toThrow(
+			'Invalid upstream URL at ROTATOR_UPSTREAMS index 1',
+		);
+	});
+
+	it('rejects port-qualified ROTATOR_RATE hosts because budgets apply to the host across all ports', () => {
+		expect(() => loadConfig({ ROTATOR_RATE: 'example.com:8443=1/s' })).toThrow(/across all ports/);
+		expect(loadConfig({ ROTATOR_RATE: 'example.com=1/s' }).hostRates.has('example.com')).toBe(true);
+	});
+
+	it('never echoes credentials from ROTATOR_VALKEY_URL in a config error', () => {
+		for (const url of ['ftp://user:s3cret@cache:21', 'redis://user:s3cret@cache:badport']) {
+			let message = '';
+			try {
+				loadConfig({ ROTATOR_VALKEY_URL: url });
+			} catch (error) {
+				message = String(error);
+			}
+			expect(message).toContain('ROTATOR_VALKEY_URL');
+			expect(message).not.toContain('s3cret');
+		}
+	});
+
+	it('names the variable and the rule for out-of-range numbers, booleans and modes', () => {
+		expect(() => loadConfig({ ROTATOR_PORT: '70000' })).toThrow(/ROTATOR_PORT.*at most 65535/s);
+		expect(() => loadConfig({ ROTATOR_PORT: '-1' })).toThrow(/ROTATOR_PORT.*non-negative integer/s);
+		expect(() => loadConfig({ ROTATOR_ALLOW_DIRECT: 'maybe' })).toThrow(/ROTATOR_ALLOW_DIRECT.*"true" or "false"/s);
+		expect(() => loadConfig({ ROTATOR_RATE_LIMIT_MODE: 'burst' })).toThrow(
+			/ROTATOR_RATE_LIMIT_MODE.*"wait" or "reject"/s,
+		);
+		expect(loadConfig({ ROTATOR_RATE_LIMIT_MODE: 'REJECT', ROTATOR_ALLOW_DIRECT: 'FALSE' })).toMatchObject({
+			rateLimitMode: 'reject',
+			allowDirectWhenEmpty: false,
+		});
+	});
 });

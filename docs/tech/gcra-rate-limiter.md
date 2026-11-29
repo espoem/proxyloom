@@ -30,7 +30,9 @@ When a request arrives at time `t`:
 remaining = floor((t + τ + T - new_tat) / T)
 ```
 
-Host bucket keys are normalized identically across HTTP and `CONNECT` requests: lowercase host without trailing dots, appending `:port` only for non-default ports (ports other than `80` and `443`). Both `InMemoryRateLimitStore` (which calls the pure `evaluateGcra` function directly) and `ValkeyRateLimitStore` (which mirrors `evaluateGcra` inside `GCRA_CONSUME_LUA`) pass the same contract suite. `InMemoryRateLimitStore` also evicts entries whose `TAT` and `paused_until` are both in the past via lazy sweeps and an `unref()`'d periodic sweep timer, and enforces a `maxEntries` cap so client-chosen hosts cannot grow memory without bound.
+Host bucket keys are the lowercase host without trailing dots, identical across HTTP and `CONNECT` requests. The port is not part of the key: a host-only policy (`example.com=1/s`) is one budget across all ports, so a client cannot multiply the rate by changing the port. The port stays only in the `server.port` metric attribute. Both `InMemoryRateLimitStore` (which calls the pure `evaluateGcra` function directly) and `ValkeyRateLimitStore` (which mirrors `evaluateGcra` inside `GCRA_CONSUME_LUA`) pass the same contract suite.
+
+`InMemoryRateLimitStore` removes entries whose `TAT` and `paused_until` are both in the past, through lazy sweeps and an `unref()`'d periodic sweep timer, and caps the table at `maxEntries`. At the cap it never evicts a live entry, because evicting would let a client reset another host's budget or pause by sending many client-chosen keys. A request for a new key at the cap is denied with `Retry-After` of one emission interval (reason `rate_limit`), and a `pause` for a new key is dropped. Known keys keep working, and room returns as soon as expired entries are swept.
 
 ### Worked example
 

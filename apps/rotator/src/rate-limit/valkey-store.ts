@@ -1,4 +1,5 @@
 import { Redis, type RedisOptions } from 'ioredis';
+import { isPositiveDuration } from '../validation.js';
 import { computeGcraParameters } from './gcra.js';
 import type { RateLimitDecision, RateLimitPolicy, RateLimitReason, RateLimitStore } from './store.js';
 
@@ -184,7 +185,7 @@ export class ValkeyRateLimitStore implements RateLimitStore {
 	}
 
 	async pause(key: string, durationMs: number, _nowMs?: number): Promise<void> {
-		if (!Number.isFinite(durationMs) || durationMs <= 0) {
+		if (!isPositiveDuration(durationMs)) {
 			return;
 		}
 		await this.client.gcraPause(this.formatKey(key), String(durationMs), String(this.ttlGraceMs));

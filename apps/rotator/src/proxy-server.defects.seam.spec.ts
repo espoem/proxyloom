@@ -146,7 +146,7 @@ describe('Rotator proxy server review defect regressions', () => {
 		// Also reset a client mid-upstream-handshake on a separate host (no rate wait) and ensure upstream socket closes.
 		await new Promise<void>((resolve, reject) => {
 			const tcpClient = net.connect(rotator.port, '127.0.0.1', () => {
-				tcpClient.write('CONNECT 127.0.0.1:8443 HTTP/1.1\r\nHost: 127.0.0.1:8443\r\n\r\n');
+				tcpClient.write('CONNECT 127.0.0.2:8443 HTTP/1.1\r\nHost: 127.0.0.2:8443\r\n\r\n');
 				setTimeout(() => {
 					tcpClient.resetAndDestroy();
 					resolve();
@@ -538,6 +538,7 @@ describe('Rotator proxy server review defect regressions', () => {
 			upstreams: [`http://127.0.0.1:${upstreamPort}`],
 			defaultRate: { rate: 1, periodMs: 60_000, burst: 1 },
 			rateLimitMode: 'reject',
+			resolveHost: async () => ['93.184.216.34'],
 			meter: provider.getMeter('finding-9-test'),
 		});
 

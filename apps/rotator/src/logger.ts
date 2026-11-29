@@ -2,7 +2,9 @@
  * Redacts credentials (`user:pass@`) from URLs and arbitrary error/log strings so secrets never
  * reach logs, stderr, metrics, or thrown error messages — even when a URL is malformed.
  */
-const SCHEME_USERINFO_RE = /([a-zA-Z][a-zA-Z0-9+.-]*:\/\/)([^/?#\s]*)@/g;
+// Everything between `://` and the last `@` of the whitespace-free token is treated as userinfo, so
+// passwords containing `/ ? # @ : + =` or percent-escapes cannot leak. Over-redaction is the safe failure.
+const SCHEME_USERINFO_RE = /([a-zA-Z][a-zA-Z0-9+.-]*:\/\/)\S*@/g;
 const BARE_USERINFO_RE = /(^|[\s"'])([^/\s"'@:]+:[^/\s"'@]+)@/g;
 
 export function redactCredentialsInText(text: string): string {

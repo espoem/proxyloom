@@ -1,4 +1,12 @@
+import * as z from 'zod/mini';
 import { systemClock, type Clock } from './clock.js';
+import { parseOrThrow, positiveNumberSchema } from './validation.js';
+
+const breakerOptionsSchema = z.object({
+	failureThreshold: z.int().check(z.gte(1, { error: 'must be a positive integer' })),
+	cooldownMs: positiveNumberSchema,
+	halfOpenMaxProbes: z.int().check(z.gte(1, { error: 'must be a positive integer' })),
+});
 
 export type CircuitState = 'closed' | 'half-open' | 'open';
 
@@ -33,19 +41,15 @@ export class CircuitBreaker {
 	private inFlightProbes = 0;
 
 	constructor(options: CircuitBreakerOptions = {}) {
-		const failureThreshold = options.failureThreshold ?? 5;
-		const cooldownMs = options.cooldownMs ?? 30_000;
-		const halfOpenMaxProbes = options.halfOpenMaxProbes ?? 1;
-
-		if (!Number.isInteger(failureThreshold) || failureThreshold < 1) {
-			throw new RangeError(`failureThreshold must be a positive integer, got ${failureThreshold}`);
-		}
-		if (!Number.isFinite(cooldownMs) || cooldownMs <= 0) {
-			throw new RangeError(`cooldownMs must be a positive number, got ${cooldownMs}`);
-		}
-		if (!Number.isInteger(halfOpenMaxProbes) || halfOpenMaxProbes < 1) {
-			throw new RangeError(`halfOpenMaxProbes must be a positive integer, got ${halfOpenMaxProbes}`);
-		}
+		const { failureThreshold, cooldownMs, halfOpenMaxProbes } = parseOrThrow(
+			breakerOptionsSchema,
+			{
+				failureThreshold: options.failureThreshold ?? 5,
+				cooldownMs: options.cooldownMs ?? 30_000,
+				halfOpenMaxProbes: options.halfOpenMaxProbes ?? 1,
+			},
+			'Invalid CircuitBreaker options',
+		);
 
 		this.failureThreshold = failureThreshold;
 		this.cooldownMs = cooldownMs;
@@ -80,9 +84,9 @@ export class CircuitBreaker {
 		return this.generation;
 	}
 
-	recordSuccess(generation?: number): boolean {
+	recordSuccess(generation: number): boolean {
 		this.advanceIfCooldownElapsed();
-		if (generation !== undefined && generation !== this.generation) {
+		if (generation !== this.generation) {
 			return false;
 		}
 		if (this.state === 'open') {
@@ -97,9 +101,9 @@ export class CircuitBreaker {
 		return true;
 	}
 
-	recordFailure(generation?: number): boolean {
+	recordFailure(generation: number): boolean {
 		this.advanceIfCooldownElapsed();
-		if (generation !== undefined && generation !== this.generation) {
+		if (generation !== this.generation) {
 			return false;
 		}
 		if (this.state === 'open') {
@@ -119,8 +123,8 @@ export class CircuitBreaker {
 		return true;
 	}
 
-	releaseProbe(generation?: number): void {
-		if (generation !== undefined && generation !== this.generation) {
+	releaseProbe(generation: number): void {
+		if (generation !== this.generation) {
 			return;
 		}
 		if (this.state === 'half-open' && this.inFlightProbes > 0) {

@@ -1,20 +1,29 @@
+import dns from 'node:dns/promises';
 import http from 'node:http';
 import https from 'node:https';
 import net from 'node:net';
 import type { AddressInfo } from 'node:net';
 import type { Duplex } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import type { Meter } from '@opentelemetry/api';
-import { Agent, ProxyAgent, request as undiciRequest, type Dispatcher } from 'undici';
+import * as z from 'zod/mini';
+import { Agent, Pool, ProxyAgent, request as undiciRequest, type Dispatcher } from 'undici';
 import { computeBackoffDelay, DEFAULT_BACKOFF_POLICY, type BackoffPolicy } from './backoff.js';
 import type { CircuitBreakerOptions } from './circuit-breaker.js';
 import { systemClock, systemSleep, type Clock, type RandomFn, type SleepFn } from './clock.js';
 import type { RateLimitMode } from './config.js';
-import { checkDestinationPolicy, formatAuthority, normalizeBucketKey, normalizeHost } from './destination-policy.js';
+import {
+	checkDestinationPolicy,
+	checkResolvedAddresses,
+	formatAuthority,
+	normalizeHost,
+} from './destination-policy.js';
 import { createStderrLogger, formatSafeError, type RotatorLogger } from './logger.js';
 import { createRotatorMetrics, type RotatorMetrics } from './metrics.js';
 import { InMemoryRateLimitStore } from './rate-limit/memory-store.js';
 import type { RateLimitPolicy, RateLimitStore } from './rate-limit/store.js';
-import { UpstreamPool, type UpstreamHandle } from './upstream-pool.js';
+import { portSchema } from './validation.js';
+import { UpstreamPool, type UpstreamAcquisition, type UpstreamHandle } from './upstream-pool.js';
 
 const HOP_BY_HOP_HEADERS = new Set([
 	'connection',
@@ -35,6 +44,11 @@ const UNDICI_TUNNEL_STATUS_RE = /Proxy response \((\d+)\) !== 200 when HTTP Tunn
 const MAX_BUFFERED_REQUEST_BODY_BYTES = 10 * 1024 * 1024;
 const DEFAULT_RATE_POLICY: RateLimitPolicy = { rate: 5, periodMs: 1_000, burst: 1 };
 
+async function defaultHostResolver(hostname: string): Promise<readonly string[]> {
+	const results = await dns.lookup(hostname, { all: true, verbatim: true });
+	return results.map((result) => result.address);
+}
+
 export interface RotatorProxyServerOptions {
 	readonly host?: string;
 	readonly port?: number;
@@ -54,7 +68,11 @@ export interface RotatorProxyServerOptions {
 	readonly random?: RandomFn;
 	readonly meter?: Meter;
 	readonly logger?: RotatorLogger;
+	/** Resolves a host name to its addresses; defaults to `dns.lookup(host, { all: true })`. */
+	readonly resolveHost?: HostResolver;
 }
+
+export type HostResolver = (hostname: string) => Promise<readonly string[]>;
 
 export interface RotatorProxyServer {
 	readonly server: http.Server;
@@ -68,20 +86,36 @@ export interface RotatorProxyServer {
 	close(): Promise<void>;
 }
 
+/** The rate-limit bucket is the host alone: `port` only labels metrics and the CONNECT authority. */
 interface ParsedTarget {
 	readonly host: string;
 	readonly port: number;
-	readonly bucketKey: string;
+}
+
+type ResolvedTarget =
+	| { readonly allowed: true; readonly addresses: readonly string[] }
+	| { readonly allowed: false; readonly reason: string };
+
+class ForbiddenDestinationError extends Error {
+	constructor(readonly reason: string) {
+		super(reason);
+		this.name = 'ForbiddenDestinationError';
+	}
+}
+
+function findForbiddenDestination(error: unknown): ForbiddenDestinationError | undefined {
+	for (let current = error, depth = 0; current instanceof Error && depth < 5; depth += 1) {
+		if (current instanceof ForbiddenDestinationError) {
+			return current;
+		}
+		current = current.cause;
+	}
+	return undefined;
 }
 
 type UpstreamConnectResult =
 	| { readonly ok: true; readonly socket: Duplex; readonly head: Buffer }
-	| {
-			readonly ok: false;
-			readonly kind: 'proxy_auth';
-			readonly statusCode: 407;
-			readonly headers: http.IncomingHttpHeaders;
-	  }
+	| { readonly ok: false; readonly kind: 'proxy_auth' }
 	| {
 			readonly ok: false;
 			readonly kind: 'target_status';
@@ -147,6 +181,8 @@ async function readRequestBody(req: http.IncomingMessage): Promise<Buffer | unde
 	return chunks.length > 0 ? Buffer.concat(chunks) : undefined;
 }
 
+const connectPortSchema = z.pipe(z.pipe(z.string().check(z.regex(/^\d+$/)), z.transform(Number)), portSchema);
+
 function parseConnectTarget(authority: string | undefined): ParsedTarget | undefined {
 	if (!authority) {
 		return undefined;
@@ -171,33 +207,23 @@ function parseConnectTarget(authority: string | undefined): ParsedTarget | undef
 			portStr = trimmed.slice(colon + 1);
 		}
 	}
-	if (!rawHost || !/^\d+$/.test(portStr)) {
+	const parsedPort = z.safeParse(connectPortSchema, portStr);
+	if (!rawHost || !parsedPort.success) {
 		return undefined;
 	}
-	const port = Number(portStr);
-	if (!Number.isInteger(port) || port < 1 || port > 65_535) {
-		return undefined;
-	}
+	const port = parsedPort.data;
 	const host = normalizeHost(rawHost);
 	if (!host) {
 		return undefined;
 	}
-	return {
-		host,
-		port,
-		bucketKey: normalizeBucketKey(host, port),
-	};
+	return { host, port };
 }
 
 function parseHttpTarget(targetUrl: URL): ParsedTarget {
 	const defaultPort = targetUrl.protocol === 'https:' ? 443 : 80;
 	const port = targetUrl.port ? Number(targetUrl.port) : defaultPort;
 	const host = normalizeHost(targetUrl.hostname);
-	return {
-		host,
-		port,
-		bucketKey: normalizeBucketKey(host, port),
-	};
+	return { host, port };
 }
 
 function buildProblemJson(status: number, title: string, detail: string): string {
@@ -250,6 +276,23 @@ function pipeSockets(clientSocket: Duplex, remoteSocket: Duplex, logger: Rotator
 	remoteSocket.pipe(clientSocket);
 }
 
+/** A `net.connect` lookup that answers with the already-checked addresses instead of resolving the name again. */
+function pinnedLookup(addresses: readonly string[]): net.LookupFunction {
+	return (_hostname, lookupOptions, callback) => {
+		const entries = addresses.map((address) => ({ address, family: net.isIPv6(address) ? 6 : 4 }));
+		if (lookupOptions.all) {
+			callback(null, entries);
+			return;
+		}
+		const first = entries[0];
+		if (!first) {
+			callback(new Error('No resolved address'), '', 4);
+			return;
+		}
+		callback(null, first.address, first.family);
+	};
+}
+
 export function createRotatorProxyServer(options: RotatorProxyServerOptions = {}): RotatorProxyServer {
 	const bindHost = options.host ?? '127.0.0.1';
 	const configuredPort = options.port ?? 0;
@@ -265,6 +308,7 @@ export function createRotatorProxyServer(options: RotatorProxyServerOptions = {}
 	const sleep = options.sleep ?? systemSleep;
 	const random: RandomFn = options.random ?? Math.random;
 	const logger: RotatorLogger = options.logger ?? createStderrLogger();
+	const resolveHost: HostResolver = options.resolveHost ?? defaultHostResolver;
 
 	const ownsStore = options.rateLimitStore === undefined;
 	const rateLimitStore = options.rateLimitStore ?? new InMemoryRateLimitStore({ clock });
@@ -275,20 +319,94 @@ export function createRotatorProxyServer(options: RotatorProxyServerOptions = {}
 	const metrics = createRotatorMetrics({ meter: options.meter, pool });
 
 	const proxyAgents = new Map<string, ProxyAgent>();
+	/** Absolute-form relay pools for plain-HTTP targets; unlike `ProxyAgent` they surface the upstream's 407 reply. */
+	const relayPools = new Map<string, Pool>();
+	/** Client, tunnel and upstream sockets detached from the HTTP server; `close()` destroys them. */
+	const openSockets = new Set<Duplex>();
 	let directAgent: Agent | undefined;
 	let boundPort = configuredPort;
 
-	function getDispatcher(upstream: UpstreamHandle | undefined): Dispatcher {
-		if (!upstream) {
+	function trackSocket(socket: Duplex): void {
+		openSockets.add(socket);
+		socket.once('close', () => openSockets.delete(socket));
+	}
+
+	/**
+	 * Resolves `host` once and applies the destination policy to every returned address. Callers connect to
+	 * the returned addresses (not the name) so a second DNS answer cannot swap the checked one.
+	 */
+	async function resolveTarget(host: string): Promise<ResolvedTarget> {
+		const addresses = net.isIP(host) ? [host] : await resolveHost(host);
+		const verdict = checkResolvedAddresses(addresses, allowPrivateTargets);
+		return verdict.allowed ? { allowed: true, addresses } : verdict;
+	}
+
+	/** Resolves, checks and pins in one callback so the connect uses exactly the checked answer. */
+	const checkedDirectLookup: net.LookupFunction = (hostname, lookupOptions, callback) => {
+		resolveTarget(hostname).then(
+			(resolved) => {
+				if (!resolved.allowed) {
+					callback(new ForbiddenDestinationError(resolved.reason), '', 4);
+					return;
+				}
+				pinnedLookup(resolved.addresses)(hostname, lookupOptions, callback);
+			},
+			(error: unknown) => callback(error instanceof Error ? error : new Error(String(error)), '', 4),
+		);
+	};
+
+	function getRelayPool(upstream: UpstreamHandle): Pool {
+		let relayPool = relayPools.get(upstream.id);
+		if (!relayPool) {
+			relayPool = new Pool(new URL(upstream.url).origin, {
+				connect: { timeout: requestTimeoutMs },
+				headersTimeout: requestTimeoutMs,
+				bodyTimeout: requestTimeoutMs,
+			});
+			relayPools.set(upstream.id, relayPool);
+		}
+		return relayPool;
+	}
+
+	/**
+	 * Sends a plain-HTTP request through an upstream proxy in absolute form. undici's `ProxyAgent` rewrites
+	 * every 407 into an error, which would hide whether `Proxy-Authenticate` was present; this keeps the reply.
+	 */
+	function relayThroughUpstream(
+		upstream: UpstreamHandle,
+		targetUrl: URL,
+		method: string,
+		headers: http.OutgoingHttpHeaders,
+		body: Buffer | undefined,
+		signal: AbortSignal,
+	): Promise<Dispatcher.ResponseData> {
+		const relayHeaders: Record<string, string | string[]> = {};
+		for (const [name, value] of Object.entries(headers)) {
+			if (value !== undefined && name.toLowerCase() !== 'host') {
+				relayHeaders[name] = Array.isArray(value) ? value : String(value);
+			}
+		}
+		relayHeaders['host'] = targetUrl.host;
+		const proxyAuth = buildProxyAuthHeader(new URL(upstream.url));
+		if (proxyAuth) {
+			relayHeaders['proxy-authorization'] = proxyAuth;
+		}
+		return getRelayPool(upstream).request({ path: targetUrl.href, method, headers: relayHeaders, body, signal });
+	}
+
+	function getDispatcher(lease: UpstreamAcquisition | undefined): Dispatcher {
+		if (!lease) {
 			if (!directAgent) {
 				directAgent = new Agent({
 					connectTimeout: requestTimeoutMs,
 					headersTimeout: requestTimeoutMs,
 					bodyTimeout: requestTimeoutMs,
+					connect: { lookup: checkedDirectLookup },
 				});
 			}
 			return directAgent;
 		}
+		const upstream = lease.upstream;
 		let agent = proxyAgents.get(upstream.id);
 		if (!agent) {
 			agent = new ProxyAgent({
@@ -302,8 +420,32 @@ export function createRotatorProxyServer(options: RotatorProxyServerOptions = {}
 		return agent;
 	}
 
-	function resolvePolicy(bucketKey: string, hostname: string): RateLimitPolicy {
-		return hostRates.get(bucketKey) ?? hostRates.get(hostname) ?? defaultRate;
+	async function pauseHost(host: string, durationMs: number): Promise<void> {
+		try {
+			await rateLimitStore.pause(host, durationMs, clock.now());
+		} catch (error) {
+			// A store outage is not an upstream failure: log and continue with the response.
+			logger.warn('Failed to pause host after Retry-After', {
+				serverAddress: host,
+				error: formatSafeError(error),
+			});
+		}
+	}
+
+	function refuseHttp(res: http.ServerResponse, req: http.IncomingMessage, target: ParsedTarget, reason: string): void {
+		metrics.recordRequest({
+			serverAddress: target.host,
+			serverPort: target.port,
+			upstream: 'none',
+			outcome: 'forbidden',
+			statusCode: 403,
+		});
+		const problem = buildProblemJson(403, 'Forbidden destination', reason);
+		res.writeHead(403, {
+			'content-type': 'application/problem+json; charset=utf-8',
+			'content-length': Buffer.byteLength(problem),
+		});
+		res.end(req.method === 'HEAD' ? undefined : problem);
 	}
 
 	async function acquireRateLimitSlot(
@@ -311,7 +453,7 @@ export function createRotatorProxyServer(options: RotatorProxyServerOptions = {}
 		signal: AbortSignal,
 		throttleState: { recorded: boolean },
 	): Promise<{ allowed: true } | { allowed: false; retryAfterMs: number }> {
-		const policy = resolvePolicy(target.bucketKey, target.host);
+		const policy = hostRates.get(target.host) ?? defaultRate;
 		let waitedMs = 0;
 
 		for (;;) {
@@ -319,7 +461,7 @@ export function createRotatorProxyServer(options: RotatorProxyServerOptions = {}
 				throw signal.reason instanceof Error ? signal.reason : new Error('Aborted');
 			}
 
-			const decision = await rateLimitStore.checkAndConsume(target.bucketKey, policy, clock.now());
+			const decision = await rateLimitStore.checkAndConsume(target.host, policy, clock.now());
 			if (decision.allowed) {
 				return { allowed: true };
 			}
@@ -385,19 +527,7 @@ export function createRotatorProxyServer(options: RotatorProxyServerOptions = {}
 		const target = parseHttpTarget(targetUrl);
 		const policyResult = checkDestinationPolicy(target.host, allowPrivateTargets);
 		if (!policyResult.allowed) {
-			metrics.recordRequest({
-				serverAddress: target.host,
-				serverPort: target.port,
-				upstream: 'none',
-				outcome: 'forbidden',
-				statusCode: 403,
-			});
-			const problem = buildProblemJson(403, 'Forbidden destination', policyResult.reason);
-			res.writeHead(403, {
-				'content-type': 'application/problem+json; charset=utf-8',
-				'content-length': Buffer.byteLength(problem),
-			});
-			res.end(req.method === 'HEAD' ? undefined : problem);
+			refuseHttp(res, req, target, policyResult.reason);
 			return;
 		}
 
@@ -407,6 +537,27 @@ export function createRotatorProxyServer(options: RotatorProxyServerOptions = {}
 				abortController.abort(new Error('Client closed connection'));
 			}
 		});
+
+		if (pool.size > 0 && !allowPrivateTargets) {
+			// An upstream proxy resolves the name itself, so check what the name resolves to before sending.
+			let resolved: ResolvedTarget;
+			try {
+				resolved = await resolveTarget(target.host);
+			} catch (error) {
+				logger.warn('Target resolution failed', {
+					serverAddress: target.host,
+					serverPort: target.port,
+					error: formatSafeError(error),
+				});
+				res.writeHead(502, { 'content-type': 'text/plain; charset=utf-8' });
+				res.end('Bad gateway');
+				return;
+			}
+			if (!resolved.allowed) {
+				refuseHttp(res, req, target, resolved.reason);
+				return;
+			}
+		}
 
 		let bodyBuffer: Buffer | undefined;
 		try {
@@ -453,8 +604,7 @@ export function createRotatorProxyServer(options: RotatorProxyServerOptions = {}
 					needsRateLimitSlot = false;
 				}
 
-				let upstream: UpstreamHandle | undefined;
-				let acquisitionToken: number | undefined;
+				let lease: UpstreamAcquisition | undefined;
 				let upstreamLabel = 'direct';
 
 				if (pool.size > 0) {
@@ -473,11 +623,10 @@ export function createRotatorProxyServer(options: RotatorProxyServerOptions = {}
 						res.end(hasTried ? 'All eligible upstreams failed' : 'No healthy upstream available');
 						return;
 					}
-					upstream = acquired.upstream;
-					acquisitionToken = acquired.token;
-					upstreamLabel = upstream.id;
+					lease = acquired;
+					upstreamLabel = acquired.upstream.id;
 					if (acquired.rotated) {
-						metrics.recordRotation(upstream.id);
+						metrics.recordRotation(acquired.upstream.id);
 					}
 				} else if (!allowDirectWhenEmpty) {
 					metrics.recordRequest({
@@ -492,25 +641,41 @@ export function createRotatorProxyServer(options: RotatorProxyServerOptions = {}
 					return;
 				}
 
-				const dispatcher = getDispatcher(upstream);
 				let response: Dispatcher.ResponseData;
 				try {
-					response = await undiciRequest(targetUrl, {
-						method,
-						headers: outboundHeaders,
-						body: bodyBuffer,
-						dispatcher,
-						signal: abortController.signal,
-					});
+					response =
+						lease && targetUrl.protocol === 'http:'
+							? await relayThroughUpstream(
+									lease.upstream,
+									targetUrl,
+									method,
+									outboundHeaders,
+									bodyBuffer,
+									abortController.signal,
+								)
+							: await undiciRequest(targetUrl, {
+									method,
+									headers: outboundHeaders,
+									body: bodyBuffer,
+									dispatcher: getDispatcher(lease),
+									signal: abortController.signal,
+								});
 				} catch (error) {
 					if (abortController.signal.aborted) {
-						if (upstream) {
-							pool.releaseProbe(upstream.id, acquisitionToken);
+						if (lease) {
+							pool.releaseProbe(lease.upstream.id, lease.token);
 						}
 						return;
 					}
 
-					if (upstream) {
+					const forbidden = findForbiddenDestination(error);
+					if (forbidden) {
+						refuseHttp(res, req, target, forbidden.reason);
+						return;
+					}
+
+					if (lease) {
+						const upstream = lease.upstream;
 						const tunnelStatus = extractUndiciTunnelStatusCode(error);
 						if (tunnelStatus !== undefined && tunnelStatus !== 407) {
 							logger.warn('Upstream HTTP tunnel rejected target', {
@@ -520,7 +685,8 @@ export function createRotatorProxyServer(options: RotatorProxyServerOptions = {}
 								statusCode: tunnelStatus,
 								error: formatSafeError(error),
 							});
-							pool.releaseProbe(upstream.id, acquisitionToken);
+							// Any CONNECT reply other than 407 proves the upstream proxy itself works.
+							pool.recordSuccess(upstream.id, lease.token);
 							metrics.recordRequest({
 								serverAddress: target.host,
 								serverPort: target.port,
@@ -539,7 +705,7 @@ export function createRotatorProxyServer(options: RotatorProxyServerOptions = {}
 							serverPort: target.port,
 							error: formatSafeError(error),
 						});
-						pool.recordFailure(upstream.id, acquisitionToken);
+						pool.recordFailure(upstream.id, lease.token);
 						triedUpstreams.add(upstream.id);
 						continue;
 					}
@@ -561,7 +727,10 @@ export function createRotatorProxyServer(options: RotatorProxyServerOptions = {}
 					return;
 				}
 
-				if (upstream && response.statusCode === 407) {
+				// A 407 is the upstream proxy's own only when one is in use and the reply challenges with
+				// `Proxy-Authenticate`; otherwise (including direct mode) it is the target's response.
+				if (lease && response.statusCode === 407 && response.headers['proxy-authenticate'] !== undefined) {
+					const upstream = lease.upstream;
 					logger.warn('Upstream returned 407 Proxy Authentication Required', {
 						upstream: upstream.id,
 						serverAddress: target.host,
@@ -573,13 +742,13 @@ export function createRotatorProxyServer(options: RotatorProxyServerOptions = {}
 							error: formatSafeError(dumpError),
 						});
 					});
-					pool.recordFailure(upstream.id, acquisitionToken);
+					pool.recordFailure(upstream.id, lease.token);
 					triedUpstreams.add(upstream.id);
 					continue;
 				}
 
-				if (upstream) {
-					pool.recordSuccess(upstream.id, acquisitionToken);
+				if (lease) {
+					pool.recordSuccess(lease.upstream.id, lease.token);
 				}
 
 				if (response.statusCode === 429 || response.statusCode === 503) {
@@ -593,7 +762,7 @@ export function createRotatorProxyServer(options: RotatorProxyServerOptions = {}
 					});
 
 					if (decision.shouldPauseHost && decision.delayMs > 0) {
-						await rateLimitStore.pause(target.bucketKey, decision.delayMs, clock.now());
+						await pauseHost(target.host, decision.delayMs);
 					}
 
 					if (IDEMPOTENT_METHODS.has(method) && retryAttempt < backoff.maxAttempts) {
@@ -622,15 +791,9 @@ export function createRotatorProxyServer(options: RotatorProxyServerOptions = {}
 					return;
 				}
 				try {
-					for await (const chunk of response.body) {
-						if (res.destroyed) {
-							break;
-						}
-						res.write(chunk);
-					}
-					if (!res.writableEnded && !res.destroyed) {
-						res.end();
-					}
+					// pipeline honours backpressure: a slow client pauses the upstream body instead of
+					// letting the rotator buffer it, and ends `res` when the body completes.
+					await pipeline(response.body, res);
 				} catch (streamError) {
 					if (!abortController.signal.aborted) {
 						logger.warn('Response body stream failed after headers were sent', {
@@ -718,7 +881,7 @@ export function createRotatorProxyServer(options: RotatorProxyServerOptions = {}
 				}
 				proxySocket.destroy();
 				if (statusCode === 407) {
-					resolve({ ok: false, kind: 'proxy_auth', statusCode: 407, headers: proxyRes.headers });
+					resolve({ ok: false, kind: 'proxy_auth' });
 					return;
 				}
 				resolve({
@@ -741,13 +904,18 @@ export function createRotatorProxyServer(options: RotatorProxyServerOptions = {}
 		});
 	}
 
-	async function openDirectSocket(targetHost: string, targetPort: number, signal: AbortSignal): Promise<net.Socket> {
+	async function openDirectSocket(
+		targetHost: string,
+		targetPort: number,
+		addresses: readonly string[],
+		signal: AbortSignal,
+	): Promise<net.Socket> {
 		return new Promise<net.Socket>((resolve, reject) => {
 			if (signal.aborted) {
 				reject(new Error('Aborted'));
 				return;
 			}
-			const socket = net.connect({ host: targetHost, port: targetPort });
+			const socket = net.connect({ host: targetHost, port: targetPort, lookup: pinnedLookup(addresses) });
 			const onAbort = () => socket.destroy(new Error('Client closed connection'));
 			signal.addEventListener('abort', onAbort, { once: true });
 			socket.setTimeout(requestTimeoutMs, () => {
@@ -772,9 +940,13 @@ export function createRotatorProxyServer(options: RotatorProxyServerOptions = {}
 
 	async function handleConnect(req: http.IncomingMessage, clientSocket: Duplex, head: Buffer): Promise<void> {
 		const abortController = new AbortController();
+		const target = parseConnectTarget(req.url);
+		// Log only the parsed `host:port`; the raw request target is client-chosen text.
+		const targetLabel = target ? formatAuthority(target.host, target.port) : 'invalid';
+		trackSocket(clientSocket);
 		const onEarlyClientError = (error: Error) => {
 			logger.warn('CONNECT client socket error before tunnel established', {
-				target: req.url ?? 'unknown',
+				target: targetLabel,
 				error: formatSafeError(error),
 			});
 			abortController.abort(error);
@@ -794,7 +966,6 @@ export function createRotatorProxyServer(options: RotatorProxyServerOptions = {}
 			abortController.abort(new Error('Client closed tunnel'));
 		});
 
-		const target = parseConnectTarget(req.url);
 		if (!target) {
 			metrics.recordRequest({
 				serverAddress: 'unknown',
@@ -808,8 +979,7 @@ export function createRotatorProxyServer(options: RotatorProxyServerOptions = {}
 			return;
 		}
 
-		const policyResult = checkDestinationPolicy(target.host, allowPrivateTargets);
-		if (!policyResult.allowed) {
+		const refuseConnect = (reason: string): void => {
 			metrics.recordRequest({
 				serverAddress: target.host,
 				serverPort: target.port,
@@ -818,18 +988,35 @@ export function createRotatorProxyServer(options: RotatorProxyServerOptions = {}
 				statusCode: 403,
 			});
 			if (!clientSocket.destroyed) {
-				const problem = buildProblemJson(403, 'Forbidden destination', policyResult.reason);
+				const problem = buildProblemJson(403, 'Forbidden destination', reason);
 				const length = Buffer.byteLength(problem);
 				clientSocket.end(
 					`HTTP/1.1 403 Forbidden\r\nContent-Type: application/problem+json; charset=utf-8\r\nContent-Length: ${length}\r\nConnection: close\r\n\r\n${problem}`,
 				);
 			}
+		};
+
+		const policyResult = checkDestinationPolicy(target.host, allowPrivateTargets);
+		if (!policyResult.allowed) {
+			refuseConnect(policyResult.reason);
 			return;
 		}
 
 		const throttleState = { recorded: false };
 
 		try {
+			// Direct egress connects to the checked addresses; an upstream proxy resolves the name itself, so
+			// the policy is applied to what the name resolves to before the CONNECT is sent.
+			const directEgress = pool.size === 0;
+			let resolved: ResolvedTarget | undefined;
+			if (directEgress ? allowDirectWhenEmpty : !allowPrivateTargets) {
+				resolved = await resolveTarget(target.host);
+				if (!resolved.allowed) {
+					refuseConnect(resolved.reason);
+					return;
+				}
+			}
+
 			const slot = await acquireRateLimitSlot(target, abortController.signal, throttleState);
 			if (!slot.allowed) {
 				metrics.recordRequest({
@@ -861,11 +1048,20 @@ export function createRotatorProxyServer(options: RotatorProxyServerOptions = {}
 					return;
 				}
 
-				const targetSocket = await openDirectSocket(target.host, target.port, abortController.signal);
+				if (!resolved?.allowed) {
+					throw new Error('Direct egress target was not resolved before connecting');
+				}
+				const targetSocket = await openDirectSocket(
+					target.host,
+					target.port,
+					resolved.addresses,
+					abortController.signal,
+				);
 				if (abortController.signal.aborted || clientSocket.destroyed) {
 					targetSocket.destroy();
 					return;
 				}
+				trackSocket(targetSocket);
 				metrics.recordRequest({
 					serverAddress: target.host,
 					serverPort: target.port,
@@ -927,8 +1123,9 @@ export function createRotatorProxyServer(options: RotatorProxyServerOptions = {}
 							continue;
 						}
 
-						// Target-level non-200 response from the upstream proxy does not trip the upstream breaker.
-						pool.releaseProbe(acquired.upstream.id, acquired.token);
+						// A target-level reply (anything but 407) proves the upstream proxy works: it never trips the
+						// breaker, and it closes a half-open one.
+						pool.recordSuccess(acquired.upstream.id, acquired.token);
 
 						let retryAfterLine = '';
 						if (result.statusCode === 429 || result.statusCode === 503) {
@@ -941,7 +1138,7 @@ export function createRotatorProxyServer(options: RotatorProxyServerOptions = {}
 								random,
 							});
 							if (decision.shouldPauseHost && decision.delayMs > 0) {
-								await rateLimitStore.pause(target.bucketKey, decision.delayMs, clock.now());
+								await pauseHost(target.host, decision.delayMs);
 							}
 							if (retryAfterHeader) {
 								retryAfterLine = `Retry-After: ${retryAfterHeader}\r\n`;
@@ -984,6 +1181,7 @@ export function createRotatorProxyServer(options: RotatorProxyServerOptions = {}
 					}
 					clientSocket.off('error', onEarlyClientError);
 					clientSocket.off('end', onEarlyClientEnd);
+					trackSocket(result.socket);
 					pipeSockets(clientSocket, result.socket, logger);
 					return;
 				} catch (error) {
@@ -1055,6 +1253,10 @@ export function createRotatorProxyServer(options: RotatorProxyServerOptions = {}
 					return;
 				}
 				server.closeAllConnections();
+				// CONNECT sockets are detached from the HTTP server, so `server.close` would wait on them forever.
+				for (const socket of openSockets) {
+					socket.destroy();
+				}
 				server.close(() => resolve());
 			});
 			const closes: Array<Promise<void>> = [];
@@ -1062,6 +1264,10 @@ export function createRotatorProxyServer(options: RotatorProxyServerOptions = {}
 				closes.push(agent.close());
 			}
 			proxyAgents.clear();
+			for (const relayPool of relayPools.values()) {
+				closes.push(relayPool.close());
+			}
+			relayPools.clear();
 			if (directAgent) {
 				closes.push(directAgent.close());
 				directAgent = undefined;

@@ -1,18 +1,24 @@
 import { CircuitBreaker, type CircuitBreakerOptions, type CircuitState } from './circuit-breaker.js';
+import * as z from 'zod/mini';
 import { systemClock, type Clock } from './clock.js';
-import { redactCredentialsInText } from './logger.js';
+import { parseOrThrow } from './validation.js';
 
-export function sanitizeUpstreamUrl(rawUrl: string): string {
-	let parsed: URL;
-	try {
-		parsed = new URL(rawUrl);
-	} catch (error) {
-		throw new RangeError(`Invalid upstream URL: ${redactCredentialsInText(rawUrl)}`, { cause: error });
+/** An absolute `http:` or `https:` URL, userinfo allowed. */
+const upstreamUrlSchema = z.url({ protocol: /^https?$/, error: 'expected an http: or https: URL' });
+const healthAlphaSchema = z
+	.number()
+	.check(z.gt(0, { error: 'must be in (0, 1]' }), z.lte(1, { error: 'must be in (0, 1]' }));
+
+/**
+ * Reduces an upstream URL to its `scheme://host:port` origin. The error for an unparsable URL carries only the
+ * upstream's index in `ROTATOR_UPSTREAMS`: neither the message nor a `cause` may hold any part of the raw URL.
+ */
+export function sanitizeUpstreamUrl(rawUrl: string, index: number): string {
+	// The schema's messages never echo the input, and this wrapper discards its issues entirely.
+	if (!z.safeParse(upstreamUrlSchema, rawUrl).success) {
+		throw new RangeError(`Invalid upstream URL at ROTATOR_UPSTREAMS index ${index}`);
 	}
-	if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-		throw new RangeError(`Unsupported upstream protocol "${parsed.protocol}"; expected http: or https:`);
-	}
-	return parsed.origin;
+	return new URL(rawUrl).origin;
 }
 
 export interface UpstreamHandle {
@@ -64,20 +70,18 @@ export class UpstreamPool {
 
 	constructor(upstreamUrls: readonly string[], options: UpstreamPoolOptions = {}) {
 		const healthAlpha = options.healthAlpha ?? 0.2;
-		if (!Number.isFinite(healthAlpha) || healthAlpha <= 0 || healthAlpha > 1) {
-			throw new RangeError(`healthAlpha must be in (0, 1], got ${healthAlpha}`);
-		}
+		parseOrThrow(healthAlphaSchema, healthAlpha, 'Invalid UpstreamPool healthAlpha');
 		this.healthAlpha = healthAlpha;
 
 		const clock = options.clock ?? systemClock;
 		const seenOrigins = new Map<string, number>();
 
-		for (const rawUrl of upstreamUrls) {
+		for (const [index, rawUrl] of upstreamUrls.entries()) {
 			const trimmed = rawUrl.trim();
 			if (!trimmed) {
 				continue;
 			}
-			const origin = sanitizeUpstreamUrl(trimmed);
+			const origin = sanitizeUpstreamUrl(trimmed, index);
 			const count = (seenOrigins.get(origin) ?? 0) + 1;
 			seenOrigins.set(origin, count);
 			const id = count === 1 ? origin : `${origin}#${count}`;
@@ -139,7 +143,7 @@ export class UpstreamPool {
 		return undefined;
 	}
 
-	recordSuccess(upstreamId: string, token?: number): void {
+	recordSuccess(upstreamId: string, token: number): void {
 		const record = this.byId.get(upstreamId);
 		if (!record) {
 			return;
@@ -151,7 +155,7 @@ export class UpstreamPool {
 		record.healthScore = record.healthScore * (1 - this.healthAlpha) + this.healthAlpha;
 	}
 
-	recordFailure(upstreamId: string, token?: number): void {
+	recordFailure(upstreamId: string, token: number): void {
 		const record = this.byId.get(upstreamId);
 		if (!record) {
 			return;
@@ -163,7 +167,7 @@ export class UpstreamPool {
 		record.healthScore = record.healthScore * (1 - this.healthAlpha);
 	}
 
-	releaseProbe(upstreamId: string, token?: number): void {
+	releaseProbe(upstreamId: string, token: number): void {
 		this.byId.get(upstreamId)?.breaker.releaseProbe(token);
 	}
 

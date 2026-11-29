@@ -285,7 +285,8 @@ describe('Rotator forward proxy seam', () => {
 
 		// Requests to a different host are NOT paused.
 		const otherStart = Date.now();
-		const otherRes = await request(`${otherTarget.url}/fast`, { dispatcher: client });
+		// The rate budget is per host across ports, so a different host name is needed for the unpaused request.
+		const otherRes = await request(`http://localhost:${otherTarget.port}/fast`, { dispatcher: client });
 		const otherElapsed = Date.now() - otherStart;
 		expect(otherRes.statusCode).toBe(200);
 		expect(await otherRes.body.text()).toBe('other-ok');
