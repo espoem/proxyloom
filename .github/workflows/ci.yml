@@ -105,23 +105,33 @@ jobs:
         run: |
           set -euo pipefail
           if [ -n "${GH_TOKEN:-}" ]; then
-            teleward_sha="$(gh api repos/espoem/teleward/commits/mvp --jq .sha)"
+            teleward_sha="$(curl -fsSL -H "Authorization: Bearer ${GH_TOKEN}" https://api.github.com/repos/espoem/teleward/commits/mvp | jq -r .sha)"
           else
             teleward_sha="$(curl -fsSL https://api.github.com/repos/espoem/teleward/commits/mvp | jq -r .sha)"
           fi
-          endpoint="repos/espoem/teleward/contents/apps/functions/directory-consumer/examples/provider.upserted?ref=${teleward_sha}"
+          contents_url="https://api.github.com/repos/espoem/teleward/contents/apps/functions/directory-consumer/examples/provider.upserted?ref=${teleward_sha}"
           raw_base="https://raw.githubusercontent.com/espoem/teleward/${teleward_sha}/apps/functions/directory-consumer/examples/provider.upserted"
           tmp_dir="$(mktemp -d)"
           trap 'rm -rf "$tmp_dir"' EXIT
 
-          if ! response="$(gh api "$endpoint" 2>"$tmp_dir/err.txt")"; then
-            if grep -q "HTTP 404" "$tmp_dir/err.txt" && [ "$CONSUMER_EXAMPLES_REQUIRED" != "true" ]; then
+          if [ -n "${GH_TOKEN:-}" ]; then
+            http_code="$(curl -sS -o "$tmp_dir/response.json" -w "%{http_code}" -H "Authorization: Bearer ${GH_TOKEN}" "$contents_url")"
+          else
+            http_code="$(curl -sS -o "$tmp_dir/response.json" -w "%{http_code}" "$contents_url")"
+          fi
+          if [ "$http_code" = "404" ]; then
+            if [ "$CONSUMER_EXAMPLES_REQUIRED" != "true" ]; then
               echo "::notice::No consumer examples yet in espoem/teleward (expected until ticket 16)."
               exit 0
             fi
-            cat "$tmp_dir/err.txt" >&2
+            cat "$tmp_dir/response.json" >&2
             exit 1
           fi
+          if [ "$http_code" != "200" ]; then
+            cat "$tmp_dir/response.json" >&2
+            exit 1
+          fi
+          response="$(cat "$tmp_dir/response.json")"
 
           mapfile -t names < <(printf '%s\n' "$response" | jq -r '.[] | select(.type == "file" and (.name | endswith(".json"))) | .name')
           if [ "${#names[@]}" -eq 0 ] && [ "$CONSUMER_EXAMPLES_REQUIRED" != "true" ]; then

@@ -888,7 +888,7 @@ export const providerUpsertedV1Schema: JsonSchema = {
 		source: {
 			description: 'URI-reference of the producer.',
 			minLength: 1,
-			pattern: '^\\S+$',
+			pattern: '^[^\\s\\x00-\\x1f\\x7f-\\x9f]+(?![\\s\\S])',
 			title: 'Source',
 			type: 'string',
 		},
@@ -932,6 +932,7 @@ export const providerUpsertedV1Schema: JsonSchema = {
 			],
 			default: null,
 			description: 'W3C trace context (distributed tracing extension).',
+			pattern: '^(?!ff)[0-9a-f]{2}-(?!0{32})[0-9a-f]{32}-(?!0{16})[0-9a-f]{16}-[0-9a-f]{2}(?![\\s\\S])',
 			title: 'Traceparent',
 		},
 		data: {

@@ -116,3 +116,38 @@ def test_dataschema_schema_rejects_leading_zero_version() -> None:
 		"packages/contracts/schema/provider.upserted.v1.json"
 	)
 	assert not validator.is_valid(bad_url)
+
+
+def _schema_errors_for(**envelope: object) -> list[str]:
+	payload = json.loads(sorted(VALID_DIR.glob("*.json"))[0].read_text(encoding="utf-8"))
+	payload.update(envelope)
+	return [e.message for e in load_validator(SCHEMA_PATH).iter_errors(payload)]
+
+
+@pytest.mark.parametrize(
+	"traceparent",
+	[
+		"ff-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01",
+		"00-00000000000000000000000000000000-b7ad6b7169203331-01",
+		"00-0af7651916cd43dd8448eb211c80319c-0000000000000000-01",
+		"00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01\n",
+	],
+)
+def test_schema_rejects_reserved_traceparent_like_the_model(traceparent: str) -> None:
+	assert _schema_errors_for(traceparent=traceparent)
+	assert not _schema_errors_for(traceparent="00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01")
+
+
+@pytest.mark.parametrize("source", ["/proxyloom/normalizer\n", "a\x01b", "a\x85b", "a\x7fb"])
+def test_source_rejects_control_characters_in_model_and_schema(source: str) -> None:
+	assert _schema_errors_for(source=source)
+	payload = json.loads(sorted(VALID_DIR.glob("*.json"))[0].read_text(encoding="utf-8")) | {"source": source}
+	with pytest.raises(ValidationError):
+		ProviderUpsertedEvent.model_validate(payload)
+
+
+def test_check_uri_rejects_c1_controls() -> None:
+	checker = load_validator(SCHEMA_PATH).format_checker
+	assert checker is not None
+	assert not checker.conforms("https://example.org/a\u0085b", "uri")
+	assert checker.conforms("https://example.org/ab", "uri")

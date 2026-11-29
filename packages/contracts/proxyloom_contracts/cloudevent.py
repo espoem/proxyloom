@@ -32,7 +32,15 @@ class CloudEvent[DataT](BaseModel):
 
 	specversion: Literal["1.0"] = "1.0"
 	id: str = Field(min_length=1)
-	source: str = Field(min_length=1, pattern=r"^\S+$", description="URI-reference of the producer.")
+	source: str = Field(
+		min_length=1,
+		pattern=r"^[^\s\x00-\x1f\x7f-\x9f]+$",
+		description="URI-reference of the producer.",
+		# Python's re (used by python-jsonschema) lets `$` match before a trailing newline;
+		# `(?![\s\S])` is end-of-string in ECMA-262 and Python alike. Pydantic's Rust regex
+		# has no lookaheads, but its `$` is already end-of-string, so the model keeps `$`.
+		json_schema_extra={"pattern": r"^[^\s\x00-\x1f\x7f-\x9f]+(?![\s\S])"},
+	)
 	type: str = Field(
 		pattern=r"^[a-z0-9]+(\.[a-z0-9_]+)+\.v[0-9]+$",
 		description="Reverse-DNS event type ending in a major version, e.g. cz.espoem.proxyloom.provider.upserted.v1.",
@@ -44,5 +52,8 @@ class CloudEvent[DataT](BaseModel):
 		default=None,
 		pattern=r"^[0-9a-f]{2}-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$",
 		description="W3C trace context (distributed tracing extension).",
+		json_schema_extra={
+			"pattern": r"^(?!ff)[0-9a-f]{2}-(?!0{32})[0-9a-f]{32}-(?!0{16})[0-9a-f]{16}-[0-9a-f]{2}(?![\s\S])"
+		},
 	)
 	data: DataT
