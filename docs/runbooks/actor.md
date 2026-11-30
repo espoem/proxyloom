@@ -85,7 +85,7 @@ curl -s http://127.0.0.1:8090/__requests | grep -o '"host":"[^":]*"' | sort | un
 curl -s http://127.0.0.1:8090/__requests | grep -c '/en/internal/'
 ```
 
-The first lists the host names the fixture was asked for: `fixture` and `ema-fixture` once per request of each crawl (11 each, `robots.txt` included), and `127.0.0.1` for the compose health check. The second prints `0`.
+The first lists the host names the fixture was asked for: `fixture` and `ema-fixture` once per request of each crawl (10 each: `robots.txt`, two list pages and seven EPAR pages), and `127.0.0.1` for the compose health check. The second prints `0`.
 
 ### Environment
 

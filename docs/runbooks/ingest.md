@@ -12,12 +12,12 @@ podman run -d --name floci -p 127.0.0.1:${FLOCI_PORT}:4566 -u root \
 podman run -d --name ingest-postgres -p 127.0.0.1:${PG_PORT:-5433}:5432 \
   -e POSTGRES_USER=proxyloom -e POSTGRES_PASSWORD=proxyloom -e POSTGRES_DB=proxyloom \
   docker.io/library/postgres:18.7-alpine
-AWS_ENDPOINT_URL=http://localhost:${FLOCI_PORT} INGEST_TOKEN=dev-ingest-token \
-  scripts/bootstrap-ingest.sh > "${TMPDIR:-/tmp}/proxyloom-ingest.env"
+{ AWS_ENDPOINT_URL=http://localhost:${FLOCI_PORT} INGEST_TOKEN=dev-ingest-token scripts/bootstrap-ingest.sh \
+    && echo "FLOCI_PORT=${FLOCI_PORT}"; } > "${TMPDIR:-/tmp}/proxyloom-ingest.env"
 cat "${TMPDIR:-/tmp}/proxyloom-ingest.env"
 ```
 
-Every run creates resources with names unique to it (the file lists them as `KEY=value` lines, queue URLs against the endpoint you gave); a failed run removes only what it created. Set `PROXYLOOM_RESOURCE_SUFFIX=<name>` to rerun against fixed names.
+Every run creates resources with names unique to it (the file lists them as `KEY=value` lines, queue URLs against the endpoint you gave, and ends with the `FLOCI_PORT` the later steps read after sourcing it); a failed run removes only what it created. Set `PROXYLOOM_RESOURCE_SUFFIX=<name>` to rerun against fixed names.
 
 ## 2. Migrate the database
 
@@ -57,7 +57,7 @@ curl -sS -X POST http://127.0.0.1:8080/ingest/medicines -H "x-ingest-token: ${IN
   -d '{"crawled_at":"2026-11-29T10:00:00+00:00","records":[{"product_number":"EMEA/H/C/004174","name":"Ozempic","active_substance":"semaglutide","authorisation_status":"authorised","authorised_on":"2018-02-08","marketing_authorisation_holder":"Novo Nordisk A/S","epar_url":"https://www.ema.europa.eu/en/medicines/human/EPAR/ozempic","acknowledgement":{"source":"ema","licence":"EMA legal notice","notice_url":"https://www.ema.europa.eu/en/about-us/legal-notice","credited_to":"European Medicines Agency"}}]}'
 ```
 
-It answers `{"accepted":1,...}`. A batch that fails the contract (a trailing newline or an all-zero product number, a missing or foreign `acknowledgement`, an NRPZS record) gets a fixed 400 problem and emits nothing. The ingested event is `cz.espoem.proxyloom.medicine.record.ingested.v1` with detail type `medicine.record.ingested`. Read it from the queue the bootstrap created:
+It answers `{"accepted":1,...}`. A batch that fails the contract (a trailing newline or an all-zero product number, a missing or foreign `acknowledgement`, an NRPZS record) gets a fixed 400 problem and emits nothing. The ingested event is `cz.espoem.proxyloom.medicine.record.ingested.v1` with the same string as its detail type. Read it from the queue the bootstrap created:
 
 ```sh
 set -a && . "${TMPDIR:-/tmp}/proxyloom-ingest.env" && set +a
