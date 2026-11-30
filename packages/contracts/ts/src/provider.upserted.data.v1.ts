@@ -112,6 +112,22 @@ export type Licence = 'CC BY 4.0';
  * RFC 3339 timestamp with timezone when the record was retrieved from the Source.
  */
 export type RetrievedAt = string;
+/**
+ * The Source the data comes from.
+ */
+export type Source = 'nrpzs';
+/**
+ * Licence of the Source.
+ */
+export type Licence1 = 'CC BY 4.0';
+/**
+ * Where the licence text is published.
+ */
+export type NoticeUrl = 'https://creativecommons.org/licenses/by/4.0/';
+/**
+ * Who must be credited.
+ */
+export type CreditedTo = 'ÚZIS ČR';
 
 /**
  * Event data for cz.espoem.proxyloom.provider.upserted.v1.
@@ -122,6 +138,10 @@ export interface ProviderUpsertedData {
 	content_hash: ContentHash;
 	provider: ProviderRecord;
 	attribution: SourceAttribution;
+	/**
+	 * The NRPZS CC BY 4.0 notice for this record. Added in contracts 0.2.0; absent in older events.
+	 */
+	acknowledgement?: NrpzsAcknowledgement | null;
 }
 /**
  * Normalized NRPZS place-of-care record.
@@ -176,4 +196,13 @@ export interface SourceAttribution {
 	source_url?: SourceUrl;
 	licence: Licence;
 	retrieved_at: RetrievedAt;
+}
+/**
+ * The NRPZS (ÚZIS ČR) CC BY 4.0 notice.
+ */
+export interface NrpzsAcknowledgement {
+	source: Source;
+	licence: Licence1;
+	notice_url: NoticeUrl;
+	credited_to: CreditedTo;
 }

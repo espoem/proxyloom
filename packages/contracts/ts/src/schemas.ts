@@ -271,6 +271,42 @@ export const providerUpsertedDataV1Schema: JsonSchema = {
 			title: 'GeoPoint',
 			type: 'object',
 		},
+		NrpzsAcknowledgement: {
+			description: 'The NRPZS (ÚZIS ČR) CC BY 4.0 notice.',
+			properties: {
+				source: {
+					const: 'nrpzs',
+					default: 'nrpzs',
+					description: 'The Source the data comes from.',
+					title: 'Source',
+					type: 'string',
+				},
+				licence: {
+					const: 'CC BY 4.0',
+					default: 'CC BY 4.0',
+					description: 'Licence of the Source.',
+					title: 'Licence',
+					type: 'string',
+				},
+				notice_url: {
+					const: 'https://creativecommons.org/licenses/by/4.0/',
+					default: 'https://creativecommons.org/licenses/by/4.0/',
+					description: 'Where the licence text is published.',
+					title: 'Notice Url',
+					type: 'string',
+				},
+				credited_to: {
+					const: 'ÚZIS ČR',
+					default: 'ÚZIS ČR',
+					description: 'Who must be credited.',
+					title: 'Credited To',
+					type: 'string',
+				},
+			},
+			title: 'NrpzsAcknowledgement',
+			type: 'object',
+			required: ['source', 'licence', 'notice_url', 'credited_to'],
+		},
 		ProviderAddress: {
 			description: 'Structured Czech postal address from NRPZS open data.',
 			properties: {
@@ -557,6 +593,18 @@ export const providerUpsertedDataV1Schema: JsonSchema = {
 		attribution: {
 			$ref: '#/$defs/SourceAttribution',
 		},
+		acknowledgement: {
+			anyOf: [
+				{
+					$ref: '#/$defs/NrpzsAcknowledgement',
+				},
+				{
+					type: 'null',
+				},
+			],
+			default: null,
+			description: 'The NRPZS CC BY 4.0 notice for this record. Added in contracts 0.2.0; absent in older events.',
+		},
 	},
 	required: ['natural_key', 'version', 'content_hash', 'provider', 'attribution'],
 	title: 'ProviderUpsertedData',
@@ -588,6 +636,42 @@ export const providerUpsertedV1Schema: JsonSchema = {
 			required: ['latitude', 'longitude'],
 			title: 'GeoPoint',
 			type: 'object',
+		},
+		NrpzsAcknowledgement: {
+			description: 'The NRPZS (ÚZIS ČR) CC BY 4.0 notice.',
+			properties: {
+				source: {
+					const: 'nrpzs',
+					default: 'nrpzs',
+					description: 'The Source the data comes from.',
+					title: 'Source',
+					type: 'string',
+				},
+				licence: {
+					const: 'CC BY 4.0',
+					default: 'CC BY 4.0',
+					description: 'Licence of the Source.',
+					title: 'Licence',
+					type: 'string',
+				},
+				notice_url: {
+					const: 'https://creativecommons.org/licenses/by/4.0/',
+					default: 'https://creativecommons.org/licenses/by/4.0/',
+					description: 'Where the licence text is published.',
+					title: 'Notice Url',
+					type: 'string',
+				},
+				credited_to: {
+					const: 'ÚZIS ČR',
+					default: 'ÚZIS ČR',
+					description: 'Who must be credited.',
+					title: 'Credited To',
+					type: 'string',
+				},
+			},
+			title: 'NrpzsAcknowledgement',
+			type: 'object',
+			required: ['source', 'licence', 'notice_url', 'credited_to'],
 		},
 		ProviderAddress: {
 			description: 'Structured Czech postal address from NRPZS open data.',
@@ -832,6 +916,18 @@ export const providerUpsertedV1Schema: JsonSchema = {
 				attribution: {
 					$ref: '#/$defs/SourceAttribution',
 				},
+				acknowledgement: {
+					anyOf: [
+						{
+							$ref: '#/$defs/NrpzsAcknowledgement',
+						},
+						{
+							type: 'null',
+						},
+					],
+					default: null,
+					description: 'The NRPZS CC BY 4.0 notice for this record. Added in contracts 0.2.0; absent in older events.',
+				},
 			},
 			required: ['natural_key', 'version', 'content_hash', 'provider', 'attribution'],
 			title: 'ProviderUpsertedData',
@@ -953,8 +1049,591 @@ export const providerUpsertedV1Schema: JsonSchema = {
 	type: 'object',
 };
 
+export const medicineRecordV1Schema: JsonSchema = {
+	$schema: 'https://json-schema.org/draft/2020-12/schema',
+	$id: 'https://raw.githubusercontent.com/espoem/proxyloom/main/packages/contracts/schema/medicine.record.v1.json',
+	$defs: {
+		EmaAcknowledgement: {
+			description: 'The EMA legal notice: reproduction is allowed provided the source is acknowledged.',
+			properties: {
+				source: {
+					const: 'ema',
+					default: 'ema',
+					description: 'The Source the data comes from.',
+					title: 'Source',
+					type: 'string',
+				},
+				licence: {
+					const: 'EMA legal notice',
+					default: 'EMA legal notice',
+					description: 'Terms of reuse of the Source.',
+					title: 'Licence',
+					type: 'string',
+				},
+				notice_url: {
+					const: 'https://www.ema.europa.eu/en/about-us/legal-notice',
+					default: 'https://www.ema.europa.eu/en/about-us/legal-notice',
+					description: 'Where the legal notice is published.',
+					title: 'Notice Url',
+					type: 'string',
+				},
+				credited_to: {
+					const: 'European Medicines Agency',
+					default: 'European Medicines Agency',
+					description: 'Who must be credited.',
+					title: 'Credited To',
+					type: 'string',
+				},
+			},
+			title: 'EmaAcknowledgement',
+			type: 'object',
+			required: ['source', 'licence', 'notice_url', 'credited_to'],
+		},
+	},
+	description: 'Normalized EMA EPAR medicine record.',
+	properties: {
+		product_number: {
+			description: 'EMA product number of a centrally authorised medicine, e.g. EMEA/H/C/004712.',
+			pattern: '^EMEA/H/C/(?!0{6}(?![\\s\\S]))[0-9]{6}(?![\\s\\S])',
+			title: 'Product Number',
+			type: 'string',
+		},
+		name: {
+			description: 'Medicine name as published on the EPAR page.',
+			maxLength: 500,
+			minLength: 1,
+			pattern: '^(?![\\s\\S]*[\\x00-\\x1f\\x7f-\\x9f])[\\s\\S]*\\S',
+			title: 'Name',
+			type: 'string',
+		},
+		active_substance: {
+			description: 'Active substance or international non-proprietary name.',
+			maxLength: 500,
+			minLength: 1,
+			pattern: '^(?![\\s\\S]*[\\x00-\\x1f\\x7f-\\x9f])[\\s\\S]*\\S',
+			title: 'Active Substance',
+			type: 'string',
+		},
+		therapeutic_areas: {
+			description: 'Therapeutic areas the EPAR lists.',
+			items: {
+				maxLength: 500,
+				minLength: 1,
+				pattern: '^(?![\\s\\S]*[\\x00-\\x1f\\x7f-\\x9f])[\\s\\S]*\\S',
+				type: 'string',
+			},
+			maxItems: 50,
+			title: 'Therapeutic Areas',
+			type: 'array',
+		},
+		atc_code: {
+			anyOf: [
+				{
+					description: 'Anatomical Therapeutic Chemical code (level 5), e.g. A10BA02.',
+					pattern: '^[A-Z][0-9]{2}[A-Z]{2}[0-9]{2}(?![\\s\\S])',
+					type: 'string',
+				},
+				{
+					type: 'null',
+				},
+			],
+			default: null,
+			description: 'ATC code when the EPAR lists one.',
+			title: 'Atc Code',
+		},
+		authorisation_status: {
+			description: 'Marketing authorisation status.',
+			enum: ['authorised', 'withdrawn', 'suspended', 'refused'],
+			title: 'Authorisation Status',
+			type: 'string',
+		},
+		authorised_on: {
+			anyOf: [
+				{
+					format: 'date',
+					pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}(?![\\s\\S])',
+					type: 'string',
+				},
+				{
+					type: 'null',
+				},
+			],
+			default: null,
+			description: 'Date of the marketing authorisation (YYYY-MM-DD) when published.',
+			title: 'Authorised On',
+		},
+		marketing_authorisation_holder: {
+			maxLength: 500,
+			minLength: 1,
+			pattern: '^(?![\\s\\S]*[\\x00-\\x1f\\x7f-\\x9f])[\\s\\S]*\\S',
+			title: 'Marketing Authorisation Holder',
+			type: 'string',
+		},
+		epar_url: {
+			description: 'URL of the EPAR page the record was read from.',
+			format: 'uri',
+			maxLength: 2048,
+			pattern: '^https?://[^\\s\\x00-\\x1f\\x7f-\\x9f]+(?![\\s\\S])',
+			title: 'Epar Url',
+			type: 'string',
+		},
+		acknowledgement: {
+			$ref: '#/$defs/EmaAcknowledgement',
+			description: 'The EMA reuse notice that applies to this record.',
+		},
+	},
+	required: [
+		'product_number',
+		'name',
+		'active_substance',
+		'authorisation_status',
+		'marketing_authorisation_holder',
+		'epar_url',
+		'acknowledgement',
+	],
+	title: 'MedicineRecord',
+	type: 'object',
+};
+
+export const medicineUpsertedDataV1Schema: JsonSchema = {
+	$schema: 'https://json-schema.org/draft/2020-12/schema',
+	$id: 'https://raw.githubusercontent.com/espoem/proxyloom/main/packages/contracts/schema/medicine.upserted.data.v1.json',
+	$defs: {
+		EmaAcknowledgement: {
+			description: 'The EMA legal notice: reproduction is allowed provided the source is acknowledged.',
+			properties: {
+				source: {
+					const: 'ema',
+					default: 'ema',
+					description: 'The Source the data comes from.',
+					title: 'Source',
+					type: 'string',
+				},
+				licence: {
+					const: 'EMA legal notice',
+					default: 'EMA legal notice',
+					description: 'Terms of reuse of the Source.',
+					title: 'Licence',
+					type: 'string',
+				},
+				notice_url: {
+					const: 'https://www.ema.europa.eu/en/about-us/legal-notice',
+					default: 'https://www.ema.europa.eu/en/about-us/legal-notice',
+					description: 'Where the legal notice is published.',
+					title: 'Notice Url',
+					type: 'string',
+				},
+				credited_to: {
+					const: 'European Medicines Agency',
+					default: 'European Medicines Agency',
+					description: 'Who must be credited.',
+					title: 'Credited To',
+					type: 'string',
+				},
+			},
+			title: 'EmaAcknowledgement',
+			type: 'object',
+			required: ['source', 'licence', 'notice_url', 'credited_to'],
+		},
+		MedicineRecord: {
+			description: 'Normalized EMA EPAR medicine record.',
+			properties: {
+				product_number: {
+					description: 'EMA product number of a centrally authorised medicine, e.g. EMEA/H/C/004712.',
+					pattern: '^EMEA/H/C/(?!0{6}(?![\\s\\S]))[0-9]{6}(?![\\s\\S])',
+					title: 'Product Number',
+					type: 'string',
+				},
+				name: {
+					description: 'Medicine name as published on the EPAR page.',
+					maxLength: 500,
+					minLength: 1,
+					pattern: '^(?![\\s\\S]*[\\x00-\\x1f\\x7f-\\x9f])[\\s\\S]*\\S',
+					title: 'Name',
+					type: 'string',
+				},
+				active_substance: {
+					description: 'Active substance or international non-proprietary name.',
+					maxLength: 500,
+					minLength: 1,
+					pattern: '^(?![\\s\\S]*[\\x00-\\x1f\\x7f-\\x9f])[\\s\\S]*\\S',
+					title: 'Active Substance',
+					type: 'string',
+				},
+				therapeutic_areas: {
+					description: 'Therapeutic areas the EPAR lists.',
+					items: {
+						maxLength: 500,
+						minLength: 1,
+						pattern: '^(?![\\s\\S]*[\\x00-\\x1f\\x7f-\\x9f])[\\s\\S]*\\S',
+						type: 'string',
+					},
+					maxItems: 50,
+					title: 'Therapeutic Areas',
+					type: 'array',
+				},
+				atc_code: {
+					anyOf: [
+						{
+							description: 'Anatomical Therapeutic Chemical code (level 5), e.g. A10BA02.',
+							pattern: '^[A-Z][0-9]{2}[A-Z]{2}[0-9]{2}(?![\\s\\S])',
+							type: 'string',
+						},
+						{
+							type: 'null',
+						},
+					],
+					default: null,
+					description: 'ATC code when the EPAR lists one.',
+					title: 'Atc Code',
+				},
+				authorisation_status: {
+					description: 'Marketing authorisation status.',
+					enum: ['authorised', 'withdrawn', 'suspended', 'refused'],
+					title: 'Authorisation Status',
+					type: 'string',
+				},
+				authorised_on: {
+					anyOf: [
+						{
+							format: 'date',
+							pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}(?![\\s\\S])',
+							type: 'string',
+						},
+						{
+							type: 'null',
+						},
+					],
+					default: null,
+					description: 'Date of the marketing authorisation (YYYY-MM-DD) when published.',
+					title: 'Authorised On',
+				},
+				marketing_authorisation_holder: {
+					maxLength: 500,
+					minLength: 1,
+					pattern: '^(?![\\s\\S]*[\\x00-\\x1f\\x7f-\\x9f])[\\s\\S]*\\S',
+					title: 'Marketing Authorisation Holder',
+					type: 'string',
+				},
+				epar_url: {
+					description: 'URL of the EPAR page the record was read from.',
+					format: 'uri',
+					maxLength: 2048,
+					pattern: '^https?://[^\\s\\x00-\\x1f\\x7f-\\x9f]+(?![\\s\\S])',
+					title: 'Epar Url',
+					type: 'string',
+				},
+				acknowledgement: {
+					$ref: '#/$defs/EmaAcknowledgement',
+					description: 'The EMA reuse notice that applies to this record.',
+				},
+			},
+			required: [
+				'product_number',
+				'name',
+				'active_substance',
+				'authorisation_status',
+				'marketing_authorisation_holder',
+				'epar_url',
+				'acknowledgement',
+			],
+			title: 'MedicineRecord',
+			type: 'object',
+		},
+	},
+	description: 'Event data for cz.espoem.proxyloom.medicine.upserted.v1.',
+	properties: {
+		natural_key: {
+			description: 'Canonical entity key combining the source and the EMA product number.',
+			pattern: '^ema:EMEA/H/C/(?!0{6}(?![\\s\\S]))[0-9]{6}(?![\\s\\S])',
+			title: 'Natural Key',
+			type: 'string',
+		},
+		version: {
+			description: 'Monotonically increasing record version starting at 1.',
+			minimum: 1,
+			title: 'Version',
+			type: 'integer',
+		},
+		content_hash: {
+			description: 'Lowercase SHA-256 hex digest of the canonical normalized provider payload.',
+			pattern: '^sha256:[0-9a-f]{64}(?![\\s\\S])',
+			title: 'Content Hash',
+			type: 'string',
+		},
+		medicine: {
+			$ref: '#/$defs/MedicineRecord',
+		},
+		retrieved_at: {
+			description: 'RFC 3339 timestamp of the crawl that produced this version.',
+			format: 'date-time',
+			title: 'Retrieved At',
+			type: 'string',
+		},
+	},
+	required: ['natural_key', 'version', 'content_hash', 'medicine', 'retrieved_at'],
+	title: 'MedicineUpsertedData',
+	type: 'object',
+};
+
+export const medicineUpsertedV1Schema: JsonSchema = {
+	$schema: 'https://json-schema.org/draft/2020-12/schema',
+	$id: 'https://raw.githubusercontent.com/espoem/proxyloom/main/packages/contracts/schema/medicine.upserted.v1.json',
+	$defs: {
+		EmaAcknowledgement: {
+			description: 'The EMA legal notice: reproduction is allowed provided the source is acknowledged.',
+			properties: {
+				source: {
+					const: 'ema',
+					default: 'ema',
+					description: 'The Source the data comes from.',
+					title: 'Source',
+					type: 'string',
+				},
+				licence: {
+					const: 'EMA legal notice',
+					default: 'EMA legal notice',
+					description: 'Terms of reuse of the Source.',
+					title: 'Licence',
+					type: 'string',
+				},
+				notice_url: {
+					const: 'https://www.ema.europa.eu/en/about-us/legal-notice',
+					default: 'https://www.ema.europa.eu/en/about-us/legal-notice',
+					description: 'Where the legal notice is published.',
+					title: 'Notice Url',
+					type: 'string',
+				},
+				credited_to: {
+					const: 'European Medicines Agency',
+					default: 'European Medicines Agency',
+					description: 'Who must be credited.',
+					title: 'Credited To',
+					type: 'string',
+				},
+			},
+			title: 'EmaAcknowledgement',
+			type: 'object',
+			required: ['source', 'licence', 'notice_url', 'credited_to'],
+		},
+		MedicineRecord: {
+			description: 'Normalized EMA EPAR medicine record.',
+			properties: {
+				product_number: {
+					description: 'EMA product number of a centrally authorised medicine, e.g. EMEA/H/C/004712.',
+					pattern: '^EMEA/H/C/(?!0{6}(?![\\s\\S]))[0-9]{6}(?![\\s\\S])',
+					title: 'Product Number',
+					type: 'string',
+				},
+				name: {
+					description: 'Medicine name as published on the EPAR page.',
+					maxLength: 500,
+					minLength: 1,
+					pattern: '^(?![\\s\\S]*[\\x00-\\x1f\\x7f-\\x9f])[\\s\\S]*\\S',
+					title: 'Name',
+					type: 'string',
+				},
+				active_substance: {
+					description: 'Active substance or international non-proprietary name.',
+					maxLength: 500,
+					minLength: 1,
+					pattern: '^(?![\\s\\S]*[\\x00-\\x1f\\x7f-\\x9f])[\\s\\S]*\\S',
+					title: 'Active Substance',
+					type: 'string',
+				},
+				therapeutic_areas: {
+					description: 'Therapeutic areas the EPAR lists.',
+					items: {
+						maxLength: 500,
+						minLength: 1,
+						pattern: '^(?![\\s\\S]*[\\x00-\\x1f\\x7f-\\x9f])[\\s\\S]*\\S',
+						type: 'string',
+					},
+					maxItems: 50,
+					title: 'Therapeutic Areas',
+					type: 'array',
+				},
+				atc_code: {
+					anyOf: [
+						{
+							description: 'Anatomical Therapeutic Chemical code (level 5), e.g. A10BA02.',
+							pattern: '^[A-Z][0-9]{2}[A-Z]{2}[0-9]{2}(?![\\s\\S])',
+							type: 'string',
+						},
+						{
+							type: 'null',
+						},
+					],
+					default: null,
+					description: 'ATC code when the EPAR lists one.',
+					title: 'Atc Code',
+				},
+				authorisation_status: {
+					description: 'Marketing authorisation status.',
+					enum: ['authorised', 'withdrawn', 'suspended', 'refused'],
+					title: 'Authorisation Status',
+					type: 'string',
+				},
+				authorised_on: {
+					anyOf: [
+						{
+							format: 'date',
+							pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}(?![\\s\\S])',
+							type: 'string',
+						},
+						{
+							type: 'null',
+						},
+					],
+					default: null,
+					description: 'Date of the marketing authorisation (YYYY-MM-DD) when published.',
+					title: 'Authorised On',
+				},
+				marketing_authorisation_holder: {
+					maxLength: 500,
+					minLength: 1,
+					pattern: '^(?![\\s\\S]*[\\x00-\\x1f\\x7f-\\x9f])[\\s\\S]*\\S',
+					title: 'Marketing Authorisation Holder',
+					type: 'string',
+				},
+				epar_url: {
+					description: 'URL of the EPAR page the record was read from.',
+					format: 'uri',
+					maxLength: 2048,
+					pattern: '^https?://[^\\s\\x00-\\x1f\\x7f-\\x9f]+(?![\\s\\S])',
+					title: 'Epar Url',
+					type: 'string',
+				},
+				acknowledgement: {
+					$ref: '#/$defs/EmaAcknowledgement',
+					description: 'The EMA reuse notice that applies to this record.',
+				},
+			},
+			required: [
+				'product_number',
+				'name',
+				'active_substance',
+				'authorisation_status',
+				'marketing_authorisation_holder',
+				'epar_url',
+				'acknowledgement',
+			],
+			title: 'MedicineRecord',
+			type: 'object',
+		},
+		MedicineUpsertedData: {
+			description: 'Event data for cz.espoem.proxyloom.medicine.upserted.v1.',
+			properties: {
+				natural_key: {
+					description: 'Canonical entity key combining the source and the EMA product number.',
+					pattern: '^ema:EMEA/H/C/(?!0{6}(?![\\s\\S]))[0-9]{6}(?![\\s\\S])',
+					title: 'Natural Key',
+					type: 'string',
+				},
+				version: {
+					description: 'Monotonically increasing record version starting at 1.',
+					minimum: 1,
+					title: 'Version',
+					type: 'integer',
+				},
+				content_hash: {
+					description: 'Lowercase SHA-256 hex digest of the canonical normalized provider payload.',
+					pattern: '^sha256:[0-9a-f]{64}(?![\\s\\S])',
+					title: 'Content Hash',
+					type: 'string',
+				},
+				medicine: {
+					$ref: '#/$defs/MedicineRecord',
+				},
+				retrieved_at: {
+					description: 'RFC 3339 timestamp of the crawl that produced this version.',
+					format: 'date-time',
+					title: 'Retrieved At',
+					type: 'string',
+				},
+			},
+			required: ['natural_key', 'version', 'content_hash', 'medicine', 'retrieved_at'],
+			title: 'MedicineUpsertedData',
+			type: 'object',
+		},
+	},
+	description: 'CloudEvents 1.0 envelope for a normalized EMA medicine upsert.',
+	properties: {
+		specversion: {
+			const: '1.0',
+			default: '1.0',
+			title: 'Specversion',
+			type: 'string',
+		},
+		id: {
+			minLength: 1,
+			title: 'Id',
+			type: 'string',
+		},
+		source: {
+			description: 'URI-reference of the producer.',
+			minLength: 1,
+			pattern: '^[^\\s\\x00-\\x1f\\x7f-\\x9f]+(?![\\s\\S])',
+			title: 'Source',
+			type: 'string',
+		},
+		type: {
+			const: 'cz.espoem.proxyloom.medicine.upserted.v1',
+			default: 'cz.espoem.proxyloom.medicine.upserted.v1',
+			description: 'Versioned CloudEvent type for medicine.upserted v1.',
+			title: 'Type',
+			type: 'string',
+		},
+		time: {
+			description: 'RFC 3339 timestamp; a timezone offset is required.',
+			format: 'date-time',
+			title: 'Time',
+			type: 'string',
+		},
+		datacontenttype: {
+			const: 'application/json',
+			default: 'application/json',
+			title: 'Datacontenttype',
+			type: 'string',
+		},
+		dataschema: {
+			description: 'Immutable tag-pinned schema URL for medicine.upserted v1.',
+			format: 'uri',
+			minLength: 1,
+			pattern:
+				'^https://raw\\.githubusercontent\\.com/espoem/proxyloom/contracts-v(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)/packages/contracts/schema/medicine\\.upserted\\.v1\\.json(?![\\s\\S])',
+			title: 'Dataschema',
+			type: 'string',
+		},
+		traceparent: {
+			anyOf: [
+				{
+					pattern: '^[0-9a-f]{2}-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}(?![\\s\\S])',
+					type: 'string',
+				},
+				{
+					type: 'null',
+				},
+			],
+			default: null,
+			description: 'W3C trace context (distributed tracing extension).',
+			pattern: '^(?!ff)[0-9a-f]{2}-(?!0{32})[0-9a-f]{32}-(?!0{16})[0-9a-f]{16}-[0-9a-f]{2}(?![\\s\\S])',
+			title: 'Traceparent',
+		},
+		data: {
+			$ref: '#/$defs/MedicineUpsertedData',
+		},
+	},
+	required: ['id', 'source', 'time', 'dataschema', 'data', 'specversion', 'type', 'datacontenttype'],
+	title: 'MedicineUpsertedEvent',
+	type: 'object',
+};
+
 export const schemas = {
 	'provider.record.v1': providerRecordV1Schema,
 	'provider.upserted.data.v1': providerUpsertedDataV1Schema,
 	'provider.upserted.v1': providerUpsertedV1Schema,
+	'medicine.record.v1': medicineRecordV1Schema,
+	'medicine.upserted.data.v1': medicineUpsertedDataV1Schema,
+	'medicine.upserted.v1': medicineUpsertedV1Schema,
 } as const;

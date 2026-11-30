@@ -1,0 +1,611 @@
+{
+	"description": "Hostile-input table for medicine.record.v1. Each case patches `base` (dotted paths; `unset` removes paths) and says whether the record must validate. Run against Pydantic and python-jsonschema in test_hostile_medicine_cases.py and against the Actor's Ajv validator in apps/actor. A valid record must come back exactly as given. Unknown extra fields are not in the table: the models forbid them and the published schema tolerates them (ADR 0002).",
+	"base": {
+		"product_number": "EMEA/H/C/004174",
+		"name": "Ozempic",
+		"active_substance": "semaglutide",
+		"therapeutic_areas": ["Diabetes Mellitus, Type 2"],
+		"atc_code": "A10BJ06",
+		"authorisation_status": "authorised",
+		"authorised_on": "2018-02-08",
+		"marketing_authorisation_holder": "Novo Nordisk A/S",
+		"epar_url": "https://www.ema.europa.eu/en/medicines/human/EPAR/ozempic",
+		"acknowledgement": {
+			"source": "ema",
+			"licence": "EMA legal notice",
+			"notice_url": "https://www.ema.europa.eu/en/about-us/legal-notice",
+			"credited_to": "European Medicines Agency"
+		}
+	},
+	"cases": [
+		{
+			"name": "base record",
+			"set": {},
+			"valid": true
+		},
+		{
+			"name": "optional fields omitted",
+			"set": {},
+			"unset": ["therapeutic_areas", "atc_code", "authorised_on"],
+			"valid": true
+		},
+		{
+			"name": "optional fields explicitly null",
+			"set": {
+				"atc_code": null,
+				"authorised_on": null
+			},
+			"valid": true
+		},
+		{
+			"name": "name keeps leading and trailing spaces (nothing is stripped)",
+			"set": {
+				"name": "  Ozempic  "
+			},
+			"valid": true
+		},
+		{
+			"name": "name with non-Latin letters",
+			"set": {
+				"name": "Ožempic Ωmega 薬"
+			},
+			"valid": true
+		},
+		{
+			"name": "leading-zero product number",
+			"set": {
+				"product_number": "EMEA/H/C/000001"
+			},
+			"valid": true
+		},
+		{
+			"name": "name at the 500 character limit",
+			"set": {
+				"name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+			},
+			"valid": true
+		},
+		{
+			"name": "name over the limit by one",
+			"set": {
+				"name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+			},
+			"valid": false
+		},
+		{
+			"name": "product number with a trailing newline",
+			"set": {
+				"product_number": "EMEA/H/C/004174\n"
+			},
+			"valid": false
+		},
+		{
+			"name": "product number with a trailing space",
+			"set": {
+				"product_number": "EMEA/H/C/004174 "
+			},
+			"valid": false
+		},
+		{
+			"name": "product number with a leading space",
+			"set": {
+				"product_number": " EMEA/H/C/004174"
+			},
+			"valid": false
+		},
+		{
+			"name": "product number in lower case",
+			"set": {
+				"product_number": "emea/h/c/004174"
+			},
+			"valid": false
+		},
+		{
+			"name": "product number with five digits",
+			"set": {
+				"product_number": "EMEA/H/C/04174"
+			},
+			"valid": false
+		},
+		{
+			"name": "product number with seven digits",
+			"set": {
+				"product_number": "EMEA/H/C/0041740"
+			},
+			"valid": false
+		},
+		{
+			"name": "all-zero product number",
+			"set": {
+				"product_number": "EMEA/H/C/000000"
+			},
+			"valid": false
+		},
+		{
+			"name": "product number for a non-central procedure",
+			"set": {
+				"product_number": "EMEA/H/W/004174"
+			},
+			"valid": false
+		},
+		{
+			"name": "product number with Arabic-Indic digits",
+			"set": {
+				"product_number": "EMEA/H/C/٠٠٤١٧٤"
+			},
+			"valid": false
+		},
+		{
+			"name": "product number with a NUL",
+			"set": {
+				"product_number": "EMEA/H/C/00417\u0000"
+			},
+			"valid": false
+		},
+		{
+			"name": "product number with a C1 control",
+			"set": {
+				"product_number": "EMEA/H/C/004174\u0085"
+			},
+			"valid": false
+		},
+		{
+			"name": "product number is null",
+			"set": {
+				"product_number": null
+			},
+			"valid": false
+		},
+		{
+			"name": "product number is a number",
+			"set": {
+				"product_number": 4174
+			},
+			"valid": false
+		},
+		{
+			"name": "empty name",
+			"set": {
+				"name": ""
+			},
+			"valid": false
+		},
+		{
+			"name": "whitespace-only name",
+			"set": {
+				"name": "  \u00a0 "
+			},
+			"valid": false
+		},
+		{
+			"name": "name with a C0 control",
+			"set": {
+				"name": "Ozem\u0001pic"
+			},
+			"valid": false
+		},
+		{
+			"name": "name with a C1 control",
+			"set": {
+				"name": "Ozem\u0085pic"
+			},
+			"valid": false
+		},
+		{
+			"name": "name with a DEL",
+			"set": {
+				"name": "Ozem\u007fpic"
+			},
+			"valid": false
+		},
+		{
+			"name": "name with a trailing newline",
+			"set": {
+				"name": "Ozempic\n"
+			},
+			"valid": false
+		},
+		{
+			"name": "name is null",
+			"set": {
+				"name": null
+			},
+			"valid": false
+		},
+		{
+			"name": "active substance with a control",
+			"set": {
+				"active_substance": "sema\u0001glutide"
+			},
+			"valid": false
+		},
+		{
+			"name": "marketing authorisation holder is whitespace only",
+			"set": {
+				"marketing_authorisation_holder": "   "
+			},
+			"valid": false
+		},
+		{
+			"name": "therapeutic areas with fifty entries",
+			"set": {
+				"therapeutic_areas": [
+					"area",
+					"area",
+					"area",
+					"area",
+					"area",
+					"area",
+					"area",
+					"area",
+					"area",
+					"area",
+					"area",
+					"area",
+					"area",
+					"area",
+					"area",
+					"area",
+					"area",
+					"area",
+					"area",
+					"area",
+					"area",
+					"area",
+					"area",
+					"area",
+					"area",
+					"area",
+					"area",
+					"area",
+					"area",
+					"area",
+					"area",
+					"area",
+					"area",
+					"area",
+					"area",
+					"area",
+					"area",
+					"area",
+					"area",
+					"area",
+					"area",
+					"area",
+					"area",
+					"area",
+					"area",
+					"area",
+					"area",
+					"area",
+					"area",
+					"area"
+				]
+			},
+			"valid": true
+		},
+		{
+			"name": "therapeutic areas with fifty-one entries",
+			"set": {
+				"therapeutic_areas": [
+					"area",
+					"area",
+					"area",
+					"area",
+					"area",
+					"area",
+					"area",
+					"area",
+					"area",
+					"area",
+					"area",
+					"area",
+					"area",
+					"area",
+					"area",
+					"area",
+					"area",
+					"area",
+					"area",
+					"area",
+					"area",
+					"area",
+					"area",
+					"area",
+					"area",
+					"area",
+					"area",
+					"area",
+					"area",
+					"area",
+					"area",
+					"area",
+					"area",
+					"area",
+					"area",
+					"area",
+					"area",
+					"area",
+					"area",
+					"area",
+					"area",
+					"area",
+					"area",
+					"area",
+					"area",
+					"area",
+					"area",
+					"area",
+					"area",
+					"area",
+					"area"
+				]
+			},
+			"valid": false
+		},
+		{
+			"name": "therapeutic area that is empty",
+			"set": {
+				"therapeutic_areas": [""]
+			},
+			"valid": false
+		},
+		{
+			"name": "therapeutic areas is null",
+			"set": {
+				"therapeutic_areas": null
+			},
+			"valid": false
+		},
+		{
+			"name": "ATC code with a trailing newline",
+			"set": {
+				"atc_code": "A10BJ06\n"
+			},
+			"valid": false
+		},
+		{
+			"name": "ATC code in lower case",
+			"set": {
+				"atc_code": "a10bj06"
+			},
+			"valid": false
+		},
+		{
+			"name": "ATC code of level 4",
+			"set": {
+				"atc_code": "A10BJ"
+			},
+			"valid": false
+		},
+		{
+			"name": "ATC code with a trailing letter",
+			"set": {
+				"atc_code": "A10BJ06X"
+			},
+			"valid": false
+		},
+		{
+			"name": "status authorised",
+			"set": {
+				"authorisation_status": "authorised"
+			},
+			"valid": true
+		},
+		{
+			"name": "status withdrawn",
+			"set": {
+				"authorisation_status": "withdrawn"
+			},
+			"valid": true
+		},
+		{
+			"name": "status suspended",
+			"set": {
+				"authorisation_status": "suspended"
+			},
+			"valid": true
+		},
+		{
+			"name": "status refused",
+			"set": {
+				"authorisation_status": "refused"
+			},
+			"valid": true
+		},
+		{
+			"name": "status in capitals",
+			"set": {
+				"authorisation_status": "Authorised"
+			},
+			"valid": false
+		},
+		{
+			"name": "unknown status",
+			"set": {
+				"authorisation_status": "pending"
+			},
+			"valid": false
+		},
+		{
+			"name": "status is null",
+			"set": {
+				"authorisation_status": null
+			},
+			"valid": false
+		},
+		{
+			"name": "status missing",
+			"set": {},
+			"unset": ["authorisation_status"],
+			"valid": false
+		},
+		{
+			"name": "leap day",
+			"set": {
+				"authorised_on": "2024-02-29"
+			},
+			"valid": true
+		},
+		{
+			"name": "last day of the supported years",
+			"set": {
+				"authorised_on": "9999-12-31"
+			},
+			"valid": true
+		},
+		{
+			"name": "impossible leap day",
+			"set": {
+				"authorised_on": "2025-02-29"
+			},
+			"valid": false
+		},
+		{
+			"name": "month 13",
+			"set": {
+				"authorised_on": "2026-13-01"
+			},
+			"valid": false
+		},
+		{
+			"name": "date with a trailing newline",
+			"set": {
+				"authorised_on": "2018-02-08\n"
+			},
+			"valid": false
+		},
+		{
+			"name": "date in basic format",
+			"set": {
+				"authorised_on": "20180208"
+			},
+			"valid": false
+		},
+		{
+			"name": "date without zero padding",
+			"set": {
+				"authorised_on": "2018-2-8"
+			},
+			"valid": false
+		},
+		{
+			"name": "date-time instead of date",
+			"set": {
+				"authorised_on": "2018-02-08T00:00:00"
+			},
+			"valid": false
+		},
+		{
+			"name": "date as a number",
+			"set": {
+				"authorised_on": 20180208
+			},
+			"valid": false
+		},
+		{
+			"name": "EPAR URL with a trailing newline",
+			"set": {
+				"epar_url": "https://www.ema.europa.eu/en/medicines/human/EPAR/ozempic\n"
+			},
+			"valid": false
+		},
+		{
+			"name": "EPAR URL with a space",
+			"set": {
+				"epar_url": "https://www.ema.europa.eu/en/medicines/human/EPAR/oz empic"
+			},
+			"valid": false
+		},
+		{
+			"name": "EPAR URL with a C1 control",
+			"set": {
+				"epar_url": "https://www.ema.europa.eu/\u0085"
+			},
+			"valid": false
+		},
+		{
+			"name": "javascript: EPAR URL",
+			"set": {
+				"epar_url": "javascript:alert(1)"
+			},
+			"valid": false
+		},
+		{
+			"name": "file: EPAR URL",
+			"set": {
+				"epar_url": "file:///etc/passwd"
+			},
+			"valid": false
+		},
+		{
+			"name": "EPAR URL at the 2048 character limit",
+			"set": {
+				"epar_url": "https://e.test/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+			},
+			"valid": true
+		},
+		{
+			"name": "EPAR URL over the limit by one",
+			"set": {
+				"epar_url": "https://e.test/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+			},
+			"valid": false
+		},
+		{
+			"name": "EPAR URL keeps case and query exactly as given",
+			"set": {
+				"epar_url": "https://WWW.ema.europa.eu/en/Medicines?q=1&r=%2e%2e#x"
+			},
+			"valid": true
+		},
+		{
+			"name": "acknowledgement missing",
+			"set": {},
+			"unset": ["acknowledgement"],
+			"valid": false
+		},
+		{
+			"name": "acknowledgement is null",
+			"set": {
+				"acknowledgement": null
+			},
+			"valid": false
+		},
+		{
+			"name": "acknowledgement names the other Source",
+			"set": {
+				"acknowledgement.source": "nrpzs"
+			},
+			"valid": false
+		},
+		{
+			"name": "acknowledgement carries the NRPZS licence",
+			"set": {
+				"acknowledgement.licence": "CC BY 4.0"
+			},
+			"valid": false
+		},
+		{
+			"name": "acknowledgement with a changed notice URL",
+			"set": {
+				"acknowledgement.notice_url": "https://example.test/notice"
+			},
+			"valid": false
+		},
+		{
+			"name": "acknowledgement with a changed credit",
+			"set": {
+				"acknowledgement.credited_to": "Someone Else"
+			},
+			"valid": false
+		},
+		{
+			"name": "acknowledgement credit in lower case",
+			"set": {
+				"acknowledgement.credited_to": "european medicines agency"
+			},
+			"valid": false
+		}
+	]
+}

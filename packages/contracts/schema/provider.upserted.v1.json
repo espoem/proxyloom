@@ -24,6 +24,42 @@
 			"title": "GeoPoint",
 			"type": "object"
 		},
+		"NrpzsAcknowledgement": {
+			"description": "The NRPZS (ÚZIS ČR) CC BY 4.0 notice.",
+			"properties": {
+				"source": {
+					"const": "nrpzs",
+					"default": "nrpzs",
+					"description": "The Source the data comes from.",
+					"title": "Source",
+					"type": "string"
+				},
+				"licence": {
+					"const": "CC BY 4.0",
+					"default": "CC BY 4.0",
+					"description": "Licence of the Source.",
+					"title": "Licence",
+					"type": "string"
+				},
+				"notice_url": {
+					"const": "https://creativecommons.org/licenses/by/4.0/",
+					"default": "https://creativecommons.org/licenses/by/4.0/",
+					"description": "Where the licence text is published.",
+					"title": "Notice Url",
+					"type": "string"
+				},
+				"credited_to": {
+					"const": "ÚZIS ČR",
+					"default": "ÚZIS ČR",
+					"description": "Who must be credited.",
+					"title": "Credited To",
+					"type": "string"
+				}
+			},
+			"title": "NrpzsAcknowledgement",
+			"type": "object",
+			"required": ["source", "licence", "notice_url", "credited_to"]
+		},
 		"ProviderAddress": {
 			"description": "Structured Czech postal address from NRPZS open data.",
 			"properties": {
@@ -265,6 +301,18 @@
 				},
 				"attribution": {
 					"$ref": "#/$defs/SourceAttribution"
+				},
+				"acknowledgement": {
+					"anyOf": [
+						{
+							"$ref": "#/$defs/NrpzsAcknowledgement"
+						},
+						{
+							"type": "null"
+						}
+					],
+					"default": null,
+					"description": "The NRPZS CC BY 4.0 notice for this record. Added in contracts 0.2.0; absent in older events."
 				}
 			},
 			"required": ["natural_key", "version", "content_hash", "provider", "attribution"],

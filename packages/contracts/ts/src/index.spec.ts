@@ -1,12 +1,18 @@
 import { readFileSync } from 'node:fs';
 
 import {
+	MEDICINE_UPSERTED_V1_TYPE,
+	medicineRecordV1Schema,
+	medicineUpsertedDataV1Schema,
+	medicineUpsertedDataschema,
+	medicineUpsertedV1Schema,
 	PROVIDER_UPSERTED_V1_TYPE,
 	providerRecordV1Schema,
 	providerUpsertedDataV1Schema,
 	providerUpsertedDataschema,
 	providerUpsertedV1Schema,
 	schemas,
+	type MedicineUpsertedEvent,
 	type ProviderUpsertedEvent,
 } from './index.js';
 
@@ -62,6 +68,60 @@ describe('@espoem/proxyloom-contracts', () => {
 		expect(event.dataschema).toBe(
 			'https://raw.githubusercontent.com/espoem/proxyloom/contracts-v0.1.0/packages/contracts/schema/provider.upserted.v1.json',
 		);
+	});
+});
+
+describe('medicine contracts (EMA)', () => {
+	it('exports the three medicine schemas, equal to the packaged files', () => {
+		for (const [stem, schema] of [
+			['medicine.record.v1', medicineRecordV1Schema],
+			['medicine.upserted.data.v1', medicineUpsertedDataV1Schema],
+			['medicine.upserted.v1', medicineUpsertedV1Schema],
+		] as const) {
+			const packaged = JSON.parse(readFileSync(new URL(`../schema/${stem}.json`, import.meta.url), 'utf8')) as unknown;
+			expect(schema).toEqual(packaged);
+			expect(schemas[stem]).toBe(schema);
+		}
+	});
+
+	it('types a realistic medicine.upserted v1 CloudEvent and builds its dataschema URL', () => {
+		const event: MedicineUpsertedEvent = {
+			specversion: '1.0',
+			id: 'ema:EMEA/H/C/004174:1',
+			source: 'https://proxyloom/normalizer',
+			type: MEDICINE_UPSERTED_V1_TYPE,
+			time: '2026-11-30T09:00:00Z',
+			datacontenttype: 'application/json',
+			dataschema: medicineUpsertedDataschema('0.2.0'),
+			data: {
+				natural_key: 'ema:EMEA/H/C/004174',
+				version: 1,
+				content_hash: `sha256:${'a'.repeat(64)}`,
+				medicine: {
+					product_number: 'EMEA/H/C/004174',
+					name: 'Ozempic',
+					active_substance: 'semaglutide',
+					authorisation_status: 'authorised',
+					marketing_authorisation_holder: 'Novo Nordisk A/S',
+					epar_url: 'https://www.ema.europa.eu/en/medicines/human/EPAR/ozempic',
+					acknowledgement: {
+						source: 'ema',
+						licence: 'EMA legal notice',
+						notice_url: 'https://www.ema.europa.eu/en/about-us/legal-notice',
+						credited_to: 'European Medicines Agency',
+					},
+				},
+				retrieved_at: '2026-11-30T08:55:00Z',
+			},
+		};
+		expect(event.dataschema).toBe(
+			'https://raw.githubusercontent.com/espoem/proxyloom/contracts-v0.2.0/packages/contracts/schema/medicine.upserted.v1.json',
+		);
+	});
+
+	it('rejects anything but a bare release version, like the provider helper', () => {
+		expect(() => medicineUpsertedDataschema('v0.2.0')).toThrow(RangeError);
+		expect(() => medicineUpsertedDataschema('01.2.3')).toThrow(RangeError);
 	});
 });
 
