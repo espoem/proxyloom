@@ -9,13 +9,25 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from proxyloom_contracts.events import ProviderUpsertedEvent
+from proxyloom_contracts.events import MedicineUpsertedEvent, ProviderUpsertedEvent
+from proxyloom_contracts.medicine import MedicineRecord
 from proxyloom_contracts.provider import ProviderRecord
 from proxyloom_normalizer import events, handler, upsert
+from proxyloom_normalizer.medicines import IngestedMedicine
 from proxyloom_normalizer.settings import Settings
 from proxyloom_runtime.telemetry import context_from_traceparent, current_traceparent
 
-from .support import NATURAL_KEY, TRACE_ID, ingested_event, record_dict, sqs_batch, sqs_message
+from .support import (
+	MEDICINE_NATURAL_KEY,
+	NATURAL_KEY,
+	TRACE_ID,
+	ingested_event,
+	ingested_medicine_event,
+	medicine_dict,
+	record_dict,
+	sqs_batch,
+	sqs_message,
+)
 
 
 def test_content_hash_stable() -> None:
@@ -33,13 +45,16 @@ def test_content_hash_changes_with_content() -> None:
 def test_parse_message_reads_the_cloudevent_from_the_eventbridge_envelope() -> None:
 	event = ingested_event(event_id="evt-1", traceparent=f"00-{TRACE_ID}-b7ad6b7169203331-01")
 	parsed = handler.parse_message(sqs_message(event)["body"])
+	assert isinstance(parsed, upsert.IngestedRecord)
 	assert parsed.event_id == "evt-1"
 	assert parsed.record.place_of_care_id == "P1"
 	assert parsed.traceparent == f"00-{TRACE_ID}-b7ad6b7169203331-01"
 
 
 def test_parse_message_accepts_a_bare_cloudevent_body() -> None:
-	assert handler.parse_message(json.dumps(ingested_event())).record.ico == "27082512"
+	parsed = handler.parse_message(json.dumps(ingested_event()))
+	assert isinstance(parsed, upsert.IngestedRecord)
+	assert parsed.record.ico == "27082512"
 
 
 def _wrong_type() -> dict[str, Any]:
@@ -129,3 +144,80 @@ def test_current_traceparent_continues_the_incoming_trace() -> None:
 	assert emitted is not None
 	assert emitted.split("-")[1] == TRACE_ID
 	assert emitted != incoming
+
+
+def test_parse_message_reads_an_ema_event_into_a_medicine() -> None:
+	event = ingested_medicine_event(event_id="evt-m1", traceparent=f"00-{TRACE_ID}-b7ad6b7169203331-01")
+	parsed = handler.parse_message(sqs_message(event)["body"])
+	assert isinstance(parsed, IngestedMedicine)
+	assert parsed.record.product_number == "EMEA/H/C/004174"
+	assert (parsed.event_id, parsed.traceparent) == ("evt-m1", f"00-{TRACE_ID}-b7ad6b7169203331-01")
+
+
+def test_parse_message_does_not_mix_up_the_two_sources() -> None:
+	"""An event is read with the model of its own type: NRPZS data under an EMA type is rejected, and the reverse."""
+	as_ema = {**ingested_event(), "type": handler.MEDICINE_INGESTED_EVENT_TYPE}
+	as_nrpzs = {**ingested_medicine_event(), "type": handler.INGESTED_EVENT_TYPE}
+	for event in (as_ema, as_nrpzs):
+		with pytest.raises(ValueError, match=r"."):
+			handler.parse_message(json.dumps({"detail": event}))
+
+
+def _bad_product_number() -> dict[str, Any]:
+	event = ingested_medicine_event()
+	event["data"]["product_number"] = "EMEA/H/C/004174\n"
+	return event
+
+
+def _all_zero_product_number() -> dict[str, Any]:
+	event = ingested_medicine_event()
+	event["data"]["product_number"] = "EMEA/H/C/000000"
+	return event
+
+
+def _missing_acknowledgement() -> dict[str, Any]:
+	event = ingested_medicine_event()
+	del event["data"]["acknowledgement"]
+	return event
+
+
+@pytest.mark.parametrize(
+	"event",
+	[_bad_product_number(), _all_zero_product_number(), _missing_acknowledgement()],
+	ids=["trailing newline", "all-zero id", "no acknowledgement"],
+)
+def test_parse_message_rejects_hostile_ema_records(event: dict[str, Any]) -> None:
+	with pytest.raises(ValueError, match=r"."):
+		handler.parse_message(json.dumps({"detail": event}))
+
+
+def test_medicine_content_hash_follows_the_content() -> None:
+	one = MedicineRecord.model_validate(medicine_dict())
+	assert upsert.compute_content_hash(one) == upsert.compute_content_hash(
+		MedicineRecord.model_validate(medicine_dict())
+	)
+	assert upsert.compute_content_hash(one) != upsert.compute_content_hash(
+		MedicineRecord.model_validate(medicine_dict("Wegovy"))
+	)
+
+
+def test_the_medicine_event_carries_the_ema_acknowledgement_and_a_medicine_dataschema() -> None:
+	event = events.build_medicine_upserted_event(
+		event_id="k:1",
+		natural_key=MEDICINE_NATURAL_KEY,
+		version=1,
+		content_hash="sha256:" + "0" * 64,
+		record=MedicineRecord.model_validate(medicine_dict()),
+		observed_at=datetime(2026, 11, 1, tzinfo=UTC),
+		traceparent=None,
+	)
+	assert isinstance(event, MedicineUpsertedEvent)
+	assert event.data.medicine.acknowledgement.credited_to == "European Medicines Agency"
+	assert str(event.dataschema).endswith("/packages/contracts/schema/medicine.upserted.v1.json")
+	assert "traceparent" not in json.loads(event.model_dump_json(exclude_none=True))
+
+
+def test_the_provider_event_carries_the_nrpzs_acknowledgement() -> None:
+	event = _upserted(None)
+	assert event.data.acknowledgement is not None
+	assert (event.data.acknowledgement.licence, event.data.acknowledgement.credited_to) == ("CC BY 4.0", "ÚZIS ČR")

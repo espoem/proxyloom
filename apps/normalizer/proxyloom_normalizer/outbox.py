@@ -1,4 +1,4 @@
-"""Send the provider.upserted events that the outbox holds."""
+"""Send the provider.upserted and medicine.upserted events that the outbox holds."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ def drain_outbox(conn: Any, natural_key: str, events: Any, event_bus_name: str) 
 	try:
 		with conn.cursor() as cur:
 			cur.execute(
-				"SELECT id, event_json FROM outbox "
+				"SELECT id, event_json, detail_type FROM outbox "
 				"WHERE natural_key = %s AND sent_at IS NULL ORDER BY version FOR UPDATE",
 				(natural_key,),
 			)
@@ -26,11 +26,11 @@ def drain_outbox(conn: Any, natural_key: str, events: Any, event_bus_name: str) 
 			entries = [
 				{
 					"Source": "cz.espoem.proxyloom.normalizer",
-					"DetailType": "provider.upserted",
+					"DetailType": detail_type,
 					"Detail": event_json if isinstance(event_json, str) else json.dumps(event_json),
 					"EventBusName": event_bus_name,
 				}
-				for _id, event_json in rows
+				for _id, event_json, detail_type in rows
 			]
 			put_events_checked(events, entries)
 			if rows:
