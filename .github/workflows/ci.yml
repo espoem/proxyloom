@@ -110,9 +110,9 @@ jobs:
       - name: Validate teleward consumer example events
         env:
           GH_TOKEN: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && secrets.GITHUB_TOKEN || '' }}
-          # The agreed path (ADR 0002). Ticket 16 commits the first examples there and flips this
-          # to 'true', after which a missing directory fails the job instead of passing quietly.
-          CONSUMER_EXAMPLES_REQUIRED: "false"
+          # The agreed path (ADR 0002). teleward committed its examples in ticket 16, so a missing
+          # or moved directory now fails the job instead of passing quietly.
+          CONSUMER_EXAMPLES_REQUIRED: "true"
         run: |
           set -euo pipefail
           if [ -n "${GH_TOKEN:-}" ]; then
