@@ -22,6 +22,8 @@ const MAX_ISSUES = 10;
 // Matches the contract: the schema pattern allows http and https only.
 const urlSchema = z.url({ protocol: /^https?$/ });
 const dateSchema = z.iso.date();
+// RFC 3339 date-time with a mandatory offset, as the event schemas' `time` and `retrieved_at` require.
+const dateTimeSchema = z.iso.datetime({ offset: true });
 
 /**
  * IČO modulo-11 check, ported from `validate_ico` in `packages/contracts/proxyloom_contracts/types.py`:
@@ -40,7 +42,8 @@ function hasValidIcoChecksum(value: string): boolean {
 	return Number(value[7]) === expectedCheck;
 }
 
-function createValidator<T>(schema: JsonSchema): (candidate: unknown) => RecordValidation<T> {
+/** Compiles a published schema under strict Ajv with the formats the contracts use declared. */
+export function createSchemaValidator<T>(schema: JsonSchema): (candidate: unknown) => RecordValidation<T> {
 	const ajv = new Ajv2020({ allErrors: true, strict: true });
 	ajv.addKeyword({
 		keyword: 'x-checksum',
@@ -52,6 +55,7 @@ function createValidator<T>(schema: JsonSchema): (candidate: unknown) => RecordV
 	ajv.addFormat('uri', (value) => z.safeParse(urlSchema, value).success);
 	// `z.iso.date()` checks the calendar (no 2025-02-29), and the schema's own pattern already fixes the shape.
 	ajv.addFormat('date', (value) => z.safeParse(dateSchema, value).success);
+	ajv.addFormat('date-time', (value) => z.safeParse(dateTimeSchema, value).success);
 	const validateSchema = ajv.compile<T>(schema);
 
 	return (candidate) => {
@@ -75,10 +79,10 @@ function createValidator<T>(schema: JsonSchema): (candidate: unknown) => RecordV
  * keyword. A valid record comes back exactly as given, which is what Pydantic stores.
  */
 export function createRecordValidator(): (candidate: unknown) => RecordValidation {
-	return createValidator<ProviderRecord>(providerRecordV1Schema);
+	return createSchemaValidator<ProviderRecord>(providerRecordV1Schema);
 }
 
 /** The same for EMA medicines against `medicine.record.v1`: product number, enums, dates and the EMA notice. */
 export function createMedicineValidator(): (candidate: unknown) => RecordValidation<MedicineRecord> {
-	return createValidator<MedicineRecord>(medicineRecordV1Schema);
+	return createSchemaValidator<MedicineRecord>(medicineRecordV1Schema);
 }

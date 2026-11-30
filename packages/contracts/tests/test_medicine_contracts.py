@@ -8,10 +8,11 @@ import pytest
 from pydantic import ValidationError
 
 from proxyloom_contracts import (
+	EMA_ACKNOWLEDGEMENT,
+	NRPZS_ACKNOWLEDGEMENT,
 	EmaAcknowledgement,
 	MedicineRecord,
 	MedicineUpsertedEvent,
-	NrpzsAcknowledgement,
 	ProviderUpsertedEvent,
 	make_medicine_natural_key,
 	medicine_upserted_dataschema,
@@ -84,9 +85,9 @@ def test_a_provider_event_does_not_validate_as_a_medicine_event_and_back() -> No
 
 
 def test_the_acknowledgement_is_required_and_fixed_per_source() -> None:
-	ema = EmaAcknowledgement()
+	ema = EMA_ACKNOWLEDGEMENT
 	assert (ema.source, ema.licence, ema.credited_to) == ("ema", "EMA legal notice", "European Medicines Agency")
-	nrpzs = NrpzsAcknowledgement()
+	nrpzs = NRPZS_ACKNOWLEDGEMENT
 	assert (nrpzs.source, nrpzs.licence, nrpzs.credited_to) == ("nrpzs", "CC BY 4.0", "ÚZIS ČR")
 	with pytest.raises(ValidationError):
 		EmaAcknowledgement.model_validate({**ema.model_dump(), "licence": "CC BY 4.0"})
@@ -99,9 +100,9 @@ def test_the_nrpzs_acknowledgement_is_optional_on_provider_events() -> None:
 	payload = json.loads(sorted(NRPZS_VALID_DIR.glob("*.json"))[0].read_text(encoding="utf-8"))
 	assert "acknowledgement" not in payload["data"]
 	assert ProviderUpsertedEvent.model_validate(payload).data.acknowledgement is None
-	payload["data"]["acknowledgement"] = NrpzsAcknowledgement().model_dump()
-	assert ProviderUpsertedEvent.model_validate(payload).data.acknowledgement == NrpzsAcknowledgement()
-	payload["data"]["acknowledgement"] = EmaAcknowledgement().model_dump()
+	payload["data"]["acknowledgement"] = NRPZS_ACKNOWLEDGEMENT.model_dump()
+	assert ProviderUpsertedEvent.model_validate(payload).data.acknowledgement == NRPZS_ACKNOWLEDGEMENT
+	payload["data"]["acknowledgement"] = EMA_ACKNOWLEDGEMENT.model_dump()
 	with pytest.raises(ValidationError):
 		ProviderUpsertedEvent.model_validate(payload)
 

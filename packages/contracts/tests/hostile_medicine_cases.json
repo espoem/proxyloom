@@ -145,7 +145,7 @@
 		{
 			"name": "product number with a C1 control",
 			"set": {
-				"product_number": "EMEA/H/C/004174\u0085"
+				"product_number": "EMEA/H/C/004174"
 			},
 			"valid": false
 		},
@@ -173,7 +173,7 @@
 		{
 			"name": "whitespace-only name",
 			"set": {
-				"name": "  \u00a0 "
+				"name": "    "
 			},
 			"valid": false
 		},
@@ -187,14 +187,14 @@
 		{
 			"name": "name with a C1 control",
 			"set": {
-				"name": "Ozem\u0085pic"
+				"name": "Ozempic"
 			},
 			"valid": false
 		},
 		{
 			"name": "name with a DEL",
 			"set": {
-				"name": "Ozem\u007fpic"
+				"name": "Ozempic"
 			},
 			"valid": false
 		},
@@ -520,7 +520,7 @@
 		{
 			"name": "EPAR URL with a C1 control",
 			"set": {
-				"epar_url": "https://www.ema.europa.eu/\u0085"
+				"epar_url": "https://www.ema.europa.eu/"
 			},
 			"valid": false
 		},
@@ -606,6 +606,141 @@
 				"acknowledgement.credited_to": "european medicines agency"
 			},
 			"valid": false
+		},
+		{
+			"name": "epar url with a port at the limit",
+			"set": {
+				"epar_url": "https://www.ema.europa.eu:65535/en/x"
+			},
+			"valid": true
+		},
+		{
+			"name": "epar url with a port above the limit",
+			"set": {
+				"epar_url": "https://www.ema.europa.eu:65536/en/x"
+			},
+			"valid": false
+		},
+		{
+			"name": "epar url with a five-digit port far above the limit",
+			"set": {
+				"epar_url": "https://example.com:99999/a"
+			},
+			"valid": false
+		},
+		{
+			"name": "epar url without a host",
+			"set": {
+				"epar_url": "https:///"
+			},
+			"valid": false
+		},
+		{
+			"name": "epar url with only a scheme",
+			"set": {
+				"epar_url": "https://"
+			},
+			"valid": false
+		},
+		{
+			"name": "epar url with a port but no host",
+			"set": {
+				"epar_url": "https://:443/a"
+			},
+			"valid": false
+		},
+		{
+			"name": "epar url with a non-numeric port",
+			"set": {
+				"epar_url": "https://example.com:abc/a"
+			},
+			"valid": false
+		},
+		{
+			"name": "epar url with an empty port",
+			"set": {
+				"epar_url": "https://example.com:/a"
+			},
+			"valid": false
+		},
+		{
+			"name": "epar url with userinfo and a valid host",
+			"set": {
+				"epar_url": "https://user:pw@www.ema.europa.eu/en/x"
+			},
+			"valid": true
+		},
+		{
+			"name": "epar url with userinfo and no host",
+			"set": {
+				"epar_url": "https://user@/a"
+			},
+			"valid": false
+		},
+		{
+			"name": "epar url with an ipv6 host and port",
+			"set": {
+				"epar_url": "https://[::1]:8080/a"
+			},
+			"valid": true
+		},
+		{
+			"name": "epar url with an empty ipv6 host",
+			"set": {
+				"epar_url": "https://[]/a"
+			},
+			"valid": false
+		},
+		{
+			"name": "epar url with a trailing newline",
+			"set": {
+				"epar_url": "https://www.ema.europa.eu/en/x\n"
+			},
+			"valid": false
+		},
+		{
+			"name": "epar url with an inner space",
+			"set": {
+				"epar_url": "https://www.ema.europa.eu/en/x y"
+			},
+			"valid": false
+		},
+		{
+			"name": "acknowledgement as an empty object",
+			"set": {
+				"acknowledgement": {}
+			},
+			"valid": false
+		},
+		{
+			"name": "acknowledgement without source",
+			"set": {},
+			"valid": false,
+			"unset": ["acknowledgement.source"]
+		},
+		{
+			"name": "acknowledgement without licence",
+			"set": {},
+			"valid": false,
+			"unset": ["acknowledgement.licence"]
+		},
+		{
+			"name": "acknowledgement without notice_url",
+			"set": {},
+			"valid": false,
+			"unset": ["acknowledgement.notice_url"]
+		},
+		{
+			"name": "acknowledgement without credited_to",
+			"set": {},
+			"valid": false,
+			"unset": ["acknowledgement.credited_to"]
+		},
+		{
+			"name": "acknowledgement missing",
+			"set": {},
+			"valid": false,
+			"unset": ["acknowledgement"]
 		}
 	]
 }

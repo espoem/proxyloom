@@ -9,7 +9,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from proxyloom_contracts.acknowledgement import EmaAcknowledgement, NrpzsAcknowledgement
+from proxyloom_contracts.acknowledgement import EMA_ACKNOWLEDGEMENT, NRPZS_ACKNOWLEDGEMENT
 from proxyloom_contracts.events import MedicineUpsertedEvent, ProviderUpsertedEvent
 from proxyloom_normalizer import handler, migrate
 from proxyloom_normalizer.db import connect
@@ -103,14 +103,14 @@ def test_the_ema_notice_is_stored_with_the_row_and_every_version_and_the_event(s
 		sqs_message(ingested_medicine_event("A", at=1)),
 		sqs_message(ingested_medicine_event("B", at=2)),
 	)
-	expected = EmaAcknowledgement().model_dump()
+	expected = EMA_ACKNOWLEDGEMENT.model_dump()
 	[(current,)] = query(db, "SELECT acknowledgement FROM medicines")
 	assert current == expected
 	assert [row[0] for row in query(db, "SELECT acknowledgement FROM medicine_versions")] == [expected, expected]
 	for entry in _entries(events):
 		assert (
 			MedicineUpsertedEvent.model_validate_json(entry["Detail"]).data.medicine.acknowledgement
-			== EmaAcknowledgement()
+			== EMA_ACKNOWLEDGEMENT
 		)
 
 
@@ -143,7 +143,7 @@ def test_products_are_keyed_apart_and_never_collide_with_nrpzs(settings: Setting
 	[provider_entry] = [e for e in _entries(events) if e["DetailType"] == "cz.espoem.proxyloom.provider.upserted.v1"]
 	assert (
 		ProviderUpsertedEvent.model_validate_json(provider_entry["Detail"]).data.acknowledgement
-		== NrpzsAcknowledgement()
+		== NRPZS_ACKNOWLEDGEMENT
 	)
 
 
@@ -175,7 +175,7 @@ def _medicine_row(**overrides: Any) -> tuple[Any, ...]:
 		"current_version": 1,
 		"current_content_hash": "sha256:" + "a" * 64,
 		"medicine_json": "{}",
-		"acknowledgement": json.dumps(EmaAcknowledgement().model_dump()),
+		"acknowledgement": json.dumps(EMA_ACKNOWLEDGEMENT.model_dump()),
 		"source_event_time": "2026-11-01T12:00:00Z",
 		"source_event_id": "e",
 	}
@@ -298,7 +298,7 @@ def test_migration_0002_keeps_legacy_rows_and_labels_them_nrpzs(empty_database: 
 			)
 		conn.commit()
 		assert migrate.apply_migrations(conn) == [second]
-		expected = NrpzsAcknowledgement().model_dump()
+		expected = NRPZS_ACKNOWLEDGEMENT.model_dump()
 		assert query(conn, "SELECT acknowledgement FROM providers") == [(expected,)]
 		assert query(conn, "SELECT acknowledgement FROM provider_versions") == [(expected,)]
 		assert query(conn, "SELECT version FROM outbox ORDER BY version") == [(1,), (2,)]

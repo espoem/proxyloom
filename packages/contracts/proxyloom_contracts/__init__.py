@@ -1,6 +1,11 @@
 """Contracts shared by proxyloom and its consumers. Pydantic models here are the only source."""
 
-from proxyloom_contracts.acknowledgement import EmaAcknowledgement, NrpzsAcknowledgement
+from proxyloom_contracts.acknowledgement import (
+	EMA_ACKNOWLEDGEMENT,
+	NRPZS_ACKNOWLEDGEMENT,
+	EmaAcknowledgement,
+	NrpzsAcknowledgement,
+)
 from proxyloom_contracts.cloudevent import CloudEvent
 from proxyloom_contracts.events import (
 	MEDICINE_UPSERTED_V1_DATASCHEMA_PATTERN,
@@ -33,9 +38,11 @@ from proxyloom_contracts.types import (
 )
 
 __all__ = [
+	"EMA_ACKNOWLEDGEMENT",
 	"MEDICINE_UPSERTED_V1_DATASCHEMA_PATTERN",
 	"MEDICINE_UPSERTED_V1_DATASCHEMA_TEMPLATE",
 	"MEDICINE_UPSERTED_V1_TYPE",
+	"NRPZS_ACKNOWLEDGEMENT",
 	"PROVIDER_UPSERTED_V1_DATASCHEMA_PATTERN",
 	"PROVIDER_UPSERTED_V1_DATASCHEMA_TEMPLATE",
 	"PROVIDER_UPSERTED_V1_TYPE",

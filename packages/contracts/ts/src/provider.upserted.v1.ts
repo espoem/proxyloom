@@ -38,7 +38,7 @@ export type NaturalKey = string;
  */
 export type Version = number;
 /**
- * Lowercase SHA-256 hex digest of the canonical normalized provider payload.
+ * Lowercase SHA-256 hex digest of the canonical normalized record (a provider or a medicine).
  */
 export type ContentHash = string;
 /**

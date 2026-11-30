@@ -4,9 +4,9 @@ Spec: https://github.com/cloudevents/spec/blob/v1.0.2/cloudevents/spec.md
 """
 
 import re
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import AfterValidator, AnyUrl, AwareDatetime, BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, AnyUrl, AwareDatetime, BaseModel, BeforeValidator, ConfigDict, Field
 
 
 def validate_traceparent(value: str | None) -> str | None:
@@ -23,6 +23,38 @@ def validate_traceparent(value: str | None) -> str | None:
 	if parent_id == "0" * 16:
 		raise ValueError("traceparent parent-id must not be all zeros.")
 	return value
+
+
+_UNCLEAN = re.compile(r"[\s\x00-\x1f\x7f-\x9f]")
+
+
+def reject_unclean_url(value: Any) -> Any:
+	"""Refuse whitespace and control characters in the raw string, before ``AnyUrl`` strips or rewrites them."""
+	if isinstance(value, str) and _UNCLEAN.search(value):
+		raise ValueError("URL must not contain whitespace or control characters.")
+	return value
+
+
+def reject_non_rfc3339_separator(value: Any) -> Any:
+	"""RFC 3339 separates date and time with ``T`` (or ``t``); Pydantic would also take a space."""
+	if isinstance(value, str) and (len(value) < 11 or value[10] not in "Tt"):
+		raise ValueError("time must be an RFC 3339 date-time with a 'T' separator.")
+	return value
+
+
+# A strict, unnormalized URL: what the model accepts is what the schema pattern accepts.
+CleanUrl = Annotated[AnyUrl, BeforeValidator(reject_unclean_url)]
+
+
+_TRACEPARENT_SCHEMA_PATTERN = r"^(?!ff)[0-9a-f]{2}-(?!0{32})[0-9a-f]{32}-(?!0{16})[0-9a-f]{16}-[0-9a-f]{2}(?![\s\S])"
+
+
+def _strict_traceparent_schema(schema: dict[str, Any]) -> None:
+	"""Keep the pattern on the string branch, where `type` is set, so a strict Ajv compiles the schema."""
+	schema.pop("pattern", None)
+	for branch in schema["anyOf"]:
+		if branch.get("type") == "string":
+			branch["pattern"] = _TRACEPARENT_SCHEMA_PATTERN
 
 
 class CloudEvent[DataT](BaseModel):
@@ -45,15 +77,15 @@ class CloudEvent[DataT](BaseModel):
 		pattern=r"^[a-z0-9]+(\.[a-z0-9_]+)+\.v[0-9]+$",
 		description="Reverse-DNS event type ending in a major version, e.g. cz.espoem.proxyloom.provider.upserted.v1.",
 	)
-	time: AwareDatetime = Field(description="RFC 3339 timestamp; a timezone offset is required.")
+	time: Annotated[AwareDatetime, BeforeValidator(reject_non_rfc3339_separator)] = Field(
+		description="RFC 3339 timestamp; a timezone offset is required."
+	)
 	datacontenttype: Literal["application/json"] = "application/json"
-	dataschema: AnyUrl
+	dataschema: CleanUrl
 	traceparent: Annotated[str | None, AfterValidator(validate_traceparent)] = Field(
 		default=None,
 		pattern=r"^[0-9a-f]{2}-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$",
 		description="W3C trace context (distributed tracing extension).",
-		json_schema_extra={
-			"pattern": r"^(?!ff)[0-9a-f]{2}-(?!0{32})[0-9a-f]{32}-(?!0{16})[0-9a-f]{16}-[0-9a-f]{2}(?![\s\S])"
-		},
+		json_schema_extra=_strict_traceparent_schema,
 	)
 	data: DataT

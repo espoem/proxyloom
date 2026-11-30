@@ -19,12 +19,12 @@ class NrpzsAcknowledgement(BaseModel):
 
 	model_config = ConfigDict(frozen=True, extra="forbid")
 
-	source: Literal["nrpzs"] = Field(default="nrpzs", description="The Source the data comes from.")
-	licence: Literal["CC BY 4.0"] = Field(default="CC BY 4.0", description="Licence of the Source.")
+	source: Literal["nrpzs"] = Field(description="The Source the data comes from.")
+	licence: Literal["CC BY 4.0"] = Field(description="Licence of the Source.")
 	notice_url: Literal["https://creativecommons.org/licenses/by/4.0/"] = Field(
-		default=CC_BY_4_URL, description="Where the licence text is published."
+		description="Where the licence text is published."
 	)
-	credited_to: Literal["ÚZIS ČR"] = Field(default="ÚZIS ČR", description="Who must be credited.")
+	credited_to: Literal["ÚZIS ČR"] = Field(description="Who must be credited.")
 
 
 class EmaAcknowledgement(BaseModel):
@@ -32,13 +32,21 @@ class EmaAcknowledgement(BaseModel):
 
 	model_config = ConfigDict(frozen=True, extra="forbid")
 
-	source: Literal["ema"] = Field(default="ema", description="The Source the data comes from.")
-	licence: Literal["EMA legal notice"] = Field(
-		default="EMA legal notice", description="Terms of reuse of the Source."
-	)
+	source: Literal["ema"] = Field(description="The Source the data comes from.")
+	licence: Literal["EMA legal notice"] = Field(description="Terms of reuse of the Source.")
 	notice_url: Literal["https://www.ema.europa.eu/en/about-us/legal-notice"] = Field(
-		default=EMA_LEGAL_NOTICE_URL, description="Where the legal notice is published."
+		description="Where the legal notice is published."
 	)
-	credited_to: Literal["European Medicines Agency"] = Field(
-		default="European Medicines Agency", description="Who must be credited."
-	)
+	credited_to: Literal["European Medicines Agency"] = Field(description="Who must be credited.")
+
+
+# The notices as values, so a producer states them explicitly instead of relying on a model default.
+NRPZS_ACKNOWLEDGEMENT: Final = NrpzsAcknowledgement(
+	source="nrpzs", licence="CC BY 4.0", notice_url=CC_BY_4_URL, credited_to="ÚZIS ČR"
+)
+EMA_ACKNOWLEDGEMENT: Final = EmaAcknowledgement(
+	source="ema",
+	licence="EMA legal notice",
+	notice_url=EMA_LEGAL_NOTICE_URL,
+	credited_to="European Medicines Agency",
+)

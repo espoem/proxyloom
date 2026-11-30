@@ -6,7 +6,7 @@ from typing import Annotated, Final, Literal, Self
 from pydantic import AfterValidator, AnyUrl, AwareDatetime, BaseModel, ConfigDict, Field, model_validator
 
 from proxyloom_contracts.acknowledgement import NrpzsAcknowledgement
-from proxyloom_contracts.cloudevent import CloudEvent
+from proxyloom_contracts.cloudevent import CleanUrl, CloudEvent
 from proxyloom_contracts.medicine import MedicineNaturalKey, MedicineRecord, make_medicine_natural_key
 from proxyloom_contracts.provider import ProviderRecord
 from proxyloom_contracts.types import (
@@ -77,7 +77,7 @@ def _validate_medicine_upserted_dataschema(value: AnyUrl) -> AnyUrl:
 
 
 ProviderUpsertedV1DataSchema = Annotated[
-	AnyUrl,
+	CleanUrl,
 	Field(
 		description="Immutable tag-pinned schema URL for provider.upserted v1.",
 		json_schema_extra={"pattern": PROVIDER_UPSERTED_V1_DATASCHEMA_PATTERN},
@@ -120,7 +120,7 @@ class ProviderUpsertedEvent(CloudEvent[ProviderUpsertedData]):
 
 
 MedicineUpsertedV1DataSchema = Annotated[
-	AnyUrl,
+	CleanUrl,
 	Field(
 		description="Immutable tag-pinned schema URL for medicine.upserted v1.",
 		json_schema_extra={"pattern": MEDICINE_UPSERTED_V1_DATASCHEMA_PATTERN},

@@ -7,36 +7,32 @@
 			"properties": {
 				"source": {
 					"const": "ema",
-					"default": "ema",
 					"description": "The Source the data comes from.",
 					"title": "Source",
 					"type": "string"
 				},
 				"licence": {
 					"const": "EMA legal notice",
-					"default": "EMA legal notice",
 					"description": "Terms of reuse of the Source.",
 					"title": "Licence",
 					"type": "string"
 				},
 				"notice_url": {
 					"const": "https://www.ema.europa.eu/en/about-us/legal-notice",
-					"default": "https://www.ema.europa.eu/en/about-us/legal-notice",
 					"description": "Where the legal notice is published.",
 					"title": "Notice Url",
 					"type": "string"
 				},
 				"credited_to": {
 					"const": "European Medicines Agency",
-					"default": "European Medicines Agency",
 					"description": "Who must be credited.",
 					"title": "Credited To",
 					"type": "string"
 				}
 			},
+			"required": ["source", "licence", "notice_url", "credited_to"],
 			"title": "EmaAcknowledgement",
-			"type": "object",
-			"required": ["source", "licence", "notice_url", "credited_to"]
+			"type": "object"
 		},
 		"MedicineRecord": {
 			"description": "Normalized EMA EPAR medicine record.",
@@ -122,7 +118,7 @@
 					"description": "URL of the EPAR page the record was read from.",
 					"format": "uri",
 					"maxLength": 2048,
-					"pattern": "^https?://[^\\s\\x00-\\x1f\\x7f-\\x9f]+(?![\\s\\S])",
+					"pattern": "^https?://(?:[^/?#@\\s\\x00-\\x1f\\x7f-\\x9f]*@)?(?:\\[[0-9A-Fa-f:.]+\\]|[^/?#@:\\[\\]\\s\\x00-\\x1f\\x7f-\\x9f]+)(?::(?:[0-9]{1,4}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?(?:[/?#][^\\s\\x00-\\x1f\\x7f-\\x9f]*)?(?![\\s\\S])",
 					"title": "Epar Url",
 					"type": "string"
 				},
@@ -159,7 +155,7 @@
 			"type": "integer"
 		},
 		"content_hash": {
-			"description": "Lowercase SHA-256 hex digest of the canonical normalized provider payload.",
+			"description": "Lowercase SHA-256 hex digest of the canonical normalized record (a provider or a medicine).",
 			"pattern": "^sha256:[0-9a-f]{64}(?![\\s\\S])",
 			"title": "Content Hash",
 			"type": "string"

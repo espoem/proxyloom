@@ -138,7 +138,8 @@ export const providerRecordV1Schema: JsonSchema = {
 						{
 							format: 'uri',
 							maxLength: 2048,
-							pattern: '^https?://[^\\s\\x00-\\x1f\\x7f-\\x9f]+(?![\\s\\S])',
+							pattern:
+								'^https?://(?:[^/?#@\\s\\x00-\\x1f\\x7f-\\x9f]*@)?(?:\\[[0-9A-Fa-f:.]+\\]|[^/?#@:\\[\\]\\s\\x00-\\x1f\\x7f-\\x9f]+)(?::(?:[0-9]{1,4}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?(?:[/?#][^\\s\\x00-\\x1f\\x7f-\\x9f]*)?(?![\\s\\S])',
 							type: 'string',
 						},
 						{
@@ -276,36 +277,32 @@ export const providerUpsertedDataV1Schema: JsonSchema = {
 			properties: {
 				source: {
 					const: 'nrpzs',
-					default: 'nrpzs',
 					description: 'The Source the data comes from.',
 					title: 'Source',
 					type: 'string',
 				},
 				licence: {
 					const: 'CC BY 4.0',
-					default: 'CC BY 4.0',
 					description: 'Licence of the Source.',
 					title: 'Licence',
 					type: 'string',
 				},
 				notice_url: {
 					const: 'https://creativecommons.org/licenses/by/4.0/',
-					default: 'https://creativecommons.org/licenses/by/4.0/',
 					description: 'Where the licence text is published.',
 					title: 'Notice Url',
 					type: 'string',
 				},
 				credited_to: {
 					const: 'ÚZIS ČR',
-					default: 'ÚZIS ČR',
 					description: 'Who must be credited.',
 					title: 'Credited To',
 					type: 'string',
 				},
 			},
+			required: ['source', 'licence', 'notice_url', 'credited_to'],
 			title: 'NrpzsAcknowledgement',
 			type: 'object',
-			required: ['source', 'licence', 'notice_url', 'credited_to'],
 		},
 		ProviderAddress: {
 			description: 'Structured Czech postal address from NRPZS open data.',
@@ -417,7 +414,8 @@ export const providerUpsertedDataV1Schema: JsonSchema = {
 						{
 							format: 'uri',
 							maxLength: 2048,
-							pattern: '^https?://[^\\s\\x00-\\x1f\\x7f-\\x9f]+(?![\\s\\S])',
+							pattern:
+								'^https?://(?:[^/?#@\\s\\x00-\\x1f\\x7f-\\x9f]*@)?(?:\\[[0-9A-Fa-f:.]+\\]|[^/?#@:\\[\\]\\s\\x00-\\x1f\\x7f-\\x9f]+)(?::(?:[0-9]{1,4}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?(?:[/?#][^\\s\\x00-\\x1f\\x7f-\\x9f]*)?(?![\\s\\S])',
 							type: 'string',
 						},
 						{
@@ -582,7 +580,7 @@ export const providerUpsertedDataV1Schema: JsonSchema = {
 			type: 'integer',
 		},
 		content_hash: {
-			description: 'Lowercase SHA-256 hex digest of the canonical normalized provider payload.',
+			description: 'Lowercase SHA-256 hex digest of the canonical normalized record (a provider or a medicine).',
 			pattern: '^sha256:[0-9a-f]{64}(?![\\s\\S])',
 			title: 'Content Hash',
 			type: 'string',
@@ -642,36 +640,32 @@ export const providerUpsertedV1Schema: JsonSchema = {
 			properties: {
 				source: {
 					const: 'nrpzs',
-					default: 'nrpzs',
 					description: 'The Source the data comes from.',
 					title: 'Source',
 					type: 'string',
 				},
 				licence: {
 					const: 'CC BY 4.0',
-					default: 'CC BY 4.0',
 					description: 'Licence of the Source.',
 					title: 'Licence',
 					type: 'string',
 				},
 				notice_url: {
 					const: 'https://creativecommons.org/licenses/by/4.0/',
-					default: 'https://creativecommons.org/licenses/by/4.0/',
 					description: 'Where the licence text is published.',
 					title: 'Notice Url',
 					type: 'string',
 				},
 				credited_to: {
 					const: 'ÚZIS ČR',
-					default: 'ÚZIS ČR',
 					description: 'Who must be credited.',
 					title: 'Credited To',
 					type: 'string',
 				},
 			},
+			required: ['source', 'licence', 'notice_url', 'credited_to'],
 			title: 'NrpzsAcknowledgement',
 			type: 'object',
-			required: ['source', 'licence', 'notice_url', 'credited_to'],
 		},
 		ProviderAddress: {
 			description: 'Structured Czech postal address from NRPZS open data.',
@@ -783,7 +777,8 @@ export const providerUpsertedV1Schema: JsonSchema = {
 						{
 							format: 'uri',
 							maxLength: 2048,
-							pattern: '^https?://[^\\s\\x00-\\x1f\\x7f-\\x9f]+(?![\\s\\S])',
+							pattern:
+								'^https?://(?:[^/?#@\\s\\x00-\\x1f\\x7f-\\x9f]*@)?(?:\\[[0-9A-Fa-f:.]+\\]|[^/?#@:\\[\\]\\s\\x00-\\x1f\\x7f-\\x9f]+)(?::(?:[0-9]{1,4}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?(?:[/?#][^\\s\\x00-\\x1f\\x7f-\\x9f]*)?(?![\\s\\S])',
 							type: 'string',
 						},
 						{
@@ -905,7 +900,7 @@ export const providerUpsertedV1Schema: JsonSchema = {
 					type: 'integer',
 				},
 				content_hash: {
-					description: 'Lowercase SHA-256 hex digest of the canonical normalized provider payload.',
+					description: 'Lowercase SHA-256 hex digest of the canonical normalized record (a provider or a medicine).',
 					pattern: '^sha256:[0-9a-f]{64}(?![\\s\\S])',
 					title: 'Content Hash',
 					type: 'string',
@@ -1028,7 +1023,7 @@ export const providerUpsertedV1Schema: JsonSchema = {
 		traceparent: {
 			anyOf: [
 				{
-					pattern: '^[0-9a-f]{2}-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}(?![\\s\\S])',
+					pattern: '^(?!ff)[0-9a-f]{2}-(?!0{32})[0-9a-f]{32}-(?!0{16})[0-9a-f]{16}-[0-9a-f]{2}(?![\\s\\S])',
 					type: 'string',
 				},
 				{
@@ -1037,7 +1032,6 @@ export const providerUpsertedV1Schema: JsonSchema = {
 			],
 			default: null,
 			description: 'W3C trace context (distributed tracing extension).',
-			pattern: '^(?!ff)[0-9a-f]{2}-(?!0{32})[0-9a-f]{32}-(?!0{16})[0-9a-f]{16}-[0-9a-f]{2}(?![\\s\\S])',
 			title: 'Traceparent',
 		},
 		data: {
@@ -1058,36 +1052,32 @@ export const medicineRecordV1Schema: JsonSchema = {
 			properties: {
 				source: {
 					const: 'ema',
-					default: 'ema',
 					description: 'The Source the data comes from.',
 					title: 'Source',
 					type: 'string',
 				},
 				licence: {
 					const: 'EMA legal notice',
-					default: 'EMA legal notice',
 					description: 'Terms of reuse of the Source.',
 					title: 'Licence',
 					type: 'string',
 				},
 				notice_url: {
 					const: 'https://www.ema.europa.eu/en/about-us/legal-notice',
-					default: 'https://www.ema.europa.eu/en/about-us/legal-notice',
 					description: 'Where the legal notice is published.',
 					title: 'Notice Url',
 					type: 'string',
 				},
 				credited_to: {
 					const: 'European Medicines Agency',
-					default: 'European Medicines Agency',
 					description: 'Who must be credited.',
 					title: 'Credited To',
 					type: 'string',
 				},
 			},
+			required: ['source', 'licence', 'notice_url', 'credited_to'],
 			title: 'EmaAcknowledgement',
 			type: 'object',
-			required: ['source', 'licence', 'notice_url', 'credited_to'],
 		},
 	},
 	description: 'Normalized EMA EPAR medicine record.',
@@ -1173,7 +1163,8 @@ export const medicineRecordV1Schema: JsonSchema = {
 			description: 'URL of the EPAR page the record was read from.',
 			format: 'uri',
 			maxLength: 2048,
-			pattern: '^https?://[^\\s\\x00-\\x1f\\x7f-\\x9f]+(?![\\s\\S])',
+			pattern:
+				'^https?://(?:[^/?#@\\s\\x00-\\x1f\\x7f-\\x9f]*@)?(?:\\[[0-9A-Fa-f:.]+\\]|[^/?#@:\\[\\]\\s\\x00-\\x1f\\x7f-\\x9f]+)(?::(?:[0-9]{1,4}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?(?:[/?#][^\\s\\x00-\\x1f\\x7f-\\x9f]*)?(?![\\s\\S])',
 			title: 'Epar Url',
 			type: 'string',
 		},
@@ -1204,36 +1195,32 @@ export const medicineUpsertedDataV1Schema: JsonSchema = {
 			properties: {
 				source: {
 					const: 'ema',
-					default: 'ema',
 					description: 'The Source the data comes from.',
 					title: 'Source',
 					type: 'string',
 				},
 				licence: {
 					const: 'EMA legal notice',
-					default: 'EMA legal notice',
 					description: 'Terms of reuse of the Source.',
 					title: 'Licence',
 					type: 'string',
 				},
 				notice_url: {
 					const: 'https://www.ema.europa.eu/en/about-us/legal-notice',
-					default: 'https://www.ema.europa.eu/en/about-us/legal-notice',
 					description: 'Where the legal notice is published.',
 					title: 'Notice Url',
 					type: 'string',
 				},
 				credited_to: {
 					const: 'European Medicines Agency',
-					default: 'European Medicines Agency',
 					description: 'Who must be credited.',
 					title: 'Credited To',
 					type: 'string',
 				},
 			},
+			required: ['source', 'licence', 'notice_url', 'credited_to'],
 			title: 'EmaAcknowledgement',
 			type: 'object',
-			required: ['source', 'licence', 'notice_url', 'credited_to'],
 		},
 		MedicineRecord: {
 			description: 'Normalized EMA EPAR medicine record.',
@@ -1319,7 +1306,8 @@ export const medicineUpsertedDataV1Schema: JsonSchema = {
 					description: 'URL of the EPAR page the record was read from.',
 					format: 'uri',
 					maxLength: 2048,
-					pattern: '^https?://[^\\s\\x00-\\x1f\\x7f-\\x9f]+(?![\\s\\S])',
+					pattern:
+						'^https?://(?:[^/?#@\\s\\x00-\\x1f\\x7f-\\x9f]*@)?(?:\\[[0-9A-Fa-f:.]+\\]|[^/?#@:\\[\\]\\s\\x00-\\x1f\\x7f-\\x9f]+)(?::(?:[0-9]{1,4}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?(?:[/?#][^\\s\\x00-\\x1f\\x7f-\\x9f]*)?(?![\\s\\S])',
 					title: 'Epar Url',
 					type: 'string',
 				},
@@ -1356,7 +1344,7 @@ export const medicineUpsertedDataV1Schema: JsonSchema = {
 			type: 'integer',
 		},
 		content_hash: {
-			description: 'Lowercase SHA-256 hex digest of the canonical normalized provider payload.',
+			description: 'Lowercase SHA-256 hex digest of the canonical normalized record (a provider or a medicine).',
 			pattern: '^sha256:[0-9a-f]{64}(?![\\s\\S])',
 			title: 'Content Hash',
 			type: 'string',
@@ -1385,36 +1373,32 @@ export const medicineUpsertedV1Schema: JsonSchema = {
 			properties: {
 				source: {
 					const: 'ema',
-					default: 'ema',
 					description: 'The Source the data comes from.',
 					title: 'Source',
 					type: 'string',
 				},
 				licence: {
 					const: 'EMA legal notice',
-					default: 'EMA legal notice',
 					description: 'Terms of reuse of the Source.',
 					title: 'Licence',
 					type: 'string',
 				},
 				notice_url: {
 					const: 'https://www.ema.europa.eu/en/about-us/legal-notice',
-					default: 'https://www.ema.europa.eu/en/about-us/legal-notice',
 					description: 'Where the legal notice is published.',
 					title: 'Notice Url',
 					type: 'string',
 				},
 				credited_to: {
 					const: 'European Medicines Agency',
-					default: 'European Medicines Agency',
 					description: 'Who must be credited.',
 					title: 'Credited To',
 					type: 'string',
 				},
 			},
+			required: ['source', 'licence', 'notice_url', 'credited_to'],
 			title: 'EmaAcknowledgement',
 			type: 'object',
-			required: ['source', 'licence', 'notice_url', 'credited_to'],
 		},
 		MedicineRecord: {
 			description: 'Normalized EMA EPAR medicine record.',
@@ -1500,7 +1484,8 @@ export const medicineUpsertedV1Schema: JsonSchema = {
 					description: 'URL of the EPAR page the record was read from.',
 					format: 'uri',
 					maxLength: 2048,
-					pattern: '^https?://[^\\s\\x00-\\x1f\\x7f-\\x9f]+(?![\\s\\S])',
+					pattern:
+						'^https?://(?:[^/?#@\\s\\x00-\\x1f\\x7f-\\x9f]*@)?(?:\\[[0-9A-Fa-f:.]+\\]|[^/?#@:\\[\\]\\s\\x00-\\x1f\\x7f-\\x9f]+)(?::(?:[0-9]{1,4}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?(?:[/?#][^\\s\\x00-\\x1f\\x7f-\\x9f]*)?(?![\\s\\S])',
 					title: 'Epar Url',
 					type: 'string',
 				},
@@ -1537,7 +1522,7 @@ export const medicineUpsertedV1Schema: JsonSchema = {
 					type: 'integer',
 				},
 				content_hash: {
-					description: 'Lowercase SHA-256 hex digest of the canonical normalized provider payload.',
+					description: 'Lowercase SHA-256 hex digest of the canonical normalized record (a provider or a medicine).',
 					pattern: '^sha256:[0-9a-f]{64}(?![\\s\\S])',
 					title: 'Content Hash',
 					type: 'string',
@@ -1608,7 +1593,7 @@ export const medicineUpsertedV1Schema: JsonSchema = {
 		traceparent: {
 			anyOf: [
 				{
-					pattern: '^[0-9a-f]{2}-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}(?![\\s\\S])',
+					pattern: '^(?!ff)[0-9a-f]{2}-(?!0{32})[0-9a-f]{32}-(?!0{16})[0-9a-f]{16}-[0-9a-f]{2}(?![\\s\\S])',
 					type: 'string',
 				},
 				{
@@ -1617,7 +1602,6 @@ export const medicineUpsertedV1Schema: JsonSchema = {
 			],
 			default: null,
 			description: 'W3C trace context (distributed tracing extension).',
-			pattern: '^(?!ff)[0-9a-f]{2}-(?!0{32})[0-9a-f]{32}-(?!0{16})[0-9a-f]{16}-[0-9a-f]{2}(?![\\s\\S])',
 			title: 'Traceparent',
 		},
 		data: {

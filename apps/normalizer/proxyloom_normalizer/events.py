@@ -4,7 +4,7 @@ from datetime import datetime
 from functools import cache
 from importlib.metadata import version as installed_version
 
-from proxyloom_contracts.acknowledgement import NrpzsAcknowledgement
+from proxyloom_contracts.acknowledgement import NRPZS_ACKNOWLEDGEMENT
 from proxyloom_contracts.events import (
 	MEDICINE_UPSERTED_V1_TYPE,
 	PROVIDER_UPSERTED_V1_TYPE,
@@ -57,7 +57,7 @@ def build_upserted_event(
 				licence="CC BY 4.0",
 				retrieved_at=observed_at,
 			),
-			acknowledgement=NrpzsAcknowledgement(),
+			acknowledgement=NRPZS_ACKNOWLEDGEMENT,
 		),
 	)
 

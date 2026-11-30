@@ -1,0 +1,127 @@
+{
+	"description": "Hostile-input table for the two upserted event envelopes. `base` names a valid example per kind; each case patches it (dotted paths; `unset` removes paths) and says whether the event must validate. Run against Pydantic and python-jsonschema in test_hostile_event_cases.py and against Ajv in apps/actor.",
+	"kinds": {
+		"medicine": {
+			"example": "examples/medicine.upserted.v1/valid/ozempic.json",
+			"schema": "schema/medicine.upserted.v1.json",
+			"model": "MedicineUpsertedEvent"
+		},
+		"provider": {
+			"example": "examples/provider.upserted.v1/valid/vfn-praha.json",
+			"schema": "schema/provider.upserted.v1.json",
+			"model": "ProviderUpsertedEvent"
+		}
+	},
+	"cases": [
+		{
+			"name": "base event",
+			"set": {},
+			"valid": true
+		},
+		{
+			"name": "time with a space separator",
+			"set": {
+				"time": "2026-11-30 09:00:00+01:00"
+			},
+			"valid": false
+		},
+		{
+			"name": "time with a trailing space",
+			"set": {
+				"time": "2026-11-30T09:00:00+01:00 "
+			},
+			"valid": false
+		},
+		{
+			"name": "time without an offset",
+			"set": {
+				"time": "2026-11-30T09:00:00"
+			},
+			"valid": false
+		},
+		{
+			"name": "time with a Z offset",
+			"set": {
+				"time": "2026-11-30T09:00:00Z"
+			},
+			"valid": true
+		},
+		{
+			"name": "time as a date only",
+			"set": {
+				"time": "2026-11-30"
+			},
+			"valid": false
+		},
+		{
+			"name": "traceparent with a trailing newline",
+			"set": {
+				"traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01\n"
+			},
+			"valid": false
+		},
+		{
+			"name": "traceparent valid",
+			"set": {
+				"traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
+			},
+			"valid": true
+		},
+		{
+			"name": "traceparent with an all-zero trace id",
+			"set": {
+				"traceparent": "00-00000000000000000000000000000000-00f067aa0ba902b7-01"
+			},
+			"valid": false
+		},
+		{
+			"name": "source with a trailing newline",
+			"set": {
+				"source": "https://proxyloom/normalizer\n"
+			},
+			"valid": false
+		},
+		{
+			"name": "dataschema with a trailing newline",
+			"set": {
+				"dataschema": "{dataschema}\n"
+			},
+			"valid": false
+		},
+		{
+			"name": "dataschema with a trailing space",
+			"set": {
+				"dataschema": "{dataschema} "
+			},
+			"valid": false
+		},
+		{
+			"name": "dataschema with a leading space",
+			"set": {
+				"dataschema": " {dataschema}"
+			},
+			"valid": false
+		},
+		{
+			"name": "dataschema with an inner tab",
+			"set": {
+				"dataschema": "{dataschema}\t"
+			},
+			"valid": false
+		},
+		{
+			"name": "dataschema of the pinned tag",
+			"set": {
+				"dataschema": "{dataschema}"
+			},
+			"valid": true
+		},
+		{
+			"name": "dataschema of the other event kind",
+			"set": {
+				"dataschema": "{other_dataschema}"
+			},
+			"valid": false
+		}
+	]
+}

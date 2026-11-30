@@ -77,15 +77,23 @@ def _validate_http_url(value: str) -> str:
 
 _HTTP_URL: TypeAdapter[AnyHttpUrl] = TypeAdapter(AnyHttpUrl)
 
+# The authority of an http(s) URL as the schema states it: optional userinfo, a required host (a name, an IPv4
+# address or a bracketed IPv6 address) and an optional port of at most 65535. `AnyHttpUrl` enforces the same in the
+# model, so a URL the schema accepts is one the model accepts. No character class here admits whitespace or a control.
+_URL_BLOCKED = rf"\s{_CONTROLS}"
+_URL_PORT = r"(?::(?:[0-9]{1,4}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?"
+_URL_AUTHORITY = rf"(?:[^/?#@{_URL_BLOCKED}]*@)?(?:\[[0-9A-Fa-f:.]+\]|[^/?#@:\[\]{_URL_BLOCKED}]+){_URL_PORT}"
+_URL_REST = rf"(?:[/?#][^{_URL_BLOCKED}]*)?"
+
 # An http or https URL kept as the raw validated string. Pydantic's own URL types lowercase hosts, apply IDNA and
 # percent-encode, so a producer and a consumer would hold different strings; schemes such as javascript:, data: and
-# file: are refused.
+# file: are refused. The model's pattern uses `$` (end of string in Pydantic's regex); the schema's uses `(?![\s\S])`.
 HttpUrlStr = Annotated[
 	str,
 	Field(
 		max_length=2048,
-		pattern=rf"^https?://[^\s{_CONTROLS}]+$",
-		json_schema_extra={"format": "uri", "pattern": rf"^https?://[^\s{_CONTROLS}]+(?![\s\S])"},
+		pattern=rf"^https?://{_URL_AUTHORITY}{_URL_REST}$",
+		json_schema_extra={"format": "uri", "pattern": rf"^https?://{_URL_AUTHORITY}{_URL_REST}(?![\s\S])"},
 	),
 	AfterValidator(_validate_http_url),
 ]
@@ -102,7 +110,7 @@ ContentHash = Annotated[
 	str,
 	Field(
 		pattern=r"^sha256:[0-9a-f]{64}$",
-		description="Lowercase SHA-256 hex digest of the canonical normalized provider payload.",
+		description="Lowercase SHA-256 hex digest of the canonical normalized record (a provider or a medicine).",
 	),
 ]
 
