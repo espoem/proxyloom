@@ -71,6 +71,15 @@ describe('parseActorInput', () => {
 		});
 
 		it.each([
+			['the same URL', startUrl],
+			['the same host with another path and port', 'https://NRPZS.uzis.cz:8443/en/medicines/'],
+		])('is refused on the host of startUrl (%s), so each Source has a host of its own', (_label, sameHost) => {
+			expect(() => parseActorInput({ startUrl, emaStartUrl: sameHost, hostRates: 'nrpzs.uzis.cz=1/s' })).toThrow(
+				/another host.*emaStartUrl/s,
+			);
+		});
+
+		it.each([
 			['a file: URL', 'file:///etc/passwd'],
 			['a javascript: URL', 'javascript:alert(1)'],
 			['a non-URL', 'ema'],

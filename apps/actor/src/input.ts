@@ -46,6 +46,20 @@ function hasRateFor(hostRates: string, url: string): boolean {
 	return parseHostRates(hostRates).has(normalizeHost(new URL(url).hostname));
 }
 
+/** The rate-list key of a URL's host, or undefined when the URL does not parse (its own field reports that). */
+function hostKeyOf(url: string): string | undefined {
+	return URL.canParse(url) ? normalizeHost(new URL(url).hostname) : undefined;
+}
+
+/**
+ * A host belongs to one Source: its extractor reads that host's pages and its limit is that host's. Two Sources on one
+ * host would run the second Source's extractor over the first Source's pages and share one limit.
+ */
+function sourcesUseDifferentHosts(startUrl: string, emaStartUrl: string): boolean {
+	const nrpzsHost = hostKeyOf(startUrl);
+	return nrpzsHost === undefined || nrpzsHost !== hostKeyOf(emaStartUrl);
+}
+
 const inputSchema = z
 	.object({
 		startUrl: httpUrlSchema,
@@ -58,6 +72,12 @@ const inputSchema = z
 			({ emaStartUrl, hostRates }) =>
 				emaStartUrl === undefined || hasRateFor(hostRates ?? DEFAULT_HOST_RATES, emaStartUrl),
 			{ error: 'must list a rate for the host of emaStartUrl, so EMA has its own limit', path: ['hostRates'] },
+		),
+	)
+	.check(
+		z.refine(
+			({ startUrl, emaStartUrl }) => emaStartUrl === undefined || sourcesUseDifferentHosts(startUrl, emaStartUrl),
+			{ error: 'must be on another host than startUrl: each Source needs a host of its own', path: ['emaStartUrl'] },
 		),
 	);
 

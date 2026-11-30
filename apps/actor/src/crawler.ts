@@ -1,4 +1,4 @@
-import { CheerioCrawler, ProxyConfiguration, Session, SessionPool } from '@crawlee/cheerio';
+import { CheerioCrawler, EnqueueStrategy, ProxyConfiguration, Session, SessionPool } from '@crawlee/cheerio';
 import { ImpitHttpClient } from '@crawlee/impit-client';
 import { formatSafeError } from '@proxyloom/rotator';
 import type { CheerioAPI } from 'cheerio';
@@ -118,8 +118,11 @@ export async function crawlSource<T>(source: SourceAdapter, options: CrawlOption
 				return;
 			}
 			log.debug('List page');
-			await enqueueLinks({ selector: source.detailLinkSelector, label: LABEL_DETAIL });
-			await enqueueLinks({ selector: source.listLinkSelector, label: LABEL_LIST });
+			// Same origin, not the library default of the same host name: that default ignores scheme and port, so a
+			// link to another port of the Source's host would be crawled.
+			const sameOrigin = EnqueueStrategy.SameOrigin;
+			await enqueueLinks({ selector: source.detailLinkSelector, label: LABEL_DETAIL, strategy: sameOrigin });
+			await enqueueLinks({ selector: source.listLinkSelector, label: LABEL_LIST, strategy: sameOrigin });
 			requestsSucceeded += 1;
 		},
 		failedRequestHandler({ request }, error) {

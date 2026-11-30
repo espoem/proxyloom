@@ -13,7 +13,7 @@
 		"emaStartUrl": {
 			"title": "First EMA EPAR list page (optional)",
 			"type": "string",
-			"description": "URL of the first EMA EPAR list page. When set, the run also crawls EMA, as a second host with its own rate limit (hostRates must list that host). robots.txt of the host is honoured. Records go to the same dataset and are told apart by product_number.",
+			"description": "URL of the first EMA EPAR list page. When set, the run also crawls EMA, as a second host with its own rate limit (hostRates must list that host, and the host must differ from the one of startUrl). robots.txt of the host is honoured. Records go to the same dataset and are told apart by product_number.",
 			"editor": "textfield",
 			"prefill": "http://ema-fixture:8080/en/medicines/human/EPAR/"
 		},
