@@ -90,6 +90,14 @@ def test_authentication_comes_before_anything_else(client: TestClient, aws: Fake
 		("all-zero id", lambda r: r.update(product_number="EMEA/H/C/000000")),
 		("control character in the name", lambda r: r.update(name="Oz\x01empic")),
 		("C1 control in the name", lambda r: r.update(name="Oz\x85empic")),
+		("DEL in the name", lambda r: r.update(name="Oz\x7fempic")),
+		("last C1 control in the name", lambda r: r.update(name="Oz\x9fempic")),
+		("too many therapeutic areas", lambda r: r.update(therapeutic_areas=[f"Area {n}" for n in range(51)])),
+		("invalid ATC code", lambda r: r.update(atc_code="BAD")),
+		("epar url without a host", lambda r: r.update(epar_url="https:///")),
+		("epar url with a port above 65535", lambda r: r.update(epar_url="https://example.com:65536/a")),
+		("empty acknowledgement", lambda r: r.update(acknowledgement={})),
+		("acknowledgement without a licence", lambda r: r["acknowledgement"].pop("licence")),
 		("whitespace-only name", lambda r: r.update(name="   ")),
 		("name over the limit", lambda r: r.update(name="a" * 501)),
 		("unknown status", lambda r: r.update(authorisation_status="pending")),
@@ -180,3 +188,25 @@ def test_the_event_ordering_key_comes_from_the_producer(client: TestClient, aws:
 	event = json.loads(entry["Detail"])
 	assert event["id"].startswith("000000000007-")
 	assert event["time"].startswith("2026-11-29T10:00:00")
+
+
+def test_a_malformed_content_length_names_the_records_of_its_own_route(client: TestClient) -> None:
+	headers = {**AUTH, "content-length": "abc"}
+	medicines = client.post(PATH, headers=headers, content=b"{}")
+	providers = client.post("/ingest", headers=headers, content=b"{}")
+	assert (medicines.status_code, providers.status_code) == (400, 400)
+	assert medicines.json()["detail"] == MEDICINE_PROBLEM_DETAIL
+	assert "provider" in providers.json()["detail"]
+
+
+@pytest.mark.parametrize("scheme", ["Bearer", "bearer", "BEARER", "bEaReR"])
+def test_the_bearer_scheme_is_case_insensitive(client: TestClient, scheme: str) -> None:
+	response = client.post(PATH, headers={"authorization": f"{scheme} secret-token"}, json=_batch([_medicine()]))
+	assert response.status_code == 202
+
+
+@pytest.mark.parametrize(
+	"header", ["Basic secret-token", "Bearer", "Bearer wrong", "secret-token", "Bearersecret-token"]
+)
+def test_other_authorization_values_are_refused(client: TestClient, header: str) -> None:
+	assert client.post(PATH, headers={"authorization": header}, json=_batch([_medicine()])).status_code == 401

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock
 
@@ -366,3 +367,37 @@ def test_a_crawl_time_slightly_ahead_of_this_clock_is_tolerated(
 	assert client.post("/ingest", headers=AUTH, json=_batch([_valid_record()], crawled_at=soon)).status_code == 202
 	monkeypatch.setattr(main.settings, "max_clock_skew_seconds", 0)
 	assert client.post("/ingest", headers=AUTH, json=_batch([_valid_record()], crawled_at=soon)).status_code == 400
+
+
+def _call_from(client: TestClient, peer: str) -> int:
+	status_code: int = client.post(
+		"/ingest", headers={"x-forwarded-for": peer}, json=_batch([_valid_record()])
+	).status_code
+	return status_code
+
+
+def test_idle_callers_leave_no_rate_limit_state(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+	monkeypatch.setattr(main.settings, "trusted_proxy_hops", 1)
+	clock = [1_000.0]
+	monkeypatch.setattr(main, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+	monkeypatch.setattr(main, "MAX_RATE_BUCKETS", 3)
+	for peer in ("1.1.1.1", "2.2.2.2", "3.3.3.3"):
+		_call_from(client, peer)
+	assert len(main._rate_buckets) == 3
+	clock[0] += main.RATE_WINDOW_SECONDS + 1
+	# At the cap, the next new caller first evicts every idle bucket.
+	_call_from(client, "4.4.4.4")
+	assert list(main._rate_buckets) == ["4.4.4.4"]
+
+
+def test_minted_callers_cannot_grow_the_rate_limit_map_past_its_cap(
+	client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+	monkeypatch.setattr(main.settings, "trusted_proxy_hops", 1)
+	monkeypatch.setattr(main.settings, "rate_limit_per_minute", 2)
+	monkeypatch.setattr(main, "MAX_RATE_BUCKETS", 3)
+	statuses = [_call_from(client, f"10.0.0.{n}") for n in range(10)]
+	assert len(main._rate_buckets) <= 4  # the cap plus the shared overflow bucket
+	# Callers past the cap share one bucket, so they are limited together instead of each getting a fresh allowance.
+	assert statuses[:3] == [401, 401, 401]
+	assert statuses[3:].count(429) >= 5

@@ -72,6 +72,11 @@ settings = get_settings()
 tracer_provider = build_tracer_provider("proxyloom-ingest")
 tracer = tracer_provider.get_tracer("proxyloom.ingest")
 
+RATE_WINDOW_SECONDS = 60.0
+# Upper bound on tracked callers. With a trusted proxy the key comes from a header, so an attacker can mint keys;
+# past the bound every new caller shares one bucket instead of growing memory.
+MAX_RATE_BUCKETS = 10_000
+_OVERFLOW_KEY = "overflow"
 _rate_buckets: dict[str, deque[float]] = defaultdict(deque)
 
 
@@ -100,6 +105,11 @@ def _rate_limit_key(request: Request) -> str:
 	return "unknown"
 
 
+def _invalid_problem_for(request: Request) -> tuple[str, str]:
+	"""The invalid-input text of the route the request went to, so the client is told which records to fix."""
+	return MEDICINE_KIND.invalid_problem if request.url.path == MEDICINE_KIND.path else PROVIDER_KIND.invalid_problem
+
+
 def _problem(status_code: int, title: str, detail: str) -> JSONResponse:
 	return JSONResponse(
 		status_code=status_code,
@@ -113,12 +123,21 @@ def _problem(status_code: int, title: str, detail: str) -> JSONResponse:
 	)
 
 
+def _evict_expired_buckets(now: float) -> None:
+	"""Drop every bucket whose newest request is older than the window, so idle callers cost no memory."""
+	for key in [key for key, bucket in _rate_buckets.items() if not bucket or now - bucket[-1] > RATE_WINDOW_SECONDS]:
+		del _rate_buckets[key]
+
+
 def _check_rate_limit(request: Request) -> bool:
 	key = _rate_limit_key(request)
 	now = time.monotonic()
-	window = 60.0
+	if key not in _rate_buckets and len(_rate_buckets) >= MAX_RATE_BUCKETS:
+		_evict_expired_buckets(now)
+		if len(_rate_buckets) >= MAX_RATE_BUCKETS:
+			key = _OVERFLOW_KEY
 	bucket = _rate_buckets[key]
-	while bucket and now - bucket[0] > window:
+	while bucket and now - bucket[0] > RATE_WINDOW_SECONDS:
 		bucket.popleft()
 	if len(bucket) >= settings.rate_limit_per_minute:
 		return False
@@ -146,7 +165,7 @@ async def rate_limit_middleware(request: Request, call_next: Callable[[Request],
 
 @app.exception_handler(RequestValidationError)
 async def validation_exception_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
-	return _problem(status.HTTP_400_BAD_REQUEST, *PROBLEM_INVALID_INPUT)
+	return _problem(status.HTTP_400_BAD_REQUEST, *_invalid_problem_for(request))
 
 
 @app.exception_handler(Exception)
@@ -155,11 +174,14 @@ async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONR
 	return _problem(status.HTTP_500_INTERNAL_SERVER_ERROR, *PROBLEM_SERVER)
 
 
+def _bearer_token(authorization: str) -> str:
+	"""The credential of an `Authorization: Bearer` header; the scheme name is case-insensitive (RFC 9110)."""
+	scheme, _, credential = authorization.strip().partition(" ")
+	return credential.strip() if scheme.lower() == "bearer" else ""
+
+
 def _is_authenticated(request: Request) -> bool:
-	token = (
-		request.headers.get("x-ingest-token")
-		or request.headers.get("authorization", "").removeprefix("Bearer ").strip()
-	)
+	token = request.headers.get("x-ingest-token") or _bearer_token(request.headers.get("authorization", ""))
 	expected = fetch_ingest_token(settings)
 	if not token or not expected:
 		return False
@@ -221,7 +243,7 @@ async def _ingest(request: Request, kind: IngestKind) -> JSONResponse:
 	except PayloadTooLargeError:
 		return _problem(status.HTTP_413_CONTENT_TOO_LARGE, *PROBLEM_TOO_LARGE)
 	except BadContentLengthError:
-		return _problem(status.HTTP_400_BAD_REQUEST, *PROBLEM_INVALID_INPUT)
+		return _problem(status.HTTP_400_BAD_REQUEST, *kind.invalid_problem)
 
 	try:
 		batch = kind.batch_model.model_validate_json(raw)
