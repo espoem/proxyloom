@@ -9,6 +9,7 @@ import time
 from collections import defaultdict, deque
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -18,12 +19,11 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from opentelemetry import propagate
 from opentelemetry.trace import SpanKind
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from proxyloom_contracts.cloudevent import CloudEvent
-from proxyloom_contracts.provider import ProviderRecord
 from proxyloom_ingest.aws import events_client, fetch_ingest_token, s3_client
-from proxyloom_ingest.schemas import IngestBatch
+from proxyloom_ingest.schemas import IngestBatch, MedicineIngestBatch, RecordBatch
 from proxyloom_ingest.settings import get_settings
 from proxyloom_runtime.eventbridge import put_events_checked
 from proxyloom_runtime.telemetry import build_tracer_provider, current_traceparent
@@ -34,15 +34,42 @@ PROBLEM_JSON = "application/problem+json"
 
 # Fixed RFC 9457 texts. Values from the request are never echoed back.
 PROBLEM_INVALID_INPUT = ("Invalid input", "The request body is not a valid batch of provider records.")
+PROBLEM_INVALID_MEDICINE_INPUT = ("Invalid input", "The request body is not a valid batch of medicine records.")
 PROBLEM_TOO_LARGE = ("Payload too large", "The request body exceeds the size limit.")
 PROBLEM_UNAUTHORIZED = ("Unauthorized", "A valid ingest token is required.")
 PROBLEM_RATE_LIMITED = ("Rate limited", "Too many requests.")
 PROBLEM_SERVER = ("Internal error", "The request could not be processed.")
 
-INGESTED_EVENT_TYPE = "cz.espoem.proxyloom.provider.record.ingested.v1"
-INGESTED_DATASCHEMA = (
-	"https://raw.githubusercontent.com/espoem/proxyloom/main/packages/contracts/schema/provider.record.v1.json"
+
+@dataclass(frozen=True)
+class IngestKind:
+	"""What one Source's batch route accepts and the ingested event it emits."""
+
+	path: str
+	batch_model: type[RecordBatch[Any]]
+	event_type: str
+	dataschema: str
+	detail_type: str
+	invalid_problem: tuple[str, str]
+
+
+PROVIDER_KIND = IngestKind(
+	path="/ingest",
+	batch_model=IngestBatch,
+	event_type="cz.espoem.proxyloom.provider.record.ingested.v1",
+	dataschema="https://raw.githubusercontent.com/espoem/proxyloom/main/packages/contracts/schema/provider.record.v1.json",
+	detail_type="provider.record.ingested",
+	invalid_problem=PROBLEM_INVALID_INPUT,
 )
+MEDICINE_KIND = IngestKind(
+	path="/ingest/medicines",
+	batch_model=MedicineIngestBatch,
+	event_type="cz.espoem.proxyloom.medicine.record.ingested.v1",
+	dataschema="https://raw.githubusercontent.com/espoem/proxyloom/main/packages/contracts/schema/medicine.record.v1.json",
+	detail_type="medicine.record.ingested",
+	invalid_problem=PROBLEM_INVALID_MEDICINE_INPUT,
+)
+INGEST_PATHS = frozenset({PROVIDER_KIND.path, MEDICINE_KIND.path})
 
 settings = get_settings()
 tracer_provider = build_tracer_provider("proxyloom-ingest")
@@ -114,7 +141,7 @@ app = FastAPI(title="proxyloom-ingest", version="0.0.0", lifespan=lifespan)
 
 @app.middleware("http")
 async def rate_limit_middleware(request: Request, call_next: Callable[[Request], Any]) -> Any:
-	if request.url.path == "/ingest" and not _check_rate_limit(request):
+	if request.url.path in INGEST_PATHS and not _check_rate_limit(request):
 		return _problem(status.HTTP_429_TOO_MANY_REQUESTS, *PROBLEM_RATE_LIMITED)
 	response = await call_next(request)
 	return response
@@ -168,27 +195,26 @@ async def _read_body_capped(request: Request, limit: int) -> bytes:
 
 
 def _ingested_entry(
-	record: ProviderRecord, event_id: str, crawled_at: datetime, traceparent: str | None
+	kind: IngestKind, record: BaseModel, event_id: str, crawled_at: datetime, traceparent: str | None
 ) -> dict[str, Any]:
-	event = CloudEvent[ProviderRecord](
+	event = CloudEvent[BaseModel](
 		id=event_id,
 		source="https://proxyloom/ingest",
-		type=INGESTED_EVENT_TYPE,
+		type=kind.event_type,
 		time=crawled_at,
-		dataschema=INGESTED_DATASCHEMA,
+		dataschema=kind.dataschema,
 		traceparent=traceparent,
 		data=record,
 	)
 	return {
 		"Source": "cz.espoem.proxyloom.ingest",
-		"DetailType": "provider.record.ingested",
-		"Detail": json.dumps(event.model_dump(mode="json", exclude_none=True)),
+		"DetailType": kind.detail_type,
+		"Detail": json.dumps(event.model_dump(mode="json", exclude_none=True, serialize_as_any=True)),
 		"EventBusName": settings.event_bus_name,
 	}
 
 
-@app.post("/ingest")
-async def ingest(request: Request) -> JSONResponse:
+async def _ingest(request: Request, kind: IngestKind) -> JSONResponse:
 	# The rate-limit middleware already ran; authenticate before reading the body.
 	if not _is_authenticated(request):
 		return _problem(status.HTTP_401_UNAUTHORIZED, *PROBLEM_UNAUTHORIZED)
@@ -201,12 +227,12 @@ async def ingest(request: Request) -> JSONResponse:
 		return _problem(status.HTTP_400_BAD_REQUEST, *PROBLEM_INVALID_INPUT)
 
 	try:
-		batch = IngestBatch.model_validate_json(raw)
+		batch = kind.batch_model.model_validate_json(raw)
 	except ValidationError:
-		return _problem(status.HTTP_400_BAD_REQUEST, *PROBLEM_INVALID_INPUT)
+		return _problem(status.HTTP_400_BAD_REQUEST, *kind.invalid_problem)
 
 	if batch.crawled_at > datetime.now(UTC) + timedelta(seconds=settings.max_clock_skew_seconds):
-		return _problem(status.HTTP_400_BAD_REQUEST, *PROBLEM_INVALID_INPUT)
+		return _problem(status.HTTP_400_BAD_REQUEST, *kind.invalid_problem)
 
 	# Store raw payload in S3, content-addressed by its bytes.
 	digest = hashlib.sha256(raw).hexdigest()
@@ -226,7 +252,9 @@ async def ingest(request: Request) -> JSONResponse:
 		# position in the run), both supplied by the producer: this instance's clock never decides which record wins.
 		traceparent = current_traceparent()
 		entries = [
-			_ingested_entry(record, f"{batch.sequence_start + index:012d}-{digest[:16]}", batch.crawled_at, traceparent)
+			_ingested_entry(
+				kind, record, f"{batch.sequence_start + index:012d}-{digest[:16]}", batch.crawled_at, traceparent
+			)
 			for index, record in enumerate(batch.records)
 		]
 		try:
@@ -239,3 +267,13 @@ async def ingest(request: Request) -> JSONResponse:
 		status_code=status.HTTP_202_ACCEPTED,
 		content={"accepted": len(batch.records), "s3_key": key},
 	)
+
+
+@app.post(PROVIDER_KIND.path)
+async def ingest(request: Request) -> JSONResponse:
+	return await _ingest(request, PROVIDER_KIND)
+
+
+@app.post(MEDICINE_KIND.path)
+async def ingest_medicines(request: Request) -> JSONResponse:
+	return await _ingest(request, MEDICINE_KIND)
