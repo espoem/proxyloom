@@ -124,6 +124,9 @@ jobs:
           raw_base="https://raw.githubusercontent.com/espoem/teleward/${teleward_sha}/apps/functions/directory-consumer/examples/provider.upserted"
           tmp_dir="$(mktemp -d)"
           trap 'rm -rf "$tmp_dir"' EXIT
+          # Examples get their own directory so the validator never reads the API listing as an event.
+          examples_dir="$tmp_dir/examples"
+          mkdir "$examples_dir"
 
           if [ -n "${GH_TOKEN:-}" ]; then
             http_code="$(curl -sS -o "$tmp_dir/response.json" -w "%{http_code}" -H "Authorization: Bearer ${GH_TOKEN}" "$contents_url")"
@@ -151,10 +154,10 @@ jobs:
           fi
 
           for name in "${names[@]}"; do
-            curl -fsSL "$raw_base/$name" -o "$tmp_dir/$name"
+            curl -fsSL "$raw_base/$name" -o "$examples_dir/$name"
           done
 
-          uv run --no-sync python packages/contracts/scripts/validate_examples.py --valid-dir "$tmp_dir"
+          uv run --no-sync python packages/contracts/scripts/validate_examples.py --valid-dir "$examples_dir"
 
   floci-probe:
     name: floci probe (Docker)
