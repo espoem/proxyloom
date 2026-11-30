@@ -53,7 +53,7 @@ def test_accepts_an_ema_batch_and_emits_one_medicine_event_per_record(client: Te
 	assert response.json()["accepted"] == 2
 	assert aws.s3.put_object.call_args.kwargs["Key"] == response.json()["s3_key"]
 	entries = _entries(aws)
-	assert {entry["DetailType"] for entry in entries} == {"medicine.record.ingested"}
+	assert {entry["DetailType"] for entry in entries} == {"cz.espoem.proxyloom.medicine.record.ingested.v1"}
 	assert {entry["Source"] for entry in entries} == {"cz.espoem.proxyloom.ingest"}
 	events = [CloudEvent[MedicineRecord].model_validate(json.loads(entry["Detail"])) for entry in entries]
 	assert [event.data.product_number for event in events] == ["EMEA/H/C/004174", "EMEA/H/C/000001"]

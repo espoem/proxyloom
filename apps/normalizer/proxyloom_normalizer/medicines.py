@@ -118,8 +118,7 @@ def upsert_medicine(conn: Any, ingested: IngestedMedicine, emit_traceparent: str
 					traceparent=emit_traceparent,
 				)
 				cur.execute(
-					"INSERT INTO outbox (natural_key, version, event_id, event_json, detail_type) "
-					"VALUES (%s, %s, %s, %s::jsonb, 'medicine.upserted')",
+					"INSERT INTO outbox (natural_key, version, event_id, event_json) VALUES (%s, %s, %s, %s::jsonb)",
 					(natural_key, version, event.id, event.model_dump_json(exclude_none=True)),
 				)
 				result = UpsertResult(natural_key, version, content_hash, Outcome.CHANGED)

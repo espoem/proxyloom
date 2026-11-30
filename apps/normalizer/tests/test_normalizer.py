@@ -221,3 +221,21 @@ def test_the_provider_event_carries_the_nrpzs_acknowledgement() -> None:
 	event = _upserted(None)
 	assert event.data.acknowledgement is not None
 	assert (event.data.acknowledgement.licence, event.data.acknowledgement.credited_to) == ("CC BY 4.0", "ÚZIS ČR")
+
+
+@pytest.mark.parametrize(
+	"event_type",
+	["cz.espoem.proxyloom.provider.upserted.v1", "cz.espoem.proxyloom.medicine.upserted.v1"],
+)
+def test_the_outbox_sends_the_cloudevent_type_as_the_eventbridge_detail_type(event_type: str) -> None:
+	from proxyloom_normalizer.outbox import drain_outbox
+
+	event = {"id": "k:1", "type": event_type, "data": {}}
+	conn = MagicMock()
+	conn.cursor.return_value.__enter__.return_value.fetchall.return_value = [(1, event)]
+	bus = MagicMock()
+	bus.put_events.return_value = {"FailedEntryCount": 0}
+	assert drain_outbox(conn, "k", bus, "default") == 1
+	[entry] = bus.put_events.call_args.kwargs["Entries"]
+	assert entry["DetailType"] == event_type
+	assert json.loads(entry["Detail"]) == event

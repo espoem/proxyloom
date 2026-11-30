@@ -98,10 +98,7 @@ def ingested_medicine_event(
 
 def sqs_message(event: dict[str, Any], message_id: str | None = None) -> dict[str, Any]:
 	"""An SQS record carrying the EventBridge envelope around the CloudEvent."""
-	detail_type = (
-		"medicine.record.ingested" if event["type"] == MEDICINE_INGESTED_EVENT_TYPE else "provider.record.ingested"
-	)
-	envelope = {"detail-type": detail_type, "source": "cz.espoem.proxyloom.ingest", "detail": event}
+	envelope = {"detail-type": event["type"], "source": "cz.espoem.proxyloom.ingest", "detail": event}
 	return {"messageId": message_id or f"msg-{uuid.uuid4()}", "body": json.dumps(envelope)}
 
 

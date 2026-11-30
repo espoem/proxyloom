@@ -49,7 +49,6 @@ class IngestKind:
 	batch_model: type[RecordBatch[Any]]
 	event_type: str
 	dataschema: str
-	detail_type: str
 	invalid_problem: tuple[str, str]
 
 
@@ -58,7 +57,6 @@ PROVIDER_KIND = IngestKind(
 	batch_model=IngestBatch,
 	event_type="cz.espoem.proxyloom.provider.record.ingested.v1",
 	dataschema="https://raw.githubusercontent.com/espoem/proxyloom/main/packages/contracts/schema/provider.record.v1.json",
-	detail_type="provider.record.ingested",
 	invalid_problem=PROBLEM_INVALID_INPUT,
 )
 MEDICINE_KIND = IngestKind(
@@ -66,7 +64,6 @@ MEDICINE_KIND = IngestKind(
 	batch_model=MedicineIngestBatch,
 	event_type="cz.espoem.proxyloom.medicine.record.ingested.v1",
 	dataschema="https://raw.githubusercontent.com/espoem/proxyloom/main/packages/contracts/schema/medicine.record.v1.json",
-	detail_type="medicine.record.ingested",
 	invalid_problem=PROBLEM_INVALID_MEDICINE_INPUT,
 )
 INGEST_PATHS = frozenset({PROVIDER_KIND.path, MEDICINE_KIND.path})
@@ -208,7 +205,7 @@ def _ingested_entry(
 	)
 	return {
 		"Source": "cz.espoem.proxyloom.ingest",
-		"DetailType": kind.detail_type,
+		"DetailType": kind.event_type,
 		"Detail": json.dumps(event.model_dump(mode="json", exclude_none=True, serialize_as_any=True)),
 		"EventBusName": settings.event_bus_name,
 	}

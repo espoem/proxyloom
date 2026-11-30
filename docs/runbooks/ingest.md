@@ -21,7 +21,7 @@ Every run creates resources with names unique to it (the file lists them as `KEY
 
 ## 2. Migrate the database
 
-The normalizer never issues DDL. Apply the migrations once per deploy; concurrent migrators are serialized by an advisory lock. `0001` creates the provider tables; `0002` adds the EMA medicine tables, the NRPZS acknowledgement column and the outbox `detail_type`, all additively.
+The normalizer never issues DDL. Apply the migrations once per deploy; concurrent migrators are serialized by an advisory lock. `0001` creates the provider tables; `0002` adds the EMA medicine tables, the NRPZS acknowledgement column and CHECK constraints that pin the acknowledgement of every row to its Source, all additively.
 
 ```sh
 DATABASE_URL=postgresql://proxyloom:proxyloom@localhost:${PG_PORT:-5433}/proxyloom \
@@ -66,7 +66,7 @@ AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test AWS_DEFAULT_REGION=eu-north-1 
   --wait-time-seconds 5 --query 'Messages[0].Body' --output text | grep -o '"detail-type":"[^"]*"'
 ```
 
-It prints `"detail-type":"medicine.record.ingested"`. After the normalizer has upserted the record, the outbox event leaves with detail type `medicine.upserted`; consumers filter on that or on the event `type` (ADR 6). Check the schema the migration made:
+It prints `"detail-type":"cz.espoem.proxyloom.medicine.record.ingested.v1"`. After the normalizer has upserted the record, the outbox event leaves with detail type `cz.espoem.proxyloom.medicine.upserted.v1`; the detail type always equals the CloudEvent `type`, and consumers match on it (ADR 6). Check the schema the migration made:
 
 ```sh
 podman exec ingest-postgres psql -U proxyloom -d proxyloom -c '\d medicines' -c 'SELECT version FROM schema_migrations ORDER BY version'
@@ -91,7 +91,7 @@ mise exec -- pnpm nx run normalizer:test
 mise exec -- pnpm nx run normalizer:integration
 ```
 
-The integration target covers both Sources: the NRPZS invariants and the same ones for EMA medicines (ordering, hash no-op, versions, outbox, the key constraints in the database), the `0002` migration over seeded legacy rows, and the pipeline from `/ingest/medicines` through floci to `medicine.upserted`.
+The integration target covers both Sources: the NRPZS invariants and the same ones for EMA medicines (ordering, hash no-op, versions, outbox, the key constraints in the database), the `0002` migration over seeded legacy rows, and the pipeline from `/ingest/medicines` through floci to `cz.espoem.proxyloom.medicine.upserted.v1`.
 
 The integration target uses Testcontainers (Postgres 18 and floci). With Podman on macOS export `DOCKER_HOST=unix://$(podman machine inspect --format '{{.ConnectionInfo.PodmanSocket.Path}}')` and `TESTCONTAINERS_RYUK_DISABLED=true` first; it picks its own free ports.
 

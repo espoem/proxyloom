@@ -86,6 +86,8 @@ def test_accepts_valid_batch(client: TestClient, aws: FakeAws) -> None:
 	assert aws.s3.put_object.call_args.kwargs["Key"] == body["s3_key"]
 	[detail] = _emitted_events(aws)
 	assert detail["type"] == "cz.espoem.proxyloom.provider.record.ingested.v1"
+	[entry] = [e for call in aws.events.put_events.call_args_list for e in call.kwargs["Entries"]]
+	assert entry["DetailType"] == detail["type"]
 	event = CloudEvent[ProviderRecord].model_validate(detail)
 	assert event.data.place_of_care_id == "P1"
 

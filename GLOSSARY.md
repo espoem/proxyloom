@@ -59,4 +59,4 @@ The domain language of proxyloom. Code, APIs, events, and docs use these terms w
 - **Medicine record**: the normalized `medicine.record.v1` record of one EPAR page; its upsert emits `medicine.upserted.v1`.
 - **Source acknowledgement**: the structured `acknowledgement` (`source`, `licence`, `notice_url`, `credited_to`, each a fixed enum value) stored with every record and event, so a consumer can render the credit the Source's licence requires: the EMA legal notice for EMA, CC BY 4.0 for NRPZS.
 - **Host limit**: the rotator's rate for one host name. NRPZS and EMA have entries of their own in `hostRates`, and an `emaStartUrl` without one is an input error.
-- **Detail type**: the EventBridge `detail-type` of an outbox event (`provider.upserted` or `medicine.upserted`), stored in `outbox.detail_type`, which consumers filter on.
+- **Detail type**: the EventBridge `detail-type` of an event. It always equals the CloudEvent `type` (for example `cz.espoem.proxyloom.medicine.upserted.v1`), and consumers match on it.

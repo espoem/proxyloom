@@ -85,7 +85,7 @@ def test_each_change_writes_a_version_row_and_one_medicine_event(settings: Setti
 		_run(settings, events, sqs_message(ingested_medicine_event(name, at=at)))
 	assert _versions(db) == [(1, "A"), (2, "B"), (3, "A")]
 	entries = _entries(events)
-	assert [entry["DetailType"] for entry in entries] == ["medicine.upserted"] * 3
+	assert [entry["DetailType"] for entry in entries] == ["cz.espoem.proxyloom.medicine.upserted.v1"] * 3
 	assert {entry["Source"] for entry in entries} == {"cz.espoem.proxyloom.normalizer"}
 	emitted = [MedicineUpsertedEvent.model_validate_json(entry["Detail"]) for entry in entries]
 	assert [(e.data.natural_key, e.data.version, e.data.medicine.name) for e in emitted] == [
@@ -136,11 +136,11 @@ def test_products_are_keyed_apart_and_never_collide_with_nrpzs(settings: Setting
 	]
 	assert query(db, "SELECT natural_key FROM providers") == [(NATURAL_KEY,)]
 	assert sorted(entry["DetailType"] for entry in _entries(events)) == [
-		"medicine.upserted",
-		"medicine.upserted",
-		"provider.upserted",
+		"cz.espoem.proxyloom.medicine.upserted.v1",
+		"cz.espoem.proxyloom.medicine.upserted.v1",
+		"cz.espoem.proxyloom.provider.upserted.v1",
 	]
-	[provider_entry] = [e for e in _entries(events) if e["DetailType"] == "provider.upserted"]
+	[provider_entry] = [e for e in _entries(events) if e["DetailType"] == "cz.espoem.proxyloom.provider.upserted.v1"]
 	assert (
 		ProviderUpsertedEvent.model_validate_json(provider_entry["Detail"]).data.acknowledgement
 		== NrpzsAcknowledgement()
@@ -154,10 +154,10 @@ def test_a_failed_put_events_keeps_the_medicine_event_and_redelivery_sends_it_as
 	broken = MagicMock()
 	broken.put_events.side_effect = RuntimeError("EventBridge down")
 	assert _run(settings, broken, message)["batchItemFailures"] == [{"itemIdentifier": "m1"}]
-	assert query(db, "SELECT detail_type, sent_at IS NULL FROM outbox") == [("medicine.upserted", True)]
+	assert query(db, "SELECT sent_at IS NULL FROM outbox") == [(True,)]
 	working = _events_ok()
 	assert _run(settings, working, message)["batchItemFailures"] == []
-	assert [entry["DetailType"] for entry in _entries(working)] == ["medicine.upserted"]
+	assert [entry["DetailType"] for entry in _entries(working)] == ["cz.espoem.proxyloom.medicine.upserted.v1"]
 
 
 _ROW_SQL = (
@@ -201,6 +201,7 @@ def test_the_database_accepts_the_well_formed_row_the_hostile_ones_are_built_fro
 		({"current_version": 0}, "violates check constraint"),
 		({"authorisation_status": "pending"}, "invalid input value for enum"),
 		({"acknowledgement": '{"source": "nrpzs"}'}, "violates check constraint"),
+		({"acknowledgement": '{"source": "ema", "licence": "free"}'}, "violates check constraint"),
 	],
 	ids=[
 		"key with a trailing newline",
@@ -212,6 +213,7 @@ def test_the_database_accepts_the_well_formed_row_the_hostile_ones_are_built_fro
 		"version zero",
 		"unknown status",
 		"notice of the other source",
+		"ema notice with another licence",
 	],
 )
 def test_the_database_refuses_malformed_rows(
@@ -219,6 +221,20 @@ def test_the_database_refuses_malformed_rows(
 ) -> None:
 	with db.cursor() as cur, pytest.raises(Exception, match=complaint):
 		cur.execute(_ROW_SQL, _medicine_row(**override))
+	db.rollback()
+
+
+@pytest.mark.parametrize("acknowledgement", ['{"source": "nrpzs"}', '{"source": "ema"}', "{}"])
+def test_the_database_pins_the_provider_acknowledgement_to_the_nrpzs_notice(
+	settings: Settings, db: Any, acknowledgement: str
+) -> None:
+	with db.cursor() as cur, pytest.raises(Exception, match="violates check constraint"):
+		cur.execute(
+			"INSERT INTO providers (natural_key, ico, place_of_care_id, current_version, current_content_hash, "
+			"provider_json, source_event_time, source_event_id, acknowledgement) "
+			"VALUES (%s, '27082512', 'P1', 1, 'sha256:x', '{}'::jsonb, now(), 'e1', %s::jsonb)",
+			(NATURAL_KEY, acknowledgement),
+		)
 	db.rollback()
 
 
@@ -276,7 +292,8 @@ def test_migration_0002_keeps_legacy_rows_and_labels_them_nrpzs(empty_database: 
 				(NATURAL_KEY,),
 			)
 			cur.execute(
-				"INSERT INTO outbox (natural_key, version, event_id, event_json) VALUES (%s, 2, 'k:2', '{}'::jsonb)",
+				"INSERT INTO outbox (natural_key, version, event_id, event_json) "
+				"VALUES (%s, 2, 'k:2', '{\"type\": \"cz.espoem.proxyloom.provider.upserted.v1\"}'::jsonb)",
 				(NATURAL_KEY,),
 			)
 		conn.commit()
@@ -284,16 +301,13 @@ def test_migration_0002_keeps_legacy_rows_and_labels_them_nrpzs(empty_database: 
 		expected = NrpzsAcknowledgement().model_dump()
 		assert query(conn, "SELECT acknowledgement FROM providers") == [(expected,)]
 		assert query(conn, "SELECT acknowledgement FROM provider_versions") == [(expected,)]
-		assert query(conn, "SELECT version, detail_type FROM outbox ORDER BY version") == [
-			(1, "provider.upserted"),
-			(2, "provider.upserted"),
-		]
+		assert query(conn, "SELECT version FROM outbox ORDER BY version") == [(1,), (2,)]
 		# The unsent legacy row still goes out as a provider event.
 		from proxyloom_normalizer.outbox import drain_outbox
 
 		events = _events_ok()
 		assert drain_outbox(conn, NATURAL_KEY, events, "default") == 1
-		assert [entry["DetailType"] for entry in _entries(events)] == ["provider.upserted"]
+		assert [entry["DetailType"] for entry in _entries(events)] == ["cz.espoem.proxyloom.provider.upserted.v1"]
 		# Applying again changes nothing.
 		assert migrate.apply_migrations(conn) == []
 	finally:

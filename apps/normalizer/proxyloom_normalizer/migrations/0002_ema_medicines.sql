@@ -13,7 +13,7 @@ CREATE TABLE medicines (
 	current_version INTEGER NOT NULL CHECK (current_version >= 1),
 	current_content_hash TEXT NOT NULL CHECK (current_content_hash ~ '^sha256:[0-9a-f]{64}$'),
 	medicine_json JSONB NOT NULL,
-	acknowledgement JSONB NOT NULL CHECK (acknowledgement ->> 'source' = 'ema'),
+	acknowledgement JSONB NOT NULL CHECK (acknowledgement = '{"source": "ema", "licence": "EMA legal notice", "notice_url": "https://www.ema.europa.eu/en/about-us/legal-notice", "credited_to": "European Medicines Agency"}'::jsonb),
 	source_event_time TIMESTAMPTZ NOT NULL,
 	source_event_id TEXT NOT NULL,
 	updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -27,7 +27,7 @@ CREATE TABLE medicine_versions (
 	content_hash TEXT NOT NULL,
 	authorisation_status medicine_authorisation_status NOT NULL,
 	medicine_json JSONB NOT NULL,
-	acknowledgement JSONB NOT NULL CHECK (acknowledgement ->> 'source' = 'ema'),
+	acknowledgement JSONB NOT NULL CHECK (acknowledgement = '{"source": "ema", "licence": "EMA legal notice", "notice_url": "https://www.ema.europa.eu/en/about-us/legal-notice", "credited_to": "European Medicines Agency"}'::jsonb),
 	source_event_time TIMESTAMPTZ NOT NULL,
 	source_event_id TEXT NOT NULL,
 	created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -41,8 +41,10 @@ ALTER TABLE providers ADD COLUMN acknowledgement JSONB NOT NULL
 ALTER TABLE provider_versions ADD COLUMN acknowledgement JSONB NOT NULL
 	DEFAULT '{"source": "nrpzs", "licence": "CC BY 4.0", "notice_url": "https://creativecommons.org/licenses/by/4.0/", "credited_to": "ÚZIS ČR"}'::jsonb;
 
--- The outbox now carries two event kinds. Rows that exist today are provider events, so the default names them.
--- NOT VALID skips the table scan (no long lock); every existing row satisfies the check by construction.
-ALTER TABLE outbox ADD COLUMN detail_type TEXT NOT NULL DEFAULT 'provider.upserted';
-ALTER TABLE outbox ADD CONSTRAINT outbox_detail_type_known
-	CHECK (detail_type IN ('provider.upserted', 'medicine.upserted')) NOT VALID;
+-- The acknowledgement is a one-value enum per Source, so the database accepts exactly the fixed notice and nothing else.
+-- NOT VALID skips the table scan (no long lock); every existing row holds the default by construction, and new
+-- writes are checked.
+ALTER TABLE providers ADD CONSTRAINT providers_acknowledgement_nrpzs
+	CHECK (acknowledgement = '{"source": "nrpzs", "licence": "CC BY 4.0", "notice_url": "https://creativecommons.org/licenses/by/4.0/", "credited_to": "ÚZIS ČR"}'::jsonb) NOT VALID;
+ALTER TABLE provider_versions ADD CONSTRAINT provider_versions_acknowledgement_nrpzs
+	CHECK (acknowledgement = '{"source": "nrpzs", "licence": "CC BY 4.0", "notice_url": "https://creativecommons.org/licenses/by/4.0/", "credited_to": "ÚZIS ČR"}'::jsonb) NOT VALID;

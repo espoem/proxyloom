@@ -160,7 +160,7 @@ def test_ema_pipeline_from_ingest_to_medicine_upserted_event(
 	_post_medicine(ingest, "Ozempic v1")
 	assert _consume(pipeline, settings)["batchItemFailures"] == []
 	[first] = _drain_upserted_messages(pipeline, 1)
-	assert first["detail-type"] == "medicine.upserted"
+	assert first["detail-type"] == "cz.espoem.proxyloom.medicine.upserted.v1"
 	event = MedicineUpsertedEvent.model_validate(first["detail"])
 	assert (event.data.natural_key, event.data.version) == (MEDICINE_NATURAL_KEY, 1)
 	assert event.data.medicine.acknowledgement.credited_to == "European Medicines Agency"
@@ -190,6 +190,9 @@ def test_an_nrpzs_and_an_ema_record_share_the_pipeline_without_mixing(
 	for _ in range(2):
 		assert _consume(pipeline, settings)["batchItemFailures"] == []
 	messages = _drain_upserted_messages(pipeline, 2)
-	assert sorted(message["detail-type"] for message in messages) == ["medicine.upserted", "provider.upserted"]
+	assert sorted(message["detail-type"] for message in messages) == [
+		"cz.espoem.proxyloom.medicine.upserted.v1",
+		"cz.espoem.proxyloom.provider.upserted.v1",
+	]
 	assert query(db, "SELECT natural_key FROM providers") == [(NATURAL_KEY,)]
 	assert query(db, "SELECT natural_key FROM medicines") == [(MEDICINE_NATURAL_KEY,)]
