@@ -5,7 +5,8 @@ import type { ProviderRecord } from '@espoem/proxyloom-contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startFixtureServer, type FixtureServer } from '../fixtures/server.js';
 import { startTestUpstream, type TestUpstream } from '../fixtures/upstream-proxy.js';
-import { crawlNrpzs, type CrawlSummary } from './crawler.js';
+import { crawlSource, type CrawlSummary } from './crawler.js';
+import { NRPZS_SOURCE } from './nrpzs.js';
 import { createRecordValidator } from './record-validator.js';
 import { startRotator, type RunningRotator } from './rotator-runtime.js';
 
@@ -33,7 +34,7 @@ describe('crawler through the rotator and a proxy upstream pool', () => {
 			ROTATOR_ALLOW_PRIVATE_TARGETS: 'true',
 			ROTATOR_RATE: `127.0.0.1=${RATE_PER_SECOND}/s`,
 		});
-		summary = await crawlNrpzs({
+		summary = await crawlSource(NRPZS_SOURCE, {
 			startUrl: `${fixture.origin}/poskytovatele/`,
 			proxyUrl: rotator.url,
 			maxRecords: 100,
@@ -133,7 +134,7 @@ describe('crawler with a sink that always fails', () => {
 			ROTATOR_ALLOW_PRIVATE_TARGETS: 'true',
 			ROTATOR_RATE: '127.0.0.1=50/s',
 		});
-		summary = await crawlNrpzs({
+		summary = await crawlSource(NRPZS_SOURCE, {
 			startUrl: `${fixture.origin}/poskytovatele/`,
 			proxyUrl: rotator.url,
 			maxRecords: 100,

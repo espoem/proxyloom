@@ -1,13 +1,26 @@
 import { CheerioCrawler, ProxyConfiguration, Session, SessionPool } from '@crawlee/cheerio';
 import { ImpitHttpClient } from '@crawlee/impit-client';
-import type { ProviderRecord } from '@espoem/proxyloom-contracts';
 import { formatSafeError } from '@proxyloom/rotator';
-import { DETAIL_LINK_SELECTOR, extractProviderCandidate, LIST_LINK_SELECTOR } from './nrpzs.js';
+import type { CheerioAPI } from 'cheerio';
 import type { RecordValidation } from './record-validator.js';
 
+/** What the crawler needs to know about one Source: where its links are and how to read a detail page. */
+export interface SourceAdapter {
+	/** For logs only. */
+	readonly name: string;
+	/** The contract a record is validated against, named in the rejection log. */
+	readonly contract: string;
+	/** Links a list page enqueues as detail pages. */
+	readonly detailLinkSelector: string;
+	/** Links a list page enqueues as further list pages. */
+	readonly listLinkSelector: string;
+	/** Reads a detail page into the shape of the contract, with no promise that it is valid. */
+	extract($: CheerioAPI, pageUrl: string): unknown;
+}
+
 /** Where valid records go. In the Actor this is the default dataset. */
-export interface RecordSink {
-	push(record: ProviderRecord): Promise<void>;
+export interface RecordSink<T> {
+	push(record: T): Promise<void>;
 }
 
 export interface CrawlLogger {
@@ -15,14 +28,14 @@ export interface CrawlLogger {
 	warning(message: string, data?: Record<string, unknown>): void;
 }
 
-export interface CrawlOptions {
-	/** First list page of the Source. */
+export interface CrawlOptions<T> {
+	/** First list page of the Source. Only its host is crawled. */
 	readonly startUrl: string;
 	/** The rotator's loopback URL. Every request, `robots.txt` included, goes through it. */
 	readonly proxyUrl: string;
 	readonly maxRecords: number;
-	readonly validate: (candidate: unknown) => RecordValidation;
-	readonly sink: RecordSink;
+	readonly validate: (candidate: unknown) => RecordValidation<T>;
+	readonly sink: RecordSink<T>;
 	readonly logger: CrawlLogger;
 	/** Identifies the crawler to the Source. */
 	readonly userAgent: string;
@@ -45,8 +58,8 @@ export interface CrawlSummary {
 const LABEL_LIST = 'LIST';
 const LABEL_DETAIL = 'DETAIL';
 
-/** Crawls the NRPZS provider list and detail pages, validates each record and pushes the valid ones. */
-export async function crawlNrpzs(options: CrawlOptions): Promise<CrawlSummary> {
+/** Crawls one Source's list and detail pages, validates each record and pushes the valid ones. */
+export async function crawlSource<T>(source: SourceAdapter, options: CrawlOptions<T>): Promise<CrawlSummary> {
 	const { startUrl, proxyUrl, maxRecords, validate, sink, logger, userAgent } = options;
 	let recordsPushed = 0;
 	let recordsInvalid = 0;
@@ -89,14 +102,14 @@ export async function crawlNrpzs(options: CrawlOptions): Promise<CrawlSummary> {
 				return;
 			}
 			if (request.label === LABEL_DETAIL) {
-				const result = validate(extractProviderCandidate($));
+				const result = validate(source.extract($, request.url));
 				if (result.valid) {
 					await sink.push(result.record);
 					recordsPushed += 1;
 				} else {
 					recordsInvalid += 1;
 					// Paths and rules only: a rejected value may be personal data or a secret.
-					logger.warning('Record rejected by provider.record.v1', {
+					logger.warning(`Record rejected by ${source.contract}`, {
 						url: new URL(request.url).pathname,
 						issues: result.issues,
 					});
@@ -105,8 +118,8 @@ export async function crawlNrpzs(options: CrawlOptions): Promise<CrawlSummary> {
 				return;
 			}
 			log.debug('List page');
-			await enqueueLinks({ selector: DETAIL_LINK_SELECTOR, label: LABEL_DETAIL });
-			await enqueueLinks({ selector: LIST_LINK_SELECTOR, label: LABEL_LIST });
+			await enqueueLinks({ selector: source.detailLinkSelector, label: LABEL_DETAIL });
+			await enqueueLinks({ selector: source.listLinkSelector, label: LABEL_LIST });
 			requestsSucceeded += 1;
 		},
 		failedRequestHandler({ request }, error) {
@@ -124,7 +137,7 @@ export async function crawlNrpzs(options: CrawlOptions): Promise<CrawlSummary> {
 	} finally {
 		options.signal?.removeEventListener('abort', stopOnAbort);
 	}
-	logger.info('Crawl finished', {
+	logger.info(`Crawl of ${source.name} finished`, {
 		recordsPushed,
 		recordsInvalid,
 		requestsFailed,

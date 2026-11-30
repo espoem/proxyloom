@@ -34,6 +34,8 @@ services:
       start_period: 2s
 
   # The tinyproxy containers resolve this service by name, so the crawl starts at http://fixture:8080/poskytovatele/.
+  # The second alias is the EMA site: the fixture serves EMA for the host name ema-fixture, and the rotator limits the
+  # two host names separately. Start the EMA crawl at http://ema-fixture:8080/en/medicines/human/EPAR/.
   fixture:
     # docker.io/library/node:26.13.1-alpine. Node runs the TypeScript server directly (type stripping).
     image: docker.io/library/node@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5
@@ -42,6 +44,10 @@ services:
       FIXTURE_HOST: 0.0.0.0
       FIXTURE_PORT: "8080"
       FIXTURE_RECORD_REQUESTS: "true"
+    networks:
+      default:
+        aliases:
+          - ema-fixture
     volumes:
       - ./apps/actor/fixtures:/fixture:ro
     ports:

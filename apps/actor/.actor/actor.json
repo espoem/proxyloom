@@ -1,8 +1,8 @@
 {
 	"actorSpecification": 1,
-	"name": "proxyloom-nrpzs",
-	"title": "proxyloom NRPZS crawler",
-	"description": "Crawls the NRPZS provider list and detail pages through the proxyloom rotator and pushes records that validate against provider.record.v1.",
+	"name": "proxyloom-crawler",
+	"title": "proxyloom crawler",
+	"description": "Crawls the NRPZS provider list and detail pages and, optionally, the EMA EPAR pages through the proxyloom rotator, and pushes records that validate against provider.record.v1 and medicine.record.v1.",
 	"version": "0.0",
 	"buildTag": "latest",
 	"input": "./input_schema.json",

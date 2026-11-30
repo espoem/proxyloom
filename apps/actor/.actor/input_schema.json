@@ -1,5 +1,5 @@
 {
-	"title": "proxyloom NRPZS crawler input",
+	"title": "proxyloom crawler input",
 	"type": "object",
 	"schemaVersion": 1,
 	"properties": {
@@ -10,10 +10,17 @@
 			"editor": "textfield",
 			"prefill": "http://fixture:8080/poskytovatele/"
 		},
+		"emaStartUrl": {
+			"title": "First EMA EPAR list page (optional)",
+			"type": "string",
+			"description": "URL of the first EMA EPAR list page. When set, the run also crawls EMA, as a second host with its own rate limit (hostRates must list that host). robots.txt of the host is honoured. Records go to the same dataset and are told apart by product_number.",
+			"editor": "textfield",
+			"prefill": "http://ema-fixture:8080/en/medicines/human/EPAR/"
+		},
 		"maxRecords": {
 			"title": "Maximum records",
 			"type": "integer",
-			"description": "The crawl stops after this many valid records.",
+			"description": "Each crawl stops after this many valid records. NRPZS and EMA count separately.",
 			"default": 1000,
 			"minimum": 1,
 			"maximum": 100000
@@ -21,8 +28,8 @@
 		"hostRates": {
 			"title": "Per-host rate limits",
 			"type": "string",
-			"description": "Rotator rate limits as `host=rate/unit[:burst=N]`, comma separated, units s, m or h. Example: nrpzs.uzis.cz=1/s",
-			"default": "nrpzs.uzis.cz=1/s",
+			"description": "Rotator rate limits as `host=rate/unit[:burst=N]`, comma separated, units s, m or h. Each Source has an entry of its own. Example: nrpzs.uzis.cz=1/s,www.ema.europa.eu=10/m:burst=1",
+			"default": "nrpzs.uzis.cz=1/s,www.ema.europa.eu=10/m:burst=1",
 			"editor": "textfield"
 		}
 	},

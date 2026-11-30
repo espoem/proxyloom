@@ -1,3 +1,4 @@
+import { parseHostRates } from '@proxyloom/rotator';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_HOST_RATES, parseActorInput } from './input.js';
 
@@ -39,6 +40,60 @@ describe('parseActorInput', () => {
 		['null input', null],
 	])('rejects %s', (_name, raw) => {
 		expect(() => parseActorInput(raw)).toThrow(RangeError);
+	});
+
+	describe('emaStartUrl', () => {
+		const startUrl = 'https://nrpzs.uzis.cz/';
+		const emaStartUrl = 'https://www.ema.europa.eu/en/medicines/human/EPAR';
+
+		it('is optional and is left out of the result when absent', () => {
+			expect(parseActorInput({ startUrl })).not.toHaveProperty('emaStartUrl');
+		});
+
+		it('is accepted with the default rates, which give EMA a limit of its own', () => {
+			const input = parseActorInput({ startUrl, emaStartUrl });
+			expect(input.emaStartUrl).toBe(emaStartUrl);
+			expect(parseHostRates(input.hostRates).get('nrpzs.uzis.cz')).not.toEqual(
+				parseHostRates(input.hostRates).get('www.ema.europa.eu'),
+			);
+		});
+
+		it('is accepted with explicit rates that list its host, in any letter case', () => {
+			expect(
+				parseActorInput({ startUrl, emaStartUrl, hostRates: 'nrpzs.uzis.cz=1/s,WWW.EMA.EUROPA.EU=1/m' }).hostRates,
+			).toBe('nrpzs.uzis.cz=1/s,WWW.EMA.EUROPA.EU=1/m');
+		});
+
+		it('is refused when the rates have no entry for its host, so EMA never runs at the default rate', () => {
+			expect(() => parseActorInput({ startUrl, emaStartUrl, hostRates: 'nrpzs.uzis.cz=1/s' })).toThrow(
+				/emaStartUrl.*hostRates/s,
+			);
+		});
+
+		it.each([
+			['a file: URL', 'file:///etc/passwd'],
+			['a javascript: URL', 'javascript:alert(1)'],
+			['a non-URL', 'ema'],
+			['a C0 control', 'https://www.ema.europa.eu/\u0001'],
+			['a C1 control', 'https://www.ema.europa.eu/\u0085'],
+			['a DEL', 'https://www.ema.europa.eu/\u007f'],
+			['a trailing newline', 'https://www.ema.europa.eu/\n'],
+			['a leading space', ' https://www.ema.europa.eu/'],
+			['a number', 5],
+			['null', null],
+		])('rejects %s', (_name, value) => {
+			expect(() => parseActorInput({ startUrl, emaStartUrl: value })).toThrow(RangeError);
+		});
+
+		it('reports a malformed hostRates as an input error, not as a missing EMA rate', () => {
+			expect(() => parseActorInput({ startUrl, emaStartUrl, hostRates: 'not-a-rate' })).toThrow(RangeError);
+		});
+
+		it('does not echo the rejected value', () => {
+			expect(() => parseActorInput({ startUrl, emaStartUrl: 'ftp://user:secret@host/' })).toThrow(
+				expect.objectContaining({ message: expect.not.stringContaining('secret') }),
+			);
+		});
 	});
 
 	it('accepts several valid host rates', () => {
