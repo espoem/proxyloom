@@ -3,7 +3,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { MedicineRecord, ProviderRecord } from '@espoem/proxyloom-contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { startFixtureServer, type FixtureServer, type RecordedRequest } from '../fixtures/server.js';
+import { arrivalsRelativeToFirst, firstEarlyRequest } from '../fixtures/gcra-schedule.js';
+import { startFixtureServer, type FixtureServer } from '../fixtures/server.js';
 import { startTestUpstream, type TestUpstream } from '../fixtures/upstream-proxy.js';
 import { crawlSource, type CrawlSummary } from './crawler.js';
 import { EMA_SOURCE } from './ema.js';
@@ -14,12 +15,6 @@ import { startRotator, type RunningRotator } from './rotator-runtime.js';
 // The rotator limits per host name, so the one fixture server plays two hosts: NRPZS as 127.0.0.1 and EMA as localhost.
 const NRPZS_RATE_PER_SECOND = 10;
 const EMA_RATE_PER_SECOND = 2;
-const GAP_TOLERANCE_MS = 40;
-
-function minGap(requests: readonly RecordedRequest[]): number {
-	const arrivals = requests.map((request) => request.atMs).toSorted((a, b) => a - b);
-	return Math.min(...arrivals.slice(1).map((time, index) => time - (arrivals[index] ?? 0)));
-}
 
 describe('EMA crawl through the rotator, next to NRPZS, with a limit of its own', () => {
 	let fixture: FixtureServer;
@@ -134,12 +129,15 @@ describe('EMA crawl through the rotator, next to NRPZS, with a limit of its own'
 		}
 	});
 
-	it('spaces the requests of each host by that host own emission interval', () => {
+	it('releases no request of a host before that host own emission schedule allows', () => {
 		const nrpzs = fixture.requests.filter((request) => request.host === '127.0.0.1');
 		const ema = fixture.requests.filter((request) => request.host === 'localhost');
-		expect(minGap(nrpzs)).toBeGreaterThanOrEqual(1_000 / NRPZS_RATE_PER_SECOND - GAP_TOLERANCE_MS);
-		expect(minGap(ema)).toBeGreaterThanOrEqual(1_000 / EMA_RATE_PER_SECOND - GAP_TOLERANCE_MS);
-		// The EMA limit is the stricter one, so a gap below it proves the hosts were not sharing one limit.
-		expect(minGap(nrpzs)).toBeLessThan(1_000 / EMA_RATE_PER_SECOND);
+		expect(firstEarlyRequest(nrpzs, 1_000 / NRPZS_RATE_PER_SECOND)).toBeUndefined();
+		expect(firstEarlyRequest(ema, 1_000 / EMA_RATE_PER_SECOND)).toBeUndefined();
+		// The EMA schedule is the slower one: NRPZS finishing its whole crawl inside the span the same number of EMA
+		// requests needs proves the hosts were not sharing one limit. Lateness cannot reverse that by a factor of five.
+		const emaSpan = arrivalsRelativeToFirst(ema).at(-1) ?? 0;
+		const nrpzsSpan = arrivalsRelativeToFirst(nrpzs).at(-1) ?? 0;
+		expect(nrpzsSpan).toBeLessThan(emaSpan);
 	});
 });
