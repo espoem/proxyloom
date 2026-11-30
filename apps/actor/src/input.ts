@@ -3,7 +3,7 @@ import * as z from 'zod/mini';
 
 /**
  * Used when the run supplies no `hostRates`. Each Source has a limit of its own: one request per second to NRPZS,
- * and one every six seconds to EMA, which has no open-data licence for bulk crawling and so gets the gentler rate.
+ * and one every six seconds to EMA, whose EPAR list is small and which is crawled politely by default.
  */
 export const DEFAULT_HOST_RATES = 'nrpzs.uzis.cz=1/s,www.ema.europa.eu=10/m:burst=1';
 

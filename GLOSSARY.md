@@ -52,3 +52,11 @@ The domain language of proxyloom. Code, APIs, events, and docs use these terms w
 - **Crawl time**: the `crawled_at` the Actor stamps on a batch, shared by every record of one run.
 - **Outbox**: the `outbox` table in which the normalizer writes `provider.upserted` events in the same transaction as the state change, and marks them sent after EventBridge accepts them.
 - **Trusted proxy hops**: the number of reverse proxies whose `X-Forwarded-For` entry the ingest service believes; 0 ignores the header.
+
+- **EMA**: the European Medicines Agency, the second Source. The Actor reads its EPAR pages; the EMA legal notice allows reproduction provided the source is acknowledged.
+- **EPAR**: the European public assessment report page of one centrally authorised medicine on the EMA site, the page the Actor turns into one medicine record.
+- **Product number**: the EMA identifier of a centrally authorised medicine, `EMEA/H/C/NNNNNN` (six digits, never all zeros). It is the natural key of a medicine, written `ema:<product number>`.
+- **Medicine record**: the normalized `medicine.record.v1` record of one EPAR page; its upsert emits `medicine.upserted.v1`.
+- **Source acknowledgement**: the structured `acknowledgement` (`source`, `licence`, `notice_url`, `credited_to`, each a fixed enum value) stored with every record and event, so a consumer can render the credit the Source's licence requires: the EMA legal notice for EMA, CC BY 4.0 for NRPZS.
+- **Host limit**: the rotator's rate for one host name. NRPZS and EMA have entries of their own in `hostRates`, and an `emaStartUrl` without one is an input error.
+- **Detail type**: the EventBridge `detail-type` of an outbox event (`provider.upserted` or `medicine.upserted`), stored in `outbox.detail_type`, which consumers filter on.

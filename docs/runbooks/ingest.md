@@ -21,7 +21,7 @@ Every run creates resources with names unique to it (the file lists them as `KEY
 
 ## 2. Migrate the database
 
-The normalizer never issues DDL. Apply the migrations once per deploy; concurrent migrators are serialized by an advisory lock.
+The normalizer never issues DDL. Apply the migrations once per deploy; concurrent migrators are serialized by an advisory lock. `0001` creates the provider tables; `0002` adds the EMA medicine tables, the NRPZS acknowledgement column and the outbox `detail_type`, all additively.
 
 ```sh
 DATABASE_URL=postgresql://proxyloom:proxyloom@localhost:${PG_PORT:-5433}/proxyloom \
@@ -47,6 +47,31 @@ curl -sS -X POST http://127.0.0.1:8080/ingest -H "x-ingest-token: ${INGEST_TOKEN
   -d '{"crawled_at":"2026-11-29T10:00:00+00:00","records":[{"ico":"27082512","place_of_care_id":"P1","name":"Nemocnice","provider_type":"nemocnice","specialties":["interní"],"address":{"region":"Hlavní město Praha","district":"Praha","municipality":"Praha","postal_code":"15000"}}]}'
 ```
 
+### EMA medicines
+
+EMA records go to their own route, `POST /ingest/medicines`, with the same token, batch shape, limits and rate-limit bucket. A batch holds `medicine.record.v1` records, each with its `acknowledgement`. With the service from the previous step running, from another terminal:
+
+```sh
+INGEST_TOKEN=dev-ingest-token
+curl -sS -X POST http://127.0.0.1:8080/ingest/medicines -H "x-ingest-token: ${INGEST_TOKEN}" -H 'content-type: application/json' \
+  -d '{"crawled_at":"2026-11-29T10:00:00+00:00","records":[{"product_number":"EMEA/H/C/004174","name":"Ozempic","active_substance":"semaglutide","authorisation_status":"authorised","authorised_on":"2018-02-08","marketing_authorisation_holder":"Novo Nordisk A/S","epar_url":"https://www.ema.europa.eu/en/medicines/human/EPAR/ozempic","acknowledgement":{"source":"ema","licence":"EMA legal notice","notice_url":"https://www.ema.europa.eu/en/about-us/legal-notice","credited_to":"European Medicines Agency"}}]}'
+```
+
+It answers `{"accepted":1,...}`. A batch that fails the contract (a trailing newline or an all-zero product number, a missing or foreign `acknowledgement`, an NRPZS record) gets a fixed 400 problem and emits nothing. The ingested event is `cz.espoem.proxyloom.medicine.record.ingested.v1` with detail type `medicine.record.ingested`. Read it from the queue the bootstrap created:
+
+```sh
+set -a && . "${TMPDIR:-/tmp}/proxyloom-ingest.env" && set +a
+AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test AWS_DEFAULT_REGION=eu-north-1 \
+  aws --endpoint-url http://localhost:${FLOCI_PORT} sqs receive-message --queue-url "${MAIN_QUEUE_URL}" \
+  --wait-time-seconds 5 --query 'Messages[0].Body' --output text | grep -o '"detail-type":"[^"]*"'
+```
+
+It prints `"detail-type":"medicine.record.ingested"`. After the normalizer has upserted the record, the outbox event leaves with detail type `medicine.upserted`; consumers filter on that or on the event `type` (ADR 6). Check the schema the migration made:
+
+```sh
+podman exec ingest-postgres psql -U proxyloom -d proxyloom -c '\d medicines' -c 'SELECT version FROM schema_migrations ORDER BY version'
+```
+
 Behind a reverse proxy, set `TRUSTED_PROXY_HOPS` to the number of trusted proxies so the rate limit keys on the address the nearest proxy appended to `X-Forwarded-For`. The default 0 ignores the header. Bodies over `MAX_BODY_BYTES` (default 200000) get 413.
 
 ## 4. Build and smoke-test the image
@@ -65,6 +90,8 @@ mise exec -- pnpm nx run ingest:test
 mise exec -- pnpm nx run normalizer:test
 mise exec -- pnpm nx run normalizer:integration
 ```
+
+The integration target covers both Sources: the NRPZS invariants and the same ones for EMA medicines (ordering, hash no-op, versions, outbox, the key constraints in the database), the `0002` migration over seeded legacy rows, and the pipeline from `/ingest/medicines` through floci to `medicine.upserted`.
 
 The integration target uses Testcontainers (Postgres 18 and floci). With Podman on macOS export `DOCKER_HOST=unix://$(podman machine inspect --format '{{.ConnectionInfo.PodmanSocket.Path}}')` and `TESTCONTAINERS_RYUK_DISABLED=true` first; it picks its own free ports.
 
