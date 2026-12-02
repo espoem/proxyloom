@@ -13,7 +13,15 @@ import zipfile
 from collections.abc import Iterator
 from typing import IO
 
-from proxyloom_accuracy_eval.ground_truth_format import CONTROL, GroundTruthFormatError, ParseStats
+from proxyloom_accuracy_eval.ground_truth_format import (
+	CONTROL as CONTROL,
+)
+from proxyloom_accuracy_eval.ground_truth_format import (
+	GroundTruthFormatError as GroundTruthFormatError,
+)
+from proxyloom_accuracy_eval.ground_truth_format import (
+	ParseStats as ParseStats,
+)
 
 PRODUCT_NUMBER_COLUMN = "EMA product number"
 NAME_COLUMN = "Name of medicine"

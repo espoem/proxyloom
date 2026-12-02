@@ -19,7 +19,7 @@ from proxyloom_contracts.accuracy import (
 	accuracy_evaluated_dataschema,
 )
 from proxyloom_contracts.acknowledgement import EMA_ACKNOWLEDGEMENT, NRPZS_ACKNOWLEDGEMENT
-from proxyloom_runtime.contracts import contracts_version
+from proxyloom_runtime.contracts import contracts_version as contracts_version
 from proxyloom_runtime.eventbridge import put_events_checked
 
 CLOUD_EVENT_SOURCE = "https://proxyloom/accuracy-eval"

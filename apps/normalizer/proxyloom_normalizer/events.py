@@ -16,7 +16,7 @@ from proxyloom_contracts.events import (
 from proxyloom_contracts.medicine import MedicineRecord
 from proxyloom_contracts.provider import ProviderRecord
 from proxyloom_contracts.types import SourceAttribution
-from proxyloom_runtime.contracts import contracts_version
+from proxyloom_runtime.contracts import contracts_version as contracts_version
 
 SOURCE = "https://proxyloom/normalizer"
 

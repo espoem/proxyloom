@@ -13,7 +13,15 @@ import re
 from collections.abc import Iterator
 from typing import IO, Any
 
-from proxyloom_accuracy_eval.ground_truth_format import CONTROL, GroundTruthFormatError, ParseStats
+from proxyloom_accuracy_eval.ground_truth_format import (
+	CONTROL as CONTROL,
+)
+from proxyloom_accuracy_eval.ground_truth_format import (
+	GroundTruthFormatError as GroundTruthFormatError,
+)
+from proxyloom_accuracy_eval.ground_truth_format import (
+	ParseStats as ParseStats,
+)
 from proxyloom_contracts.types import validate_ico
 
 ICO_COLUMN = "poskytovatel_ICO"
