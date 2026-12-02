@@ -107,6 +107,8 @@ jobs:
         run: uv sync --all-packages --frozen --no-build
       - name: Validate proxyloom committed example events
         run: uv run --no-sync python packages/contracts/scripts/validate_examples.py --valid-dir packages/contracts/examples/provider.upserted.v1/valid --invalid-dir packages/contracts/examples/provider.upserted.v1/invalid
+      - name: Validate proxyloom committed medicine example events
+        run: uv run --no-sync python packages/contracts/scripts/validate_examples.py --schema packages/contracts/schema/medicine.upserted.v1.json --valid-dir packages/contracts/examples/medicine.upserted.v1/valid --invalid-dir packages/contracts/examples/medicine.upserted.v1/invalid
       - name: Validate teleward consumer example events
         env:
           GH_TOKEN: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && secrets.GITHUB_TOKEN || '' }}

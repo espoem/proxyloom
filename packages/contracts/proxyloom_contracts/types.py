@@ -1,6 +1,6 @@
 """Shared value types and attribution models for proxyloom contracts."""
 
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import AfterValidator, AnyHttpUrl, AnyUrl, AwareDatetime, BaseModel, ConfigDict, Field, TypeAdapter
 
@@ -77,18 +77,44 @@ def _validate_http_url(value: str) -> str:
 
 _HTTP_URL: TypeAdapter[AnyHttpUrl] = TypeAdapter(AnyHttpUrl)
 
-# An http or https URL kept as the raw validated string. Pydantic's own URL types lowercase hosts, apply IDNA and
-# percent-encode, so a producer and a consumer would hold different strings; schemes such as javascript:, data: and
-# file: are refused.
-HttpUrlStr = Annotated[
-	str,
-	Field(
-		max_length=2048,
-		pattern=rf"^https?://[^\s{_CONTROLS}]+$",
-		json_schema_extra={"format": "uri", "pattern": rf"^https?://[^\s{_CONTROLS}]+(?![\s\S])"},
-	),
-	AfterValidator(_validate_http_url),
-]
+# The authority of an http(s) URL as the schema states it: optional userinfo, a required host and an optional port of
+# at most 65535. The model uses the same pattern, and `AnyHttpUrl` still parses the result, so a URL the schema accepts
+# is one the model accepts. No character class here admits whitespace or a control.
+_URL_BLOCKED = rf"\s{_CONTROLS}"
+# Any host the URL grammar allows (what `HttpUrlStr` accepts, including international names as given).
+_URL_ANY_HOST = rf"[^/?#@:\[\]{_URL_BLOCKED}]+"
+# A host name of letters, digits and hyphens in dot-separated labels (an IPv4 address is such a name). `%` and every
+# other character is excluded, so the schema, the model and Ajv refuse the same hosts; write an international name
+# in punycode (`xn--...`).
+_URL_LDH_HOST = r"[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)*\.?"
+_URL_PORT = r"(?::(?:[0-9]{1,4}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?"
+_URL_REST = rf"(?:[/?#][^{_URL_BLOCKED}]*)?"
+
+
+def _http_url_str(host: str) -> Any:
+	r"""An http or https URL kept as the raw validated string, with the host grammar `host`.
+
+	A bracketed IPv6 literal is always allowed.
+	Pydantic's own URL types lowercase hosts, apply IDNA and percent-encode, so a producer and a consumer would hold
+	different strings; schemes such as javascript:, data: and file: are refused. The model's pattern uses `$` (end of
+	string in Pydantic's regex); the schema's uses `(?![\s\S])`.
+	"""
+	authority = rf"(?:[^/?#@{_URL_BLOCKED}]*@)?(?:\[[0-9A-Fa-f:.]+\]|{host}){_URL_PORT}"
+	return Annotated[
+		str,
+		Field(
+			max_length=2048,
+			pattern=rf"^https?://{authority}{_URL_REST}$",
+			json_schema_extra={"format": "uri", "pattern": rf"^https?://{authority}{_URL_REST}(?![\s\S])"},
+		),
+		AfterValidator(_validate_http_url),
+	]
+
+
+# A URL with any host `AnyHttpUrl` accepts (the provider website, as in contracts 0.1.0).
+HttpUrlStr = _http_url_str(_URL_ANY_HOST)
+# A URL whose host is a plain LDH name, an IPv4 address or a bracketed IPv6 literal (the EPAR page URL).
+LdhHttpUrlStr = _http_url_str(_URL_LDH_HOST)
 
 NaturalKey = Annotated[
 	str,
@@ -102,7 +128,7 @@ ContentHash = Annotated[
 	str,
 	Field(
 		pattern=r"^sha256:[0-9a-f]{64}$",
-		description="Lowercase SHA-256 hex digest of the canonical normalized provider payload.",
+		description="Lowercase SHA-256 hex digest of the canonical normalized record (a provider or a medicine).",
 	),
 ]
 

@@ -39,7 +39,7 @@
 		"validate-examples": {
 			"executor": "@nxlv/python:run-commands",
 			"options": {
-				"command": "uv run --no-sync python scripts/validate_examples.py --valid-dir examples/provider.upserted.v1/valid --invalid-dir examples/provider.upserted.v1/invalid",
+				"command": "uv run --no-sync python scripts/validate_examples.py --valid-dir examples/provider.upserted.v1/valid --invalid-dir examples/provider.upserted.v1/invalid && uv run --no-sync python scripts/validate_examples.py --schema schema/medicine.upserted.v1.json --valid-dir examples/medicine.upserted.v1/valid --invalid-dir examples/medicine.upserted.v1/invalid",
 				"cwd": "{projectRoot}"
 			},
 			"cache": true

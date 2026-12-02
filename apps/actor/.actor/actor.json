@@ -1,8 +1,8 @@
 {
 	"actorSpecification": 1,
-	"name": "proxyloom-nrpzs",
-	"title": "proxyloom NRPZS crawler",
-	"description": "Crawls the NRPZS provider list and detail pages through the proxyloom rotator and pushes records that validate against provider.record.v1.",
+	"name": "proxyloom-crawler",
+	"title": "proxyloom crawler",
+	"description": "Crawls the NRPZS provider list and detail pages and, optionally, the EMA EPAR pages through the proxyloom rotator, and pushes records that validate against provider.record.v1 and medicine.record.v1.",
 	"version": "0.0",
 	"buildTag": "latest",
 	"input": "./input_schema.json",
@@ -10,10 +10,10 @@
 	"storages": {
 		"dataset": {
 			"actorSpecification": 1,
-			"title": "NRPZS places of care",
+			"title": "NRPZS places of care and EMA medicines",
 			"views": {
 				"places": {
-					"title": "Places of care",
+					"title": "NRPZS places of care",
 					"transformation": {
 						"fields": ["ico", "place_of_care_id", "name", "provider_type", "specialties", "address"]
 					},
@@ -35,6 +35,44 @@
 							"provider_type": {
 								"label": "Type",
 								"format": "text"
+							}
+						}
+					}
+				},
+				"medicines": {
+					"title": "EMA medicines",
+					"transformation": {
+						"fields": [
+							"product_number",
+							"name",
+							"active_substance",
+							"authorisation_status",
+							"marketing_authorisation_holder",
+							"epar_url"
+						]
+					},
+					"display": {
+						"component": "table",
+						"properties": {
+							"product_number": {
+								"label": "Product number",
+								"format": "text"
+							},
+							"name": {
+								"label": "Name",
+								"format": "text"
+							},
+							"active_substance": {
+								"label": "Active substance",
+								"format": "text"
+							},
+							"authorisation_status": {
+								"label": "Status",
+								"format": "text"
+							},
+							"epar_url": {
+								"label": "EPAR",
+								"format": "link"
 							}
 						}
 					}

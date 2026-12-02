@@ -16,7 +16,14 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from proxyloom_contracts import ProviderRecord, ProviderUpsertedData, ProviderUpsertedEvent
+from proxyloom_contracts import (
+	MedicineRecord,
+	MedicineUpsertedData,
+	MedicineUpsertedEvent,
+	ProviderRecord,
+	ProviderUpsertedData,
+	ProviderUpsertedEvent,
+)
 
 DRAFT_2020_12 = "https://json-schema.org/draft/2020-12/schema"
 SCHEMA_ID_BASE = "https://raw.githubusercontent.com/espoem/proxyloom/main/packages/contracts/schema"
@@ -53,6 +60,21 @@ CONTRACTS: tuple[ContractSpec, ...] = (
 		stem="provider.upserted.v1",
 		model=ProviderUpsertedEvent,
 		ts_const_name="providerUpsertedV1Schema",
+	),
+	ContractSpec(
+		stem="medicine.record.v1",
+		model=MedicineRecord,
+		ts_const_name="medicineRecordV1Schema",
+	),
+	ContractSpec(
+		stem="medicine.upserted.data.v1",
+		model=MedicineUpsertedData,
+		ts_const_name="medicineUpsertedDataV1Schema",
+	),
+	ContractSpec(
+		stem="medicine.upserted.v1",
+		model=MedicineUpsertedEvent,
+		ts_const_name="medicineUpsertedV1Schema",
 	),
 )
 

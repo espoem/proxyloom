@@ -1,7 +1,7 @@
 [project]
 name = "proxyloom-ingest"
 version = "0.0.0"
-description = "FastAPI ingest service for provider.record.v1 batches."
+description = "FastAPI ingest service for NRPZS provider and EMA medicine record batches."
 requires-python = ">=3.15"
 dependencies = [
 	"fastapi==0.165.0",

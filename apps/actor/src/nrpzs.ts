@@ -1,38 +1,12 @@
 import type { CheerioAPI } from 'cheerio';
-
-/** Links a list page enqueues as detail pages. */
-export const DETAIL_LINK_SELECTOR = 'a.detail';
-
-/** Links a list page enqueues as further list pages: the next page and the internal export that robots.txt disallows. */
-export const LIST_LINK_SELECTOR = 'a[rel="next"], a.export';
+import type { SourceAdapter } from './crawler.js';
+import { field, items, setIfPresent, squash } from './page-fields.js';
 
 /** What the extractor hands to the validator: the shape of `ProviderRecord`, with no promise that it is valid. */
 export type ProviderCandidate = Record<string, unknown>;
 
-function field($: CheerioAPI, name: string): string {
-	return squash($(`[data-field="${name}"]`).first().text());
-}
-
 function part($: CheerioAPI, name: string): string {
 	return squash($(`[data-part="${name}"]`).first().text());
-}
-
-function items($: CheerioAPI, name: string): string[] {
-	return $(`[data-field="${name}"] li`)
-		.map((_, element) => squash($(element).text()))
-		.get();
-}
-
-/** Collapses every whitespace run (including NBSP) to one space and trims. A blank value comes back as `''`. */
-function squash(text: string): string {
-	return text.replace(/\s+/g, ' ').trim();
-}
-
-/** Sets `key` only when `value` is not blank, so an absent optional field is omitted rather than `null`. */
-function setIfPresent(target: Record<string, unknown>, key: string, value: string): void {
-	if (value !== '') {
-		target[key] = value;
-	}
 }
 
 function coordinate(raw: string | undefined): number | string {
@@ -82,3 +56,12 @@ export function extractProviderCandidate($: CheerioAPI): ProviderCandidate {
 	}
 	return candidate;
 }
+
+export const NRPZS_SOURCE: SourceAdapter = {
+	name: 'NRPZS',
+	contract: 'provider.record.v1',
+	detailLinkSelector: 'a.detail',
+	// The next page and the internal export that robots.txt disallows.
+	listLinkSelector: 'a[rel="next"], a.export',
+	extract: ($) => extractProviderCandidate($),
+};

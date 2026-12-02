@@ -36,14 +36,6 @@
 				"cwd": "{workspaceRoot}"
 			},
 			"cache": true
-		},
-		"integration": {
-			"executor": "@nxlv/python:run-commands",
-			"options": {
-				"command": "uv run --no-sync pytest tests -m integration",
-				"cwd": "{projectRoot}"
-			},
-			"cache": false
 		}
 	},
 	"tags": ["lang:python", "scope:ingest"]

@@ -1,15 +1,21 @@
-"""Build the provider.upserted.v1 CloudEvent that the outbox carries."""
+"""Build the provider.upserted.v1 and medicine.upserted.v1 CloudEvents that the outbox carries."""
 
 from datetime import datetime
 from functools import cache
 from importlib.metadata import version as installed_version
 
+from proxyloom_contracts.acknowledgement import NRPZS_ACKNOWLEDGEMENT
 from proxyloom_contracts.events import (
+	MEDICINE_UPSERTED_V1_TYPE,
 	PROVIDER_UPSERTED_V1_TYPE,
+	MedicineUpsertedData,
+	MedicineUpsertedEvent,
 	ProviderUpsertedData,
 	ProviderUpsertedEvent,
+	medicine_upserted_dataschema,
 	provider_upserted_dataschema,
 )
+from proxyloom_contracts.medicine import MedicineRecord
 from proxyloom_contracts.provider import ProviderRecord
 from proxyloom_contracts.types import SourceAttribution
 
@@ -51,5 +57,34 @@ def build_upserted_event(
 				licence="CC BY 4.0",
 				retrieved_at=observed_at,
 			),
+			acknowledgement=NRPZS_ACKNOWLEDGEMENT,
+		),
+	)
+
+
+def build_medicine_upserted_event(
+	*,
+	event_id: str,
+	natural_key: str,
+	version: int,
+	content_hash: str,
+	record: MedicineRecord,
+	observed_at: datetime,
+	traceparent: str | None,
+) -> MedicineUpsertedEvent:
+	"""Construct and thereby validate the event against the published contract model."""
+	return MedicineUpsertedEvent(
+		id=event_id,
+		source=SOURCE,
+		type=MEDICINE_UPSERTED_V1_TYPE,
+		time=observed_at,
+		dataschema=medicine_upserted_dataschema(contracts_version()),
+		traceparent=traceparent,
+		data=MedicineUpsertedData(
+			natural_key=natural_key,
+			version=version,
+			content_hash=content_hash,
+			medicine=record,
+			retrieved_at=observed_at,
 		),
 	)

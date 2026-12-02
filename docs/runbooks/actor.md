@@ -1,6 +1,6 @@
 # Actor runbook
 
-How to run the NRPZS Actor locally against the tinyproxy pool and the fixture site, how to test it, and how to build its image. Commands naming `podman` work unchanged with `docker`. Run everything from the repository root unless a step says otherwise.
+How to run the Actor (NRPZS, and EMA as the second Source) locally against the tinyproxy pool and the fixture site, how to test it, and how to build its image. Commands naming `podman` work unchanged with `docker`. Run everything from the repository root unless a step says otherwise.
 
 ```sh
 export MISE_EXEC_AUTO_INSTALL=0
@@ -12,18 +12,24 @@ export MISE_EXEC_AUTO_INSTALL=0
 mise exec -- pnpm nx run-many -t lint typecheck test build -p actor
 ```
 
-`test` runs the unit tests (extraction against the fixture HTML, the record validator's hostile-input table, input and rotator start-up) and the seam test. The seam test crawls the fixture through the rotator and two in-process upstream proxies and asserts the dataset contents, that `robots.txt` was requested and the disallowed path never, that every request carried the upstream's `Via` header, and that the request spacing is at least the GCRA emission interval.
+`test` runs the unit tests (extraction against the fixture HTML of both Sources, both record validators' hostile-input tables, input and rotator start-up) and the seam tests, one for NRPZS and one for EMA next to it. The seam test crawls the fixture through the rotator and two in-process upstream proxies and asserts the dataset contents, that `robots.txt` was requested and the disallowed path never, that every request carried the upstream's `Via` header, and that the request spacing is at least the GCRA emission interval.
 
 ## 2. Start the local stack
 
-`compose.yaml` runs two tinyproxy instances (`127.0.0.1:8881` and `127.0.0.1:8882`) and the fixture site (`127.0.0.1:8090`). The images are pinned by index digest. Override the ports with `TINYPROXY_1_PORT`, `TINYPROXY_2_PORT` and `FIXTURE_PORT`.
+`compose.yaml` runs two tinyproxy instances (`127.0.0.1:8881` and `127.0.0.1:8882`) and the fixture site (`127.0.0.1:8090`). The fixture serves two sites, picked by the host name: `fixture` is NRPZS and its second network alias `ema-fixture` is EMA, so the rotator limits them separately. The images are pinned by index digest. Override the ports with `TINYPROXY_1_PORT`, `TINYPROXY_2_PORT` and `FIXTURE_PORT`.
 
 ```sh
 mise exec -- podman compose up -d --wait
 curl -s -x http://127.0.0.1:8881 http://fixture:8080/robots.txt
 ```
 
-The second command goes through tinyproxy to the fixture by its compose service name and prints the fixture's `robots.txt`, which disallows `/interni/`.
+The second command goes through tinyproxy to the fixture by its compose service name and prints the fixture's `robots.txt`, which disallows `/interni/`. The same server answers as EMA for the host `ema-fixture`:
+
+```sh
+curl -s -x http://127.0.0.1:8881 http://ema-fixture:8080/robots.txt
+```
+
+It prints the EMA `robots.txt`, which disallows `/en/internal/`.
 
 ## 3. Run the Actor with `apify run`
 
@@ -53,6 +59,34 @@ curl -s http://127.0.0.1:8090/__requests | grep -o '"path":"[^"]*"' | sort | uni
 
 The compose health check also requests `/robots.txt` directly, so that path shows more hits than the crawler made, and those hits have no `Via` header.
 
+### Crawl EMA as well
+
+Add `emaStartUrl` to the input and the run crawls the EMA EPAR pages after NRPZS, as a second host with its own rate limit. `hostRates` must have an entry for the EMA host, or the input is refused before the rotator starts. The default rates (`nrpzs.uzis.cz=1/s,www.ema.europa.eu=10/m:burst=1`) are for the real hosts; for the fixture name both aliases. With the stack from section 2 still up and `actor:build` done:
+
+```sh
+cd apps/actor
+rm -rf storage
+mkdir -p storage/key_value_stores/default
+printf '%s\n' '{"startUrl":"http://fixture:8080/poskytovatele/","emaStartUrl":"http://ema-fixture:8080/en/medicines/human/EPAR/","hostRates":"fixture=5/s,ema-fixture=2/s"}' > storage/key_value_stores/default/INPUT.json
+ROTATOR_UPSTREAMS=http://127.0.0.1:8881,http://127.0.0.1:8882 \
+ROTATOR_ALLOW_PRIVATE_TARGETS=true \
+APIFY_CLI_DISABLE_TELEMETRY=1 \
+mise exec -- pnpm dlx apify-cli@1.14.0 run --purge
+grep -l '"product_number"' storage/datasets/default/*.json | wc -l
+grep -l '"ico"' storage/datasets/default/*.json | wc -l
+cat storage/key_value_stores/default/OUTPUT
+cd ../..
+```
+
+The two `grep` counts are `5` and `5`: the default dataset holds both Sources, and an EMA record has `product_number` where an NRPZS record has `ico`. Every EMA record carries its `acknowledgement` (the EMA legal notice and the credit to the European Medicines Agency) and the `epar_url` of its page. `OUTPUT` keeps the NRPZS counts at its top level and the EMA counts under `ema`. Two EPAR fixtures are invalid on purpose (an all-zero product number and an unknown status). The EMA `robots.txt` disallows `/en/internal/`, so the export link on the last list page is skipped and listed in `ema.skippedByRobots`. Check the requests per host and that nothing under `/en/internal/` was fetched:
+
+```sh
+curl -s http://127.0.0.1:8090/__requests | grep -o '"host":"[^":]*"' | sort | uniq -c
+curl -s http://127.0.0.1:8090/__requests | grep -c '/en/internal/'
+```
+
+The first lists the host names the fixture was asked for: `fixture` and `ema-fixture` once per request of each crawl (10 each: `robots.txt`, two list pages and seven EPAR pages), and `127.0.0.1` for the compose health check. The second prints `0`.
+
 ### Environment
 
 | Variable                        | Where                      | Purpose                                                                                                                                          |
@@ -69,7 +103,7 @@ Other `ROTATOR_*` variables are described in [the rotator runbook](rotator.md). 
 
 ## 4. Integration test
 
-`actor:integration` starts two tinyproxy containers and the fixture site on a Testcontainers network, runs the built Actor as a child process (the way `apify run` does) and checks the dataset, the `OUTPUT` summary and the fixture's request log. It also covers the process lifecycle: exit code 1 on a failed start and on invalid input, the Apify `APIFY_PROXY_*` path with a password that must not appear in the output, and a drain on `SIGTERM` in the middle of a crawl.
+`actor:integration` starts two tinyproxy containers and the fixture site on a Testcontainers network, runs the built Actor as a child process (the way `apify run` does) and checks the dataset, the `OUTPUT` summary and the fixture's request log. It also covers the process lifecycle: exit code 1 on a failed start and on invalid input, the Apify `APIFY_PROXY_*` path with a password that must not appear in the output, and a drain on `SIGTERM` in the middle of a crawl. The container run also crawls EMA (`ema-fixture`) and checks its records, its own host requests and its `robots.txt` exclusion; a process test crawls both Sources with one upstream.
 
 ### On macOS with Podman
 
@@ -119,11 +153,11 @@ podman run --rm --entrypoint id localhost/proxyloom-actor:local
 
 ## 6. Exit codes
 
-| Exit code | When                                                                                                                                                                                                   |
-| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 0         | The crawl finished, or `SIGTERM` or `SIGINT` drained it. `OUTPUT` holds the counts.                                                                                                                    |
-| 1         | Invalid input (including a malformed `hostRates`), no usable upstream, a failed start, or a failed crawl: no page was fetched, or requests failed and nothing was pushed, or over half of them failed. |
-| signal    | A signal in the first milliseconds, before Node has run `main.js`. Nothing was started, so nothing needs draining.                                                                                     |
+| Exit code | When                                                                                                                                                                                                                                                                  |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0         | The crawl finished, or `SIGTERM` or `SIGINT` drained it. `OUTPUT` holds the counts.                                                                                                                                                                                   |
+| 1         | Invalid input (including a malformed `hostRates`, or an `emaStartUrl` whose host has no rate), no usable upstream, a failed start, or a failed crawl: no page was fetched, or requests failed and nothing was pushed, or over half of them failed, for either Source. |
+| signal    | A signal in the first milliseconds, before Node has run `main.js`. Nothing was started, so nothing needs draining.                                                                                                                                                    |
 
 ## 7. Stop the stack
 

@@ -9,6 +9,8 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Any
 
+from pydantic import BaseModel
+
 from proxyloom_contracts.provider import ProviderRecord
 from proxyloom_contracts.types import make_provider_natural_key
 from proxyloom_normalizer.events import build_upserted_event
@@ -38,7 +40,7 @@ class UpsertResult:
 	outcome: Outcome
 
 
-def compute_content_hash(record: ProviderRecord) -> str:
+def compute_content_hash(record: BaseModel) -> str:
 	canonical = json.dumps(record.model_dump(mode="json"), sort_keys=True, separators=(",", ":"))
 	return "sha256:" + hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 

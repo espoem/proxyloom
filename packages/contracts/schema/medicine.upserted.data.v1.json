@@ -1,0 +1,176 @@
+{
+	"$schema": "https://json-schema.org/draft/2020-12/schema",
+	"$id": "https://raw.githubusercontent.com/espoem/proxyloom/main/packages/contracts/schema/medicine.upserted.data.v1.json",
+	"$defs": {
+		"EmaAcknowledgement": {
+			"description": "The EMA legal notice: reproduction is allowed provided the source is acknowledged.",
+			"properties": {
+				"source": {
+					"const": "ema",
+					"description": "The Source the data comes from.",
+					"title": "Source",
+					"type": "string"
+				},
+				"licence": {
+					"const": "EMA legal notice",
+					"description": "Terms of reuse of the Source.",
+					"title": "Licence",
+					"type": "string"
+				},
+				"notice_url": {
+					"const": "https://www.ema.europa.eu/en/about-us/legal-notice",
+					"description": "Where the legal notice is published.",
+					"title": "Notice Url",
+					"type": "string"
+				},
+				"credited_to": {
+					"const": "European Medicines Agency",
+					"description": "Who must be credited.",
+					"title": "Credited To",
+					"type": "string"
+				}
+			},
+			"required": ["source", "licence", "notice_url", "credited_to"],
+			"title": "EmaAcknowledgement",
+			"type": "object"
+		},
+		"MedicineRecord": {
+			"description": "Normalized EMA EPAR medicine record.",
+			"properties": {
+				"product_number": {
+					"description": "EMA product number of a centrally authorised medicine, e.g. EMEA/H/C/004712.",
+					"pattern": "^EMEA/H/C/(?!0{6}(?![\\s\\S]))[0-9]{6}(?![\\s\\S])",
+					"title": "Product Number",
+					"type": "string"
+				},
+				"name": {
+					"description": "Medicine name as published on the EPAR page.",
+					"maxLength": 500,
+					"minLength": 1,
+					"pattern": "^(?![\\s\\S]*[\\x00-\\x1f\\x7f-\\x9f])[\\s\\S]*\\S",
+					"title": "Name",
+					"type": "string"
+				},
+				"active_substance": {
+					"description": "Active substance or international non-proprietary name.",
+					"maxLength": 500,
+					"minLength": 1,
+					"pattern": "^(?![\\s\\S]*[\\x00-\\x1f\\x7f-\\x9f])[\\s\\S]*\\S",
+					"title": "Active Substance",
+					"type": "string"
+				},
+				"therapeutic_areas": {
+					"description": "Therapeutic areas the EPAR lists.",
+					"items": {
+						"maxLength": 500,
+						"minLength": 1,
+						"pattern": "^(?![\\s\\S]*[\\x00-\\x1f\\x7f-\\x9f])[\\s\\S]*\\S",
+						"type": "string"
+					},
+					"maxItems": 50,
+					"title": "Therapeutic Areas",
+					"type": "array"
+				},
+				"atc_code": {
+					"anyOf": [
+						{
+							"description": "Anatomical Therapeutic Chemical code (level 5), e.g. A10BA02.",
+							"pattern": "^[A-Z][0-9]{2}[A-Z]{2}[0-9]{2}(?![\\s\\S])",
+							"type": "string"
+						},
+						{
+							"type": "null"
+						}
+					],
+					"default": null,
+					"description": "ATC code when the EPAR lists one.",
+					"title": "Atc Code"
+				},
+				"authorisation_status": {
+					"description": "Marketing authorisation status.",
+					"enum": ["authorised", "withdrawn", "suspended", "refused"],
+					"title": "Authorisation Status",
+					"type": "string"
+				},
+				"authorised_on": {
+					"anyOf": [
+						{
+							"format": "date",
+							"pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}(?![\\s\\S])",
+							"type": "string"
+						},
+						{
+							"type": "null"
+						}
+					],
+					"default": null,
+					"description": "Date of the marketing authorisation (YYYY-MM-DD) when published.",
+					"title": "Authorised On"
+				},
+				"marketing_authorisation_holder": {
+					"maxLength": 500,
+					"minLength": 1,
+					"pattern": "^(?![\\s\\S]*[\\x00-\\x1f\\x7f-\\x9f])[\\s\\S]*\\S",
+					"title": "Marketing Authorisation Holder",
+					"type": "string"
+				},
+				"epar_url": {
+					"description": "URL of the EPAR page the record was read from.",
+					"format": "uri",
+					"maxLength": 2048,
+					"pattern": "^https?://(?:[^/?#@\\s\\x00-\\x1f\\x7f-\\x9f]*@)?(?:\\[[0-9A-Fa-f:.]+\\]|[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)*\\.?)(?::(?:[0-9]{1,4}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?(?:[/?#][^\\s\\x00-\\x1f\\x7f-\\x9f]*)?(?![\\s\\S])",
+					"title": "Epar Url",
+					"type": "string"
+				},
+				"acknowledgement": {
+					"$ref": "#/$defs/EmaAcknowledgement",
+					"description": "The EMA reuse notice that applies to this record."
+				}
+			},
+			"required": [
+				"product_number",
+				"name",
+				"active_substance",
+				"authorisation_status",
+				"marketing_authorisation_holder",
+				"epar_url",
+				"acknowledgement"
+			],
+			"title": "MedicineRecord",
+			"type": "object"
+		}
+	},
+	"description": "Event data for cz.espoem.proxyloom.medicine.upserted.v1.",
+	"properties": {
+		"natural_key": {
+			"description": "Canonical entity key combining the source and the EMA product number.",
+			"pattern": "^ema:EMEA/H/C/(?!0{6}(?![\\s\\S]))[0-9]{6}(?![\\s\\S])",
+			"title": "Natural Key",
+			"type": "string"
+		},
+		"version": {
+			"description": "Monotonically increasing record version starting at 1.",
+			"minimum": 1,
+			"title": "Version",
+			"type": "integer"
+		},
+		"content_hash": {
+			"description": "Lowercase SHA-256 hex digest of the canonical normalized record (a provider or a medicine).",
+			"pattern": "^sha256:[0-9a-f]{64}(?![\\s\\S])",
+			"title": "Content Hash",
+			"type": "string"
+		},
+		"medicine": {
+			"$ref": "#/$defs/MedicineRecord"
+		},
+		"retrieved_at": {
+			"description": "RFC 3339 timestamp of the crawl that produced this version.",
+			"format": "date-time",
+			"title": "Retrieved At",
+			"type": "string"
+		}
+	},
+	"required": ["natural_key", "version", "content_hash", "medicine", "retrieved_at"],
+	"title": "MedicineUpsertedData",
+	"type": "object"
+}

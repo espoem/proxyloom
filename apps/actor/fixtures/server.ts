@@ -1,15 +1,25 @@
-// A static NRPZS look-alike for tests, compose and `apify run`. Node runs this file directly (type stripping), so it
-// uses only erasable TypeScript and `node:` imports.
+// A static look-alike of both Sources for tests, compose and `apify run`: the `Host` header picks NRPZS or EMA.
+// Node runs this file directly (type stripping), so it uses only erasable TypeScript and `node:` imports.
 import { readFile, stat } from 'node:fs/promises';
 import { createServer, type IncomingHttpHeaders, type Server } from 'node:http';
 import { dirname, join, normalize, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const SITE_ROOT = join(dirname(fileURLToPath(import.meta.url)), 'nrpzs');
+const FIXTURES_ROOT = dirname(fileURLToPath(import.meta.url));
+const NRPZS_ROOT = join(FIXTURES_ROOT, 'nrpzs');
+const EMA_ROOT = join(FIXTURES_ROOT, 'ema');
+/**
+ * Host names that serve the EMA site. Every other host serves NRPZS. The two Sources need different host names
+ * because the rotator limits the rate per host name: in-process tests use `127.0.0.1` for NRPZS and `localhost` for
+ * EMA, and the compose and container setups give the one server a second network alias.
+ */
+const EMA_HOSTNAMES = new Set(['localhost', 'ema-fixture', 'www.ema.europa.eu']);
 const REQUEST_LOG_PATH = '/__requests';
 
 export interface RecordedRequest {
 	readonly path: string;
+	/** The `Host` header's host name without the port, so a test can tell the two Sources apart. */
+	readonly host: string;
 	readonly atMs: number;
 	readonly headers: IncomingHttpHeaders;
 }
@@ -26,10 +36,23 @@ function contentTypeFor(file: string): string {
 	return file.endsWith('.html') ? 'text/html; charset=utf-8' : 'text/plain; charset=utf-8';
 }
 
-/** Maps a request path to a file under the site root, refusing anything that escapes it. Directories serve their index.html. */
-async function resolveFile(pathname: string): Promise<string | undefined> {
-	const candidate = normalize(join(SITE_ROOT, decodeURIComponent(pathname)));
-	if (candidate !== SITE_ROOT && !candidate.startsWith(SITE_ROOT + sep)) {
+function hostnameOf(hostHeader: string | undefined): string {
+	try {
+		return new URL(`http://${hostHeader ?? ''}`).hostname;
+	} catch {
+		return '';
+	}
+}
+
+/** The site root for the request's `Host` header: EMA for the names in `EMA_HOSTNAMES`, NRPZS for anything else. */
+function siteRootFor(hostHeader: string | undefined): string {
+	return EMA_HOSTNAMES.has(hostnameOf(hostHeader)) ? EMA_ROOT : NRPZS_ROOT;
+}
+
+/** Maps a request path to a file under a site root, refusing anything that escapes it. Directories serve their index.html. */
+async function resolveFile(siteRoot: string, pathname: string): Promise<string | undefined> {
+	const candidate = normalize(join(siteRoot, decodeURIComponent(pathname)));
+	if (candidate !== siteRoot && !candidate.startsWith(siteRoot + sep)) {
 		return undefined;
 	}
 	const info = await stat(candidate).catch(() => undefined);
@@ -66,10 +89,15 @@ export async function startFixtureServer(
 				return;
 			}
 			if (recordRequests) {
-				requests.push({ path: pathname, atMs: performance.timeOrigin + performance.now(), headers: req.headers });
+				requests.push({
+					path: pathname,
+					host: hostnameOf(req.headers.host),
+					atMs: performance.timeOrigin + performance.now(),
+					headers: req.headers,
+				});
 			}
 			try {
-				const file = await resolveFile(pathname);
+				const file = await resolveFile(siteRootFor(req.headers.host), pathname);
 				if (file === undefined) {
 					res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }).end('Not found');
 					return;

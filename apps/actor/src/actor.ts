@@ -1,10 +1,12 @@
 import { log } from '@crawlee/cheerio';
 import { formatSafeError } from '@proxyloom/rotator';
 import { Actor } from 'apify';
-import { crawlNrpzs, type CrawlSummary } from './crawler.js';
+import { crawlSource, type CrawlSummary } from './crawler.js';
+import { EMA_SOURCE } from './ema.js';
 import { parseActorInput } from './input.js';
+import { NRPZS_SOURCE } from './nrpzs.js';
 import { evaluateOutcome } from './outcome.js';
-import { createRecordValidator } from './record-validator.js';
+import { createMedicineValidator, createRecordValidator } from './record-validator.js';
 import { startRotator, type RunningRotator } from './rotator-runtime.js';
 
 const USER_AGENT = 'proxyloom-actor/0.0 (+https://github.com/espoem/proxyloom)';
@@ -17,31 +19,49 @@ const NOTHING_CRAWLED: CrawlSummary = {
 	skippedByRobots: [],
 };
 
-async function crawl(signal: AbortSignal): Promise<CrawlSummary> {
+/** The per-Source summaries of one run. `ema` is absent when the input gave no `emaStartUrl`. */
+interface RunSummary {
+	readonly nrpzs: CrawlSummary;
+	readonly ema?: CrawlSummary;
+}
+
+async function crawl(signal: AbortSignal): Promise<RunSummary> {
 	const input = parseActorInput(await Actor.getInput());
 	if (signal.aborted) {
-		return NOTHING_CRAWLED;
+		return { nrpzs: NOTHING_CRAWLED };
 	}
 	let rotator: RunningRotator | undefined;
 	try {
 		rotator = await startRotator({ ...process.env, ROTATOR_RATE: input.hostRates });
 		log.info('Rotator started', { config: rotator.summary });
 		if (signal.aborted) {
-			return NOTHING_CRAWLED;
+			return { nrpzs: NOTHING_CRAWLED };
 		}
-		return await crawlNrpzs({
-			startUrl: input.startUrl,
+		const common = {
 			proxyUrl: rotator.url,
 			maxRecords: input.maxRecords,
-			validate: createRecordValidator(),
-			sink: { push: (record) => Actor.pushData(record) },
+			sink: { push: (record: object) => Actor.pushData(record) },
 			logger: {
-				info: (message, data) => log.info(message, data),
-				warning: (message, data) => log.warning(message, data),
+				info: (message: string, data?: Record<string, unknown>) => log.info(message, data),
+				warning: (message: string, data?: Record<string, unknown>) => log.warning(message, data),
 			},
 			userAgent: USER_AGENT,
 			signal,
+		};
+		const nrpzs = await crawlSource(NRPZS_SOURCE, {
+			...common,
+			startUrl: input.startUrl,
+			validate: createRecordValidator(),
 		});
+		if (input.emaStartUrl === undefined || signal.aborted) {
+			return { nrpzs };
+		}
+		const ema = await crawlSource(EMA_SOURCE, {
+			...common,
+			startUrl: input.emaStartUrl,
+			validate: createMedicineValidator(),
+		});
+		return { nrpzs, ema };
 	} finally {
 		await rotator?.close();
 	}
@@ -49,16 +69,24 @@ async function crawl(signal: AbortSignal): Promise<CrawlSummary> {
 
 /**
  * Runs the Actor to its exit: 0 for a finished or drained run, 1 for a failed start, invalid input or a crawl that
- * failed (see `evaluateOutcome`). `signal` aborts when the process gets SIGTERM or SIGINT.
+ * failed (see `evaluateOutcome`). A run with an EMA crawl fails when either Source's crawl failed. `signal` aborts when
+ * the process gets SIGTERM or SIGINT.
+ *
+ * OUTPUT is the NRPZS summary, plus the EMA summary under `ema` when EMA was crawled. Records of both Sources go to
+ * the default dataset: an NRPZS record has `ico`, an EMA record has `product_number`.
  */
 export async function runActor(signal: AbortSignal): Promise<void> {
 	await Actor.init();
 	try {
-		const summary = await crawl(signal);
-		await Actor.setValue('OUTPUT', summary);
-		const outcome = evaluateOutcome(summary, signal.aborted);
-		log.info(outcome.statusMessage);
-		await Actor.exit({ exitCode: outcome.failed ? 1 : 0, statusMessage: outcome.statusMessage });
+		const { nrpzs, ema } = await crawl(signal);
+		await Actor.setValue('OUTPUT', ema === undefined ? nrpzs : { ...nrpzs, ema });
+		const outcomes = [evaluateOutcome(nrpzs, signal.aborted), ...(ema ? [evaluateOutcome(ema, signal.aborted)] : [])];
+		const statusMessage = outcomes
+			.map((outcome, index) => (ema ? `${index === 0 ? 'NRPZS' : 'EMA'}: ` : '') + outcome.statusMessage)
+			.join(' | ');
+		const failed = outcomes.some((outcome) => outcome.failed);
+		log.info(statusMessage);
+		await Actor.exit({ exitCode: failed ? 1 : 0, statusMessage });
 	} catch (error) {
 		// The message is scrubbed of credentials; the stack is not logged.
 		log.error(`Actor failed: ${formatSafeError(error)}`);
