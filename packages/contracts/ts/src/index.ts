@@ -4,6 +4,13 @@
  * Types and schemas only — consumers bring their own JSON Schema validator.
  */
 
+export type {
+	AccuracyEvaluatedData,
+	AccuracyEvaluatedEvent,
+	Freshness,
+	GroundTruthFile,
+	SourceMetrics,
+} from './accuracy.evaluated.v1.js';
 export type { EmaAcknowledgement, MedicineRecord } from './medicine.record.v1.js';
 export type { MedicineUpsertedData } from './medicine.upserted.data.v1.js';
 export type { MedicineUpsertedEvent } from './medicine.upserted.v1.js';
@@ -25,6 +32,8 @@ export type {
 } from './provider.upserted.data.v1.js';
 export type { ProviderUpsertedEvent } from './provider.upserted.v1.js';
 export {
+	accuracyEvaluatedDataV1Schema,
+	accuracyEvaluatedV1Schema,
 	type JsonSchema,
 	medicineRecordV1Schema,
 	medicineUpsertedDataV1Schema,
@@ -34,6 +43,11 @@ export {
 	providerUpsertedV1Schema,
 	schemas,
 } from './schemas.js';
+
+export const ACCURACY_EVALUATED_V1_TYPE = 'cz.espoem.proxyloom.accuracy.evaluated.v1' as const;
+
+export const ACCURACY_EVALUATED_V1_DATASCHEMA_TEMPLATE =
+	'https://raw.githubusercontent.com/espoem/proxyloom/contracts-v{version}/packages/contracts/schema/accuracy.evaluated.v1.json' as const;
 
 export const PROVIDER_UPSERTED_V1_TYPE = 'cz.espoem.proxyloom.provider.upserted.v1' as const;
 
@@ -50,6 +64,14 @@ function assertReleaseVersion(version: string): void {
 	if (!/^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/.test(version)) {
 		throw new RangeError(`contracts version must be MAJOR.MINOR.PATCH, got '${version}'`);
 	}
+}
+
+/**
+ * Build the immutable tag-pinned dataschema URL for accuracy.evaluated v1. It exists from contracts 0.3.0 on.
+ */
+export function accuracyEvaluatedDataschema(version: string): string {
+	assertReleaseVersion(version);
+	return ACCURACY_EVALUATED_V1_DATASCHEMA_TEMPLATE.replace('{version}', version);
 }
 
 /**

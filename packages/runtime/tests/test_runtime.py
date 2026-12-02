@@ -67,3 +67,32 @@ def test_exporter_is_attached_only_when_configured(monkeypatch: pytest.MonkeyPat
 	provider = build_tracer_provider("x")
 	assert len(provider._active_span_processor._span_processors) == 1
 	provider.shutdown()
+
+
+def test_connect_maps_a_postgres_dsn_once_for_every_service() -> None:
+	from unittest.mock import patch
+
+	from proxyloom_runtime.db import connect
+
+	dsn = MagicMock()
+	dsn.hosts.return_value = [{"username": "user%40x", "password": "p%3A", "host": "db", "port": 5433}]
+	dsn.query_params.return_value = [("sslmode", "require")]
+	dsn.path = "/proxyloom"
+	with patch("proxyloom_runtime.db.pg8000.connect", return_value="connection") as pg_connect:
+		assert connect(dsn) == "connection"
+	assert pg_connect.call_args.kwargs == {
+		"user": "user@x",
+		"password": "p:",
+		"host": "db",
+		"port": 5433,
+		"database": "proxyloom",
+		"ssl_context": True,
+	}
+
+
+def test_contracts_version_reads_the_installed_distribution() -> None:
+	from importlib.metadata import version
+
+	from proxyloom_runtime.contracts import contracts_version
+
+	assert contracts_version() == version("proxyloom-contracts")

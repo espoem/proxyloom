@@ -9,6 +9,15 @@ Ingestion pipeline for public healthcare provider data.
 
 Status: under active development.
 
+## Accuracy evaluation
+
+<!-- accuracy-table:start -->
+
+No accuracy evaluation has run yet. The first real run happens in deploy slice 24; run `mise exec -- pnpm nx run normalizer:integration` to check the known-answer seam without writing numbers to this table.
+<!-- accuracy-table:end -->
+
+Regenerate this table after a real run with `mise exec -- uv run python scripts/render_accuracy_table.py`.
+
 ## Quick start
 
 You need [mise](https://mise.jdx.dev) and Podman (or Docker).

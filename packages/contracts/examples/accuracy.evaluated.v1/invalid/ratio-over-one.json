@@ -1,0 +1,88 @@
+{
+	"specversion": "1.0",
+	"id": "accuracy:fixture-run",
+	"source": "https://proxyloom/accuracy-eval",
+	"type": "cz.espoem.proxyloom.accuracy.evaluated.v1",
+	"time": "2026-12-01T10:30:00Z",
+	"datacontenttype": "application/json",
+	"dataschema": "https://raw.githubusercontent.com/espoem/proxyloom/contracts-v0.3.0/packages/contracts/schema/accuracy.evaluated.v1.json",
+	"data": {
+		"run_id": "fixture-run",
+		"run_date": "2026-12-01",
+		"run_window_start": "2026-12-01T09:00:00Z",
+		"run_window_end": "2026-12-01T10:00:00Z",
+		"evaluated_at": "2026-12-01T10:30:00Z",
+		"sources": {
+			"nrpzs": {
+				"source": "nrpzs",
+				"ground_truth_keys": 2,
+				"matched_keys": 1,
+				"missing_keys": 1,
+				"extra_keys": 0,
+				"duplicate_ground_truth_keys": 0,
+				"duplicate_stored_keys": 0,
+				"completeness": 1.5,
+				"field_accuracy": {},
+				"freshness": {
+					"records": 0,
+					"within_run_window": 0,
+					"under_one_hour": 0,
+					"under_one_day": 0,
+					"older": 0,
+					"within_run_window_share": null
+				}
+			},
+			"ema": {
+				"source": "ema",
+				"ground_truth_keys": 0,
+				"matched_keys": 0,
+				"missing_keys": 0,
+				"extra_keys": 0,
+				"duplicate_ground_truth_keys": 0,
+				"duplicate_stored_keys": 0,
+				"completeness": null,
+				"field_accuracy": {},
+				"freshness": {
+					"records": 0,
+					"within_run_window": 0,
+					"under_one_hour": 0,
+					"under_one_day": 0,
+					"older": 0,
+					"within_run_window_share": null
+				}
+			}
+		},
+		"ground_truth": {
+			"nrpzs": {
+				"source": "nrpzs",
+				"format": "nrpzs-csv",
+				"url": "https://datanzis.uzis.gov.cz/data/NR-01-NRPZS/NR-01-06/Otevrena-data-NR-01-06-nrpzs-mista-poskytovani-zdravotnich-sluzeb.csv",
+				"retrieved_at": "2026-12-01T10:20:00Z",
+				"sha256": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+				"size_bytes": 28533995,
+				"content_type": "text/csv",
+				"acknowledgement": {
+					"source": "nrpzs",
+					"licence": "CC BY 4.0",
+					"notice_url": "https://creativecommons.org/licenses/by/4.0/",
+					"credited_to": "ÚZIS ČR"
+				}
+			},
+			"ema": {
+				"source": "ema",
+				"format": "ema-xlsx",
+				"url": "https://www.ema.europa.eu/en/documents/report/medicines-output-medicines-report_en.xlsx",
+				"retrieved_at": "2026-12-01T10:21:00Z",
+				"sha256": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+				"size_bytes": 907679,
+				"content_type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+				"acknowledgement": {
+					"source": "ema",
+					"licence": "EMA legal notice",
+					"notice_url": "https://www.ema.europa.eu/en/about-us/legal-notice",
+					"credited_to": "European Medicines Agency"
+				}
+			}
+		}
+	}
+}

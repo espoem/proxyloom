@@ -1,0 +1,135 @@
+{
+	"description": "Hostile EMA report rows, checked by is_valid_row before comparison.",
+	"cases": [
+		{
+			"name": "a real-shaped row",
+			"row": {
+				"EMA product number": "EMEA/H/C/001038",
+				"Name of medicine": "Afinitor",
+				"Medicine status": "Authorised",
+				"International non-proprietary name (INN) / common name": "everolimus",
+				"Marketing authorisation date": "02/08/2009",
+				"Marketing authorisation developer / applicant / holder": "Novartis Europharm Limited"
+			},
+			"accepted": true
+		},
+		{
+			"name": "a product number with a trailing newline",
+			"row": {
+				"EMA product number": "EMEA/H/C/001038\n",
+				"Name of medicine": "Afinitor",
+				"Medicine status": "Authorised",
+				"International non-proprietary name (INN) / common name": "everolimus",
+				"Marketing authorisation date": "02/08/2009",
+				"Marketing authorisation developer / applicant / holder": "Novartis Europharm Limited"
+			},
+			"accepted": false
+		},
+		{
+			"name": "an all-zero product number",
+			"row": {
+				"EMA product number": "EMEA/H/C/000000",
+				"Name of medicine": "Afinitor",
+				"Medicine status": "Authorised",
+				"International non-proprietary name (INN) / common name": "everolimus",
+				"Marketing authorisation date": "02/08/2009",
+				"Marketing authorisation developer / applicant / holder": "Novartis Europharm Limited"
+			},
+			"accepted": false
+		},
+		{
+			"name": "a five-digit product number",
+			"row": {
+				"EMA product number": "EMEA/H/C/01038",
+				"Name of medicine": "Afinitor",
+				"Medicine status": "Authorised",
+				"International non-proprietary name (INN) / common name": "everolimus",
+				"Marketing authorisation date": "02/08/2009",
+				"Marketing authorisation developer / applicant / holder": "Novartis Europharm Limited"
+			},
+			"accepted": false
+		},
+		{
+			"name": "a name with a C0 control character",
+			"row": {
+				"EMA product number": "EMEA/H/C/001038",
+				"Name of medicine": "Afin\u0001itor",
+				"Medicine status": "Authorised",
+				"International non-proprietary name (INN) / common name": "everolimus",
+				"Marketing authorisation date": "02/08/2009",
+				"Marketing authorisation developer / applicant / holder": "Novartis Europharm Limited"
+			},
+			"accepted": false
+		},
+		{
+			"name": "a name with DEL",
+			"row": {
+				"EMA product number": "EMEA/H/C/001038",
+				"Name of medicine": "Afinitor",
+				"Medicine status": "Authorised",
+				"International non-proprietary name (INN) / common name": "everolimus",
+				"Marketing authorisation date": "02/08/2009",
+				"Marketing authorisation developer / applicant / holder": "Novartis Europharm Limited"
+			},
+			"accepted": false
+		},
+		{
+			"name": "a name with a C1 control character",
+			"row": {
+				"EMA product number": "EMEA/H/C/001038",
+				"Name of medicine": "Afinitor",
+				"Medicine status": "Authorised",
+				"International non-proprietary name (INN) / common name": "everolimus",
+				"Marketing authorisation date": "02/08/2009",
+				"Marketing authorisation developer / applicant / holder": "Novartis Europharm Limited"
+			},
+			"accepted": false
+		},
+		{
+			"name": "a whitespace-only name",
+			"row": {
+				"EMA product number": "EMEA/H/C/001038",
+				"Name of medicine": "   ",
+				"Medicine status": "Authorised",
+				"International non-proprietary name (INN) / common name": "everolimus",
+				"Marketing authorisation date": "02/08/2009",
+				"Marketing authorisation developer / applicant / holder": "Novartis Europharm Limited"
+			},
+			"accepted": true
+		},
+		{
+			"name": "a missing holder",
+			"row": {
+				"EMA product number": "EMEA/H/C/001038",
+				"Name of medicine": "Afinitor",
+				"Medicine status": "Authorised",
+				"International non-proprietary name (INN) / common name": "everolimus",
+				"Marketing authorisation date": "02/08/2009"
+			},
+			"accepted": false
+		},
+		{
+			"name": "a missing marketing authorisation date",
+			"row": {
+				"EMA product number": "EMEA/H/C/001038",
+				"Name of medicine": "Afinitor",
+				"Medicine status": "Refused",
+				"International non-proprietary name (INN) / common name": "everolimus",
+				"Marketing authorisation developer / applicant / holder": "Novartis Europharm Limited"
+			},
+			"accepted": true
+		},
+		{
+			"name": "a blank marketing authorisation date",
+			"row": {
+				"EMA product number": "EMEA/H/C/001038",
+				"Name of medicine": "Afinitor",
+				"Medicine status": "Refused",
+				"International non-proprietary name (INN) / common name": "everolimus",
+				"Marketing authorisation date": "",
+				"Marketing authorisation developer / applicant / holder": "Novartis Europharm Limited"
+			},
+			"accepted": true
+		}
+	]
+}

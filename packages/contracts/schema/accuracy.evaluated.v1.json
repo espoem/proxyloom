@@ -1,0 +1,443 @@
+{
+	"$schema": "https://json-schema.org/draft/2020-12/schema",
+	"$id": "https://raw.githubusercontent.com/espoem/proxyloom/main/packages/contracts/schema/accuracy.evaluated.v1.json",
+	"$defs": {
+		"AccuracyEvaluatedData": {
+			"description": "Event data for cz.espoem.proxyloom.accuracy.evaluated.v1.",
+			"properties": {
+				"run_id": {
+					"description": "Identifier of the crawl run this evaluation belongs to.",
+					"pattern": "^[a-z0-9][a-z0-9-]{0,62}(?![\\s\\S])",
+					"title": "Run Id",
+					"type": "string"
+				},
+				"run_date": {
+					"description": "Crawl run date (YYYY-MM-DD) the README table renders.",
+					"format": "date",
+					"pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}(?![\\s\\S])",
+					"title": "Run Date",
+					"type": "string"
+				},
+				"run_window_start": {
+					"description": "Inclusive start of the crawl window.",
+					"format": "date-time",
+					"title": "Run Window Start",
+					"type": "string"
+				},
+				"run_window_end": {
+					"description": "Inclusive end of the crawl window.",
+					"format": "date-time",
+					"title": "Run Window End",
+					"type": "string"
+				},
+				"evaluated_at": {
+					"description": "Time the evaluation was computed.",
+					"format": "date-time",
+					"title": "Evaluated At",
+					"type": "string"
+				},
+				"sources": {
+					"additionalProperties": {
+						"$ref": "#/$defs/SourceMetrics"
+					},
+					"description": "Metrics for NRPZS and EMA.",
+					"minProperties": 2,
+					"propertyNames": {
+						"enum": ["nrpzs", "ema"]
+					},
+					"title": "Sources",
+					"type": "object"
+				},
+				"ground_truth": {
+					"additionalProperties": {
+						"$ref": "#/$defs/GroundTruthFile"
+					},
+					"description": "Retrieved file identity and licence acknowledgement per Source.",
+					"minProperties": 2,
+					"propertyNames": {
+						"enum": ["nrpzs", "ema"]
+					},
+					"title": "Ground Truth",
+					"type": "object"
+				}
+			},
+			"required": [
+				"run_id",
+				"run_date",
+				"run_window_start",
+				"run_window_end",
+				"evaluated_at",
+				"sources",
+				"ground_truth"
+			],
+			"title": "AccuracyEvaluatedData",
+			"type": "object"
+		},
+		"EmaAcknowledgement": {
+			"description": "The EMA legal notice: reproduction is allowed provided the source is acknowledged.",
+			"properties": {
+				"source": {
+					"const": "ema",
+					"description": "The Source the data comes from.",
+					"title": "Source",
+					"type": "string"
+				},
+				"licence": {
+					"const": "EMA legal notice",
+					"description": "Terms of reuse of the Source.",
+					"title": "Licence",
+					"type": "string"
+				},
+				"notice_url": {
+					"const": "https://www.ema.europa.eu/en/about-us/legal-notice",
+					"description": "Where the legal notice is published.",
+					"title": "Notice Url",
+					"type": "string"
+				},
+				"credited_to": {
+					"const": "European Medicines Agency",
+					"description": "Who must be credited.",
+					"title": "Credited To",
+					"type": "string"
+				}
+			},
+			"required": ["source", "licence", "notice_url", "credited_to"],
+			"title": "EmaAcknowledgement",
+			"type": "object"
+		},
+		"Freshness": {
+			"description": "Age distribution of ``crawled_at`` against the evaluation time, with disjoint buckets.",
+			"properties": {
+				"records": {
+					"description": "Records of this Source present in the normalized database.",
+					"minimum": 0,
+					"title": "Records",
+					"type": "integer"
+				},
+				"within_run_window": {
+					"description": "Records crawled inside the run window (the first bucket).",
+					"minimum": 0,
+					"title": "Within Run Window",
+					"type": "integer"
+				},
+				"under_one_hour": {
+					"description": "Records older than the window but less than one hour old.",
+					"minimum": 0,
+					"title": "Under One Hour",
+					"type": "integer"
+				},
+				"under_one_day": {
+					"description": "Records at least one hour old but less than one day old.",
+					"minimum": 0,
+					"title": "Under One Day",
+					"type": "integer"
+				},
+				"older": {
+					"description": "Records at least one day old.",
+					"minimum": 0,
+					"title": "Older",
+					"type": "integer"
+				},
+				"within_run_window_share": {
+					"anyOf": [
+						{
+							"description": "A share in [0, 1]; null means n/a because the denominator was zero.",
+							"maximum": 1,
+							"minimum": 0,
+							"type": "number"
+						},
+						{
+							"type": "null"
+						}
+					],
+					"description": "within_run_window / records, or null (n/a) when there are no records.",
+					"title": "Within Run Window Share"
+				}
+			},
+			"required": [
+				"records",
+				"within_run_window",
+				"under_one_hour",
+				"under_one_day",
+				"older",
+				"within_run_window_share"
+			],
+			"title": "Freshness",
+			"type": "object"
+		},
+		"GroundTruthFile": {
+			"description": "Identity and licence acknowledgement of one retrieved ground-truth file.",
+			"properties": {
+				"source": {
+					"enum": ["nrpzs", "ema"],
+					"title": "Source",
+					"type": "string"
+				},
+				"format": {
+					"enum": ["nrpzs-csv", "ema-xlsx"],
+					"title": "Format",
+					"type": "string"
+				},
+				"url": {
+					"description": "Pinned URL of the official file, from settings.",
+					"format": "uri",
+					"minLength": 1,
+					"pattern": "^[Hh][Tt][Tt][Pp][Ss]?://[^\\s\\x00-\\x1f\\x7f-\\x9f]+(?![\\s\\S])",
+					"title": "Url",
+					"type": "string"
+				},
+				"retrieved_at": {
+					"description": "RFC 3339 time the file was retrieved.",
+					"format": "date-time",
+					"title": "Retrieved At",
+					"type": "string"
+				},
+				"sha256": {
+					"description": "SHA-256 of the retrieved ground-truth bytes.",
+					"pattern": "^sha256:[0-9a-f]{64}(?![\\s\\S])",
+					"title": "Sha256",
+					"type": "string"
+				},
+				"size_bytes": {
+					"description": "Number of bytes downloaded and hashed.",
+					"minimum": 0,
+					"title": "Size Bytes",
+					"type": "integer"
+				},
+				"content_type": {
+					"enum": ["text/csv", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"],
+					"title": "Content Type",
+					"type": "string"
+				},
+				"acknowledgement": {
+					"anyOf": [
+						{
+							"$ref": "#/$defs/NrpzsAcknowledgement"
+						},
+						{
+							"$ref": "#/$defs/EmaAcknowledgement"
+						}
+					],
+					"title": "Acknowledgement"
+				}
+			},
+			"required": [
+				"source",
+				"format",
+				"url",
+				"retrieved_at",
+				"sha256",
+				"size_bytes",
+				"content_type",
+				"acknowledgement"
+			],
+			"title": "GroundTruthFile",
+			"type": "object"
+		},
+		"NrpzsAcknowledgement": {
+			"description": "The NRPZS (ÚZIS ČR) CC BY 4.0 notice.",
+			"properties": {
+				"source": {
+					"const": "nrpzs",
+					"description": "The Source the data comes from.",
+					"title": "Source",
+					"type": "string"
+				},
+				"licence": {
+					"const": "CC BY 4.0",
+					"description": "Licence of the Source.",
+					"title": "Licence",
+					"type": "string"
+				},
+				"notice_url": {
+					"const": "https://creativecommons.org/licenses/by/4.0/",
+					"description": "Where the licence text is published.",
+					"title": "Notice Url",
+					"type": "string"
+				},
+				"credited_to": {
+					"const": "ÚZIS ČR",
+					"description": "Who must be credited.",
+					"title": "Credited To",
+					"type": "string"
+				}
+			},
+			"required": ["source", "licence", "notice_url", "credited_to"],
+			"title": "NrpzsAcknowledgement",
+			"type": "object"
+		},
+		"SourceMetrics": {
+			"description": "Completeness, field accuracy and freshness for one Source.",
+			"properties": {
+				"source": {
+					"enum": ["nrpzs", "ema"],
+					"title": "Source",
+					"type": "string"
+				},
+				"ground_truth_keys": {
+					"description": "Distinct natural keys in the ground-truth file.",
+					"minimum": 0,
+					"title": "Ground Truth Keys",
+					"type": "integer"
+				},
+				"matched_keys": {
+					"description": "Ground-truth keys also present in the normalized database.",
+					"minimum": 0,
+					"title": "Matched Keys",
+					"type": "integer"
+				},
+				"missing_keys": {
+					"description": "Ground-truth keys absent from the normalized database.",
+					"minimum": 0,
+					"title": "Missing Keys",
+					"type": "integer"
+				},
+				"extra_keys": {
+					"description": "Database keys absent from the ground-truth file.",
+					"minimum": 0,
+					"title": "Extra Keys",
+					"type": "integer"
+				},
+				"duplicate_ground_truth_keys": {
+					"description": "Extra occurrences beyond the first for repeated ground-truth keys.",
+					"minimum": 0,
+					"title": "Duplicate Ground Truth Keys",
+					"type": "integer"
+				},
+				"duplicate_stored_keys": {
+					"description": "Extra occurrences beyond the first for repeated database keys.",
+					"minimum": 0,
+					"title": "Duplicate Stored Keys",
+					"type": "integer"
+				},
+				"completeness": {
+					"anyOf": [
+						{
+							"description": "A share in [0, 1]; null means n/a because the denominator was zero.",
+							"maximum": 1,
+							"minimum": 0,
+							"type": "number"
+						},
+						{
+							"type": "null"
+						}
+					],
+					"description": "matched / ground truth, or null (n/a) when empty.",
+					"title": "Completeness"
+				},
+				"rejected_truth_rows": {
+					"default": 0,
+					"description": "Ground-truth rows rejected by the parser and excluded from this comparison.",
+					"minimum": 0,
+					"title": "Rejected Truth Rows",
+					"type": "integer"
+				},
+				"field_accuracy": {
+					"additionalProperties": {
+						"anyOf": [
+							{
+								"description": "A share in [0, 1]; null means n/a because the denominator was zero.",
+								"maximum": 1,
+								"minimum": 0,
+								"type": "number"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"description": "Per-field share of matched records whose normalized values agree.",
+					"propertyNames": {
+						"pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*(?![\\s\\S])"
+					},
+					"title": "Field Accuracy",
+					"type": "object"
+				},
+				"freshness": {
+					"$ref": "#/$defs/Freshness"
+				}
+			},
+			"required": [
+				"source",
+				"ground_truth_keys",
+				"matched_keys",
+				"missing_keys",
+				"extra_keys",
+				"duplicate_ground_truth_keys",
+				"duplicate_stored_keys",
+				"completeness",
+				"freshness"
+			],
+			"title": "SourceMetrics",
+			"type": "object"
+		}
+	},
+	"description": "CloudEvents 1.0 envelope for the accuracy evaluation of one crawl run.",
+	"properties": {
+		"specversion": {
+			"const": "1.0",
+			"default": "1.0",
+			"title": "Specversion",
+			"type": "string"
+		},
+		"id": {
+			"minLength": 1,
+			"title": "Id",
+			"type": "string"
+		},
+		"source": {
+			"description": "URI-reference of the producer.",
+			"minLength": 1,
+			"pattern": "^[^\\s\\x00-\\x1f\\x7f-\\x9f]+(?![\\s\\S])",
+			"title": "Source",
+			"type": "string"
+		},
+		"type": {
+			"const": "cz.espoem.proxyloom.accuracy.evaluated.v1",
+			"default": "cz.espoem.proxyloom.accuracy.evaluated.v1",
+			"description": "Versioned CloudEvent type for accuracy.evaluated v1.",
+			"title": "Type",
+			"type": "string"
+		},
+		"time": {
+			"description": "RFC 3339 timestamp; a timezone offset is required.",
+			"format": "date-time",
+			"title": "Time",
+			"type": "string"
+		},
+		"datacontenttype": {
+			"const": "application/json",
+			"default": "application/json",
+			"title": "Datacontenttype",
+			"type": "string"
+		},
+		"dataschema": {
+			"description": "Immutable tag-pinned schema URL for accuracy.evaluated v1.",
+			"format": "uri",
+			"minLength": 1,
+			"pattern": "^https://raw\\.githubusercontent\\.com/espoem/proxyloom/contracts-v(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)/packages/contracts/schema/accuracy\\.evaluated\\.v1\\.json(?![\\s\\S])",
+			"title": "Dataschema",
+			"type": "string"
+		},
+		"traceparent": {
+			"anyOf": [
+				{
+					"pattern": "^(?!ff)[0-9a-f]{2}-(?!0{32})[0-9a-f]{32}-(?!0{16})[0-9a-f]{16}-[0-9a-f]{2}(?![\\s\\S])",
+					"type": "string"
+				},
+				{
+					"type": "null"
+				}
+			],
+			"default": null,
+			"description": "W3C trace context (distributed tracing extension).",
+			"title": "Traceparent"
+		},
+		"data": {
+			"$ref": "#/$defs/AccuracyEvaluatedData"
+		}
+	},
+	"required": ["id", "source", "time", "dataschema", "data", "specversion", "type", "datacontenttype"],
+	"title": "AccuracyEvaluatedEvent",
+	"type": "object"
+}

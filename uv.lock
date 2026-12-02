@@ -4,6 +4,7 @@ requires-python = ">=3.15"
 
 [manifest]
 members = [
+    "proxyloom-accuracy-eval",
     "proxyloom-contracts",
     "proxyloom-ingest",
     "proxyloom-normalizer",
@@ -642,6 +643,33 @@ wheels = [
 ]
 
 [[package]]
+name = "proxyloom-accuracy-eval"
+version = "0.0.0"
+source = { editable = "apps/accuracy_eval" }
+dependencies = [
+    { name = "boto3" },
+    { name = "httpx" },
+    { name = "proxyloom-contracts" },
+    { name = "proxyloom-runtime" },
+    { name = "pydantic" },
+    { name = "pydantic-settings" },
+    { name = "stamina" },
+    { name = "structlog" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "boto3", specifier = "==1.44.13" },
+    { name = "httpx", specifier = "==0.29.0" },
+    { name = "proxyloom-contracts", editable = "packages/contracts" },
+    { name = "proxyloom-runtime", editable = "packages/runtime" },
+    { name = "pydantic", specifier = "==2.14.4" },
+    { name = "pydantic-settings", specifier = "==2.16.3" },
+    { name = "stamina", specifier = "==26.2.0" },
+    { name = "structlog", specifier = "==26.1.0" },
+]
+
+[[package]]
 name = "proxyloom-contracts"
 version = "0.0.0"
 source = { editable = "packages/contracts" }
@@ -685,21 +713,31 @@ version = "0.0.0"
 source = { editable = "apps/normalizer" }
 dependencies = [
     { name = "boto3" },
-    { name = "pg8000" },
     { name = "proxyloom-contracts" },
     { name = "proxyloom-runtime" },
     { name = "pydantic-settings" },
     { name = "structlog" },
 ]
 
+[package.dev-dependencies]
+dev = [
+    { name = "pg8000" },
+    { name = "proxyloom-accuracy-eval" },
+]
+
 [package.metadata]
 requires-dist = [
     { name = "boto3", specifier = "==1.44.13" },
-    { name = "pg8000", specifier = "==1.31.6" },
     { name = "proxyloom-contracts", editable = "packages/contracts" },
     { name = "proxyloom-runtime", editable = "packages/runtime" },
     { name = "pydantic-settings", specifier = "==2.16.3" },
     { name = "structlog", specifier = "==26.1.0" },
+]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "pg8000", specifier = "==1.31.6" },
+    { name = "proxyloom-accuracy-eval", editable = "apps/accuracy_eval" },
 ]
 
 [[package]]
@@ -710,6 +748,7 @@ dependencies = [
     { name = "opentelemetry-api" },
     { name = "opentelemetry-exporter-otlp-proto-http" },
     { name = "opentelemetry-sdk" },
+    { name = "pg8000" },
 ]
 
 [package.metadata]
@@ -717,6 +756,7 @@ requires-dist = [
     { name = "opentelemetry-api", specifier = "==1.45.2" },
     { name = "opentelemetry-exporter-otlp-proto-http", specifier = "==1.45.2" },
     { name = "opentelemetry-sdk", specifier = "==1.45.2" },
+    { name = "pg8000", specifier = "==1.31.6" },
 ]
 
 [[package]]
@@ -1013,6 +1053,18 @@ wheels = [
 ]
 
 [[package]]
+name = "stamina"
+version = "26.2.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "tenacity" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/4e/46/e5491b7985761f6870bf11af1c461f57102f564686f2fe7b8637ebcbb0f9/stamina-26.2.0.tar.gz", hash = "sha256:c81efa445d6cd6f898584faa7556df09f6e4d25c16e219914b6422eeb3372985", size = 670204, upload-time = "2026-11-15T12:58:06.696Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/fe/14/ff4255606425fb66f0f4e0f5ac30e98c87a1895df615fe97ce662c551e52/stamina-26.2.0-py3-none-any.whl", hash = "sha256:4c9688f204d90544cd0c5bdd2a66fd82c6e7cb8248d70687ac69da3e7f5434f6", size = 23326, upload-time = "2026-11-15T12:58:04.938Z" },
+]
+
+[[package]]
 name = "starlette"
 version = "1.10.0"
 source = { registry = "https://pypi.org/simple" }
@@ -1031,6 +1083,15 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/5e/89/b4a0bcfdf4f71a3dea31379f095929613d7e4528a0996bca6aa964cd0dca/structlog-26.1.0.tar.gz", hash = "sha256:f63a716cbd1b1291cf7661de7794b455acfa4c43c5bcf1630e6ad5ddc1adb3b7", size = 1459881, upload-time = "2026-06-06T07:33:39.348Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/a9/18/489c97b834dfff9cf2fc2507cede4bcd4b11e67f84bc462acd1992496f86/structlog-26.1.0-py3-none-any.whl", hash = "sha256:e081a26d6c373e6d201eca24eede26d8ffab07f88f477822e679183428d3d91e", size = 73764, upload-time = "2026-06-06T07:33:38.046Z" },
+]
+
+[[package]]
+name = "tenacity"
+version = "9.2.1"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/82/9e/497c1c8ebe5a5b5d1d4a7511aea22c0bb1a97e3170d98abdef0e1b34265a/tenacity-9.2.1.tar.gz", hash = "sha256:a606b5c808d0cded4a359d5b9932d867ff2a6a6b64d37350260fd01bbdf83839", size = 58261, upload-time = "2026-10-07T12:13:01.633Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/d6/26/1ff2b0721ac66a3ec5b1402b333110b352ab0a8724052ac279a7b82d40c4/tenacity-9.2.1-py3-none-any.whl", hash = "sha256:9e56f17539296baab7beabb08b92f6ee3d7be92d8be72d763360677c2ad6580e", size = 32310, upload-time = "2026-10-07T12:13:00.102Z" },
 ]
 
 [[package]]

@@ -1,5 +1,6 @@
 """Shared value types and attribution models for proxyloom contracts."""
 
+import re
 from typing import Annotated, Any, Literal
 
 from pydantic import AfterValidator, AnyHttpUrl, AnyUrl, AwareDatetime, BaseModel, ConfigDict, Field, TypeAdapter
@@ -33,6 +34,20 @@ Ico = Annotated[
 	AfterValidator(validate_ico),
 ]
 
+_PLACE_OF_CARE_ID_RE = re.compile(r"[A-Za-z0-9_-]+")
+
+
+def validate_place_of_care_id(value: str) -> str:
+	"""The one place-of-care rule, shared by the model and the ground-truth parser.
+
+	Any non-empty ASCII alphanumeric, `_` or `-` string up to 64 characters is valid: the identifier is not
+	necessarily numeric and an all-zero value is accepted.
+	"""
+	if not 1 <= len(value) <= 64 or _PLACE_OF_CARE_ID_RE.fullmatch(value) is None:
+		raise ValueError("place of care ID must be 1-64 characters of A-Z, a-z, 0-9, '_' or '-'")
+	return value
+
+
 PlaceOfCareId = Annotated[
 	str,
 	Field(
@@ -41,6 +56,7 @@ PlaceOfCareId = Annotated[
 		pattern=r"^[A-Za-z0-9_-]+$",
 		description="NRPZS place-of-care identifier (MistoPoskytovaniId).",
 	),
+	AfterValidator(validate_place_of_care_id),
 ]
 
 PostalCode = Annotated[

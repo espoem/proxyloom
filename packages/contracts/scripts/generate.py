@@ -17,6 +17,8 @@ from typing import Any
 from pydantic import BaseModel
 
 from proxyloom_contracts import (
+	AccuracyEvaluatedData,
+	AccuracyEvaluatedEvent,
 	MedicineRecord,
 	MedicineUpsertedData,
 	MedicineUpsertedEvent,
@@ -46,6 +48,16 @@ class ContractSpec:
 
 
 CONTRACTS: tuple[ContractSpec, ...] = (
+	ContractSpec(
+		stem="accuracy.evaluated.data.v1",
+		model=AccuracyEvaluatedData,
+		ts_const_name="accuracyEvaluatedDataV1Schema",
+	),
+	ContractSpec(
+		stem="accuracy.evaluated.v1",
+		model=AccuracyEvaluatedEvent,
+		ts_const_name="accuracyEvaluatedV1Schema",
+	),
 	ContractSpec(
 		stem="provider.record.v1",
 		model=ProviderRecord,

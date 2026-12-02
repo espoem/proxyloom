@@ -1,0 +1,116 @@
+{
+	"description": "Hostile ground-truth URL overrides. Only https on the official hosts (or their subdomains) is accepted; plain http is accepted only on loopback with the explicit test-only setting.",
+	"cases": [
+		{
+			"name": "official uzis subdomain",
+			"url": "https://datanzis.uzis.gov.cz/data/NR-01-06/file.csv",
+			"valid": true
+		},
+		{
+			"name": "official ema subdomain",
+			"url": "https://www.ema.europa.eu/en/documents/report.xlsx",
+			"valid": true
+		},
+		{
+			"name": "http on an official host",
+			"url": "http://datanzis.uzis.gov.cz/file.csv",
+			"valid": false
+		},
+		{
+			"name": "ftp scheme",
+			"url": "ftp://datanzis.uzis.gov.cz/file.csv",
+			"valid": false
+		},
+		{
+			"name": "javascript scheme",
+			"url": "javascript:alert(1)",
+			"valid": false
+		},
+		{
+			"name": "uzis host suffix spoof",
+			"url": "https://uzis.gov.cz.evil.example/file.csv",
+			"valid": false
+		},
+		{
+			"name": "uzis host prefix spoof",
+			"url": "https://notuzis.gov.cz/file.csv",
+			"valid": false
+		},
+		{
+			"name": "ema host suffix spoof",
+			"url": "https://ema.europa.eu.evil.example/report.xlsx",
+			"valid": false
+		},
+		{
+			"name": "unrelated https host",
+			"url": "https://example.com/file.csv",
+			"valid": false
+		},
+		{
+			"name": "loopback without the test-only setting",
+			"url": "http://127.0.0.1:8080/nrpzs.csv",
+			"valid": false
+		},
+		{
+			"name": "loopback with the test-only setting",
+			"url": "http://127.0.0.1:8080/nrpzs.csv",
+			"test_only": true,
+			"valid": true
+		},
+		{
+			"name": "userinfo on an official host",
+			"url": "https://user:password@uzis.gov.cz/file.csv",
+			"valid": false
+		},
+		{
+			"name": "unicode international host",
+			"url": "https://úzis.gov.cz/file.csv",
+			"valid": false
+		},
+		{
+			"name": "punycode international host",
+			"url": "https://xn--zis-7na.gov.cz/file.csv",
+			"valid": false
+		},
+		{
+			"name": "percent-encoded host",
+			"url": "https://%75zis.gov.cz/file.csv",
+			"valid": false
+		},
+		{
+			"name": "official host with a trailing dot",
+			"url": "https://uzis.gov.cz./file.csv",
+			"valid": false
+		},
+		{
+			"name": "uppercase official host and scheme",
+			"url": "HTTPS://DATANZIS.UZIS.GOV.CZ/file.csv",
+			"valid": true
+		},
+		{
+			"name": "explicit default https port",
+			"url": "https://uzis.gov.cz:443/file.csv",
+			"valid": true
+		},
+		{
+			"name": "non-default https port",
+			"url": "https://uzis.gov.cz:8443/file.csv",
+			"valid": false
+		},
+		{
+			"name": "zero https port",
+			"url": "https://uzis.gov.cz:0/file.csv",
+			"valid": false
+		},
+		{
+			"name": "a control character in the URL",
+			"url": "https://uzis.gov.cz/a\u0001b.csv",
+			"valid": false
+		},
+		{
+			"name": "a trailing newline in the URL",
+			"url": "https://uzis.gov.cz/file.csv\n",
+			"valid": false
+		}
+	]
+}

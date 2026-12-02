@@ -160,6 +160,8 @@ jobs:
           done
 
           uv run --no-sync python packages/contracts/scripts/validate_examples.py --valid-dir "$examples_dir"
+      - name: Validate accuracy.evaluated examples
+        run: uv run --no-sync python packages/contracts/scripts/validate_examples.py --schema packages/contracts/schema/accuracy.evaluated.v1.json --valid-dir packages/contracts/examples/accuracy.evaluated.v1/valid --invalid-dir packages/contracts/examples/accuracy.evaluated.v1/invalid
 
   floci-probe:
     name: floci probe (Docker)
