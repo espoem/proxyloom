@@ -12,6 +12,7 @@ package = false
 members = [
 	"packages/contracts",
 	"packages/runtime",
+	"apps/accuracy_eval",
 	"apps/ingest",
 	"apps/normalizer",
 ]

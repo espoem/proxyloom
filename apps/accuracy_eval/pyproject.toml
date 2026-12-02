@@ -1,0 +1,31 @@
+[project]
+name = "proxyloom-accuracy-eval"
+version = "0.0.0"
+description = "Compares normalized NRPZS and EMA state with the official ground-truth downloads and emits accuracy.evaluated.v1."
+requires-python = ">=3.15"
+dependencies = [
+	"boto3==1.44.13",
+	"httpx==0.29.0",
+	"pg8000==1.31.6",
+	"pydantic-settings==2.16.3",
+	"stamina==26.2.0",
+	"structlog==26.1.0",
+	"proxyloom-contracts",
+	"proxyloom-runtime",
+]
+
+[build-system]
+requires = ["hatchling==1.33.0"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["proxyloom_accuracy_eval"]
+
+[tool.uv.sources]
+proxyloom-contracts = { workspace = true }
+proxyloom-runtime = { workspace = true }
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+addopts = "--cov=proxyloom_accuracy_eval --cov-report=term-missing"

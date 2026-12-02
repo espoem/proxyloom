@@ -1,0 +1,105 @@
+{
+	"description": "Hostile rows for the NRPZS CSV parser. The parser rejects shape/control/checksum failures and counts them; whitespace-only values pass to the field normalizer.",
+	"header": [
+		"poskytovatel_ICO",
+		"ZZ_misto_poskytovani_ID",
+		"ZZ_nazev",
+		"ZZ_druh_nazev",
+		"ZZ_obec",
+		"ZZ_PSC",
+		"ZZ_okres_nazev",
+		"ZZ_kraj_nazev"
+	],
+	"cases": [
+		{
+			"name": "a real-shaped row",
+			"row": "\"22161872\",\"263864\",\"ORL-Albrecht s.r.o.\",\"Samostatná ordinace lékaře specialisty\",\"Třeboň\",\"37901\",\"Jindřichův Hradec\",\"Jihočeský kraj\"",
+			"accepted": true,
+			"reason": "valid ICO and key"
+		},
+		{
+			"name": "a name with a trailing newline inside quotes",
+			"row": "\"22161872\",\"263864\",\"  ORL-Albrecht  s.r.o.\n\",\"Samostatná ordinace lékaře specialisty\",\"Třeboň\",\"37901\",\"Jindřichův Hradec\",\"Jihočeský kraj\"",
+			"accepted": false,
+			"reason": "C0 control character"
+		},
+		{
+			"name": "a name with a C0 control character",
+			"row": "\"22161872\",\"263864\",\"ORL\u0001Albrecht\",\"Samostatná ordinace lékaře specialisty\",\"Třeboň\",\"37901\",\"Jindřichův Hradec\",\"Jihočeský kraj\"",
+			"accepted": false,
+			"reason": "C0 control character"
+		},
+		{
+			"name": "a name with DEL",
+			"row": "\"22161872\",\"263864\",\"ORLAlbrecht\",\"Samostatná ordinace lékaře specialisty\",\"Třeboň\",\"37901\",\"Jindřichův Hradec\",\"Jihočeský kraj\"",
+			"accepted": false,
+			"reason": "DEL"
+		},
+		{
+			"name": "a name with a C1 control character",
+			"row": "\"22161872\",\"263864\",\"ORLAlbrecht\",\"Samostatná ordinace lékaře specialisty\",\"Třeboň\",\"37901\",\"Jindřichův Hradec\",\"Jihočeský kraj\"",
+			"accepted": false,
+			"reason": "C1 control character"
+		},
+		{
+			"name": "a whitespace-only name",
+			"row": "\"22161872\",\"263864\",\"   \",\"Samostatná ordinace lékaře specialisty\",\"Třeboň\",\"37901\",\"Jindřichův Hradec\",\"Jihočeský kraj\"",
+			"accepted": true,
+			"reason": "shape is valid; field accuracy handles whitespace by normalization"
+		},
+		{
+			"name": "an all-zero ICO",
+			"row": "\"00000000\",\"263864\",\"ORL-Albrecht s.r.o.\",\"Samostatná ordinace lékaře specialisty\",\"Třeboň\",\"37901\",\"Jindřichův Hradec\",\"Jihočeský kraj\"",
+			"accepted": false,
+			"reason": "ICO checksum"
+		},
+		{
+			"name": "an ICO with a bad checksum",
+			"row": "\"12345678\",\"263864\",\"ORL-Albrecht s.r.o.\",\"Samostatná ordinace lékaře specialisty\",\"Třeboň\",\"37901\",\"Jindřichův Hradec\",\"Jihočeský kraj\"",
+			"accepted": false,
+			"reason": "ICO checksum"
+		},
+		{
+			"name": "a seven-digit ICO",
+			"row": "\"2216187\",\"263864\",\"ORL-Albrecht s.r.o.\",\"Samostatná ordinace lékaře specialisty\",\"Třeboň\",\"37901\",\"Jindřichův Hradec\",\"Jihočeský kraj\"",
+			"accepted": false,
+			"reason": "ICO shape"
+		},
+		{
+			"name": "a non-ASCII digit ICO",
+			"row": "\"٠٠٠٦٤١٦٥\",\"263864\",\"ORL-Albrecht s.r.o.\",\"Samostatná ordinace lékaře specialisty\",\"Třeboň\",\"37901\",\"Jindřichův Hradec\",\"Jihočeský kraj\"",
+			"accepted": false,
+			"reason": "ICO shape"
+		},
+		{
+			"name": "an empty place-of-care ID",
+			"row": "\"22161872\",\"\",\"ORL-Albrecht s.r.o.\",\"Samostatná ordinace lékaře specialisty\",\"Třeboň\",\"37901\",\"Jindřichův Hradec\",\"Jihočeský kraj\"",
+			"accepted": false,
+			"reason": "place ID shape"
+		},
+		{
+			"name": "a 16-digit place-of-care ID",
+			"row": "\"22161872\",\"1111111111111111\",\"ORL-Albrecht s.r.o.\",\"Samostatná ordinace lékaře specialisty\",\"Třeboň\",\"37901\",\"Jindřichův Hradec\",\"Jihočeský kraj\"",
+			"accepted": false,
+			"reason": "place ID shape"
+		},
+		{
+			"name": "a non-numeric place-of-care ID",
+			"row": "\"22161872\",\"abc\",\"ORL-Albrecht s.r.o.\",\"Samostatná ordinace lékaře specialisty\",\"Třeboň\",\"37901\",\"Jindřichův Hradec\",\"Jihočeský kraj\"",
+			"accepted": false,
+			"reason": "place ID shape"
+		},
+		{
+			"name": "a row with too few columns",
+			"row": "\"22161872\",\"263864\",\"ORL-Albrecht s.r.o.\",\"Samostatná ordinace lékaře specialisty\",\"Třeboň\",\"37901\",\"Jindřichův Hradec\"",
+			"accepted": false,
+			"reason": "short row"
+		},
+		{
+			"name": "a row with an extra column",
+			"row": "\"22161872\",\"263864\",\"ORL-Albrecht s.r.o.\",\"Samostatná ordinace lékaře specialisty\",\"Třeboň\",\"37901\",\"Jindřichův Hradec\",\"Jihočeský kraj\",\"unexpected\"",
+			"accepted": false,
+			"reason": "wide row"
+		}
+	]
+}
