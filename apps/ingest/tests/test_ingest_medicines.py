@@ -210,3 +210,15 @@ def test_the_bearer_scheme_is_case_insensitive(client: TestClient, scheme: str) 
 )
 def test_other_authorization_values_are_refused(client: TestClient, header: str) -> None:
 	assert client.post(PATH, headers={"authorization": header}, json=_batch([_medicine()])).status_code == 401
+
+
+@pytest.mark.parametrize("path", [PATH, "/ingest"])
+@pytest.mark.parametrize("crawled_at", ["2026-11-29 10:00:00+00:00", "2026-11-29T10:00:00", "2026-11-29"])
+def test_a_crawl_time_that_is_not_rfc3339_with_an_offset_gets_a_400_not_a_500(
+	client: TestClient, aws: FakeAws, path: str, crawled_at: str
+) -> None:
+	record = _medicine() if path == PATH else {}
+	response = client.post(path, headers=AUTH, json={"crawled_at": crawled_at, "records": [record]})
+	assert response.status_code == 400
+	assert response.headers["content-type"].startswith("application/problem+json")
+	assert _entries(aws) == []

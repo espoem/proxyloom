@@ -1,9 +1,10 @@
 """Request schemas for /ingest and /ingest/medicines."""
 
-from typing import Final
+from typing import Annotated, Final
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, BaseModel, BeforeValidator, ConfigDict, Field
 
+from proxyloom_contracts.cloudevent import reject_non_rfc3339_separator
 from proxyloom_contracts.medicine import MedicineRecord
 from proxyloom_contracts.provider import ProviderRecord
 
@@ -21,7 +22,7 @@ class RecordBatch[RecordT](BaseModel):
 
 	model_config = ConfigDict(frozen=True, extra="forbid")
 
-	crawled_at: AwareDatetime
+	crawled_at: Annotated[AwareDatetime, BeforeValidator(reject_non_rfc3339_separator)]
 	sequence_start: int = Field(default=0, ge=0, le=MAX_POSITION)
 	records: tuple[RecordT, ...] = Field(min_length=1, max_length=MAX_RECORDS)
 

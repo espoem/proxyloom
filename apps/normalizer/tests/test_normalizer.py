@@ -239,3 +239,16 @@ def test_the_outbox_sends_the_cloudevent_type_as_the_eventbridge_detail_type(eve
 	[entry] = bus.put_events.call_args.kwargs["Entries"]
 	assert entry["DetailType"] == event_type
 	assert json.loads(entry["Detail"]) == event
+
+
+def test_a_skipped_medicine_write_without_an_existing_row_is_an_error_not_a_crash_on_none() -> None:
+	from proxyloom_normalizer.medicines import upsert_medicine
+
+	parsed = handler.parse_message(sqs_message(ingested_medicine_event())["body"])
+	assert isinstance(parsed, IngestedMedicine)
+	conn = MagicMock()
+	# No previous row and an upsert that wrote nothing: impossible in the database, so the code says so.
+	conn.cursor.return_value.__enter__.return_value.fetchone.return_value = None
+	with pytest.raises(RuntimeError, match="no existing row"):
+		upsert_medicine(conn, parsed, None)
+	conn.rollback.assert_called_once()

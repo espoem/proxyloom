@@ -87,7 +87,10 @@ def upsert_medicine(conn: Any, ingested: IngestedMedicine, emit_traceparent: str
 			)
 			written = cur.fetchone()
 			if written is None:
-				outcome = Outcome.UNCHANGED if previous and previous[1] == content_hash else Outcome.STALE
+				# The upsert skips only an existing row that is newer, so a skipped write has a previous row.
+				if previous is None:
+					raise RuntimeError("medicine upsert wrote nothing and found no existing row")
+				outcome = Outcome.UNCHANGED if previous[1] == content_hash else Outcome.STALE
 				result = UpsertResult(natural_key, int(previous[0]), content_hash, outcome)
 			elif previous is not None and previous[1] == content_hash:
 				result = UpsertResult(natural_key, int(written[0]), content_hash, Outcome.UNCHANGED)
