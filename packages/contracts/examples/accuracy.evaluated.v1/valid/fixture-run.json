@@ -22,6 +22,7 @@
 				"duplicate_ground_truth_keys": 0,
 				"duplicate_stored_keys": 0,
 				"completeness": 0.5,
+				"rejected_truth_rows": 2,
 				"field_accuracy": {
 					"name": 1.0,
 					"address.postal_code": null
@@ -44,6 +45,7 @@
 				"duplicate_ground_truth_keys": 0,
 				"duplicate_stored_keys": 0,
 				"completeness": 1.0,
+				"rejected_truth_rows": 0,
 				"field_accuracy": {
 					"name": 0.0
 				},

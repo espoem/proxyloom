@@ -7,8 +7,11 @@ JSON Schemas, so a producer cannot emit an out-of-range ratio or an unacknowledg
 
 from __future__ import annotations
 
+import math
 import re
-from typing import Annotated, Final, Literal, Self
+from collections.abc import Mapping
+from types import MappingProxyType
+from typing import Annotated, Any, Final, Literal, Self, TypeVar
 
 from pydantic import (
 	AfterValidator,
@@ -18,6 +21,8 @@ from pydantic import (
 	BeforeValidator,
 	ConfigDict,
 	Field,
+	PlainSerializer,
+	WrapValidator,
 	field_validator,
 	model_validator,
 )
@@ -59,14 +64,48 @@ RunId = Annotated[
 ]
 FIELD_NAME_PATTERN: Final = r"^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*(?![\s\S])"
 _FIELD_NAME_RE: Final = re.compile(r"^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$")
-Count = Annotated[int, Field(ge=0, description="A non-negative count of records or keys.")]
+
+
+def _require_count(value: object) -> object:
+	"""Reject booleans and numeric strings: both validate as `integer` in Pydantic but not in JSON Schema."""
+	if isinstance(value, bool) or not isinstance(value, int):
+		raise ValueError("a count must be an integer")
+	return value
+
+
+Count = Annotated[
+	int, Field(ge=0, description="A non-negative count of records or keys."), BeforeValidator(_require_count)
+]
+
+_Key = TypeVar("_Key")
+_Value = TypeVar("_Value")
+
+
+def _freeze_mapping(value: Any, handler: Any) -> Any:
+	"""Validate the mapping as usual, then hand callers an immutable view with the same JSON shape."""
+	result = handler(value)
+	return MappingProxyType(result) if isinstance(result, dict) else result
+
+
+# A dict on the wire, a read-only mapping in Python. `frozen=True` on the models alone leaves nested dicts mutable.
+FrozenDict = Annotated[
+	dict[_Key, _Value],
+	WrapValidator(_freeze_mapping),
+	PlainSerializer(lambda value: dict(value), return_type=dict[_Key, _Value]),
+]
 
 
 def _require_number(value: object) -> object:
-	"""Reject strings and booleans that Pydantic would coerce to a float but JSON Schema calls not a number."""
+	"""Reject strings, booleans and out-of-range numbers that JSON Schema calls not a number."""
 	if isinstance(value, bool) or not isinstance(value, (int, float)):
 		raise ValueError("a ratio must be a number")
-	return float(value)
+	try:
+		number = float(value)
+	except OverflowError as error:
+		raise ValueError("a ratio must be a finite number") from error
+	if not math.isfinite(number):
+		raise ValueError("a ratio must be a finite number")
+	return number
 
 
 Ratio = Annotated[
@@ -89,7 +128,13 @@ GroundTruthUrl = Annotated[
 	CleanUrl,
 	AfterValidator(_require_http_scheme),
 	# Character classes rather than (?i): the pattern must mean the same in Pydantic's Rust regex, Python re and Ajv.
-	Field(json_schema_extra={"pattern": r"^[Hh][Tt][Tt][Pp][Ss]?://"}),
+	# It must refuse the control and whitespace characters that CleanUrl's validator refuses, because Ajv's `uri`
+	# format alone accepts a trailing newline or a C0 character inside an otherwise valid URL.
+	Field(
+		json_schema_extra={
+			"pattern": r"^[Hh][Tt][Tt][Pp][Ss]?://[^\s\x00-\x1f\x7f-\x9f]+(?![\s\S])",
+		}
+	),
 ]
 Sha256Digest = Annotated[
 	str,
@@ -138,8 +183,8 @@ class Freshness(BaseModel):
 	under_one_hour: Count = Field(description="Records older than the window but less than one hour old.")
 	under_one_day: Count = Field(description="Records at least one hour old but less than one day old.")
 	older: Count = Field(description="Records at least one day old.")
+	# Required, not defaulted: n/a is a JSON null the producer always emits, never an absent key (ADR 0007).
 	within_run_window_share: Ratio | None = Field(
-		default=None,
 		description="within_run_window / records, or null (n/a) when there are no records.",
 	)
 
@@ -167,8 +212,12 @@ class SourceMetrics(BaseModel):
 		description="Extra occurrences beyond the first for repeated ground-truth keys."
 	)
 	duplicate_stored_keys: Count = Field(description="Extra occurrences beyond the first for repeated database keys.")
-	completeness: Ratio | None = Field(default=None, description="matched / ground truth, or null (n/a) when empty.")
-	field_accuracy: dict[str, Ratio | None] = Field(
+	completeness: Ratio | None = Field(description="matched / ground truth, or null (n/a) when empty.")
+	# Additive v1 field: truth rows the parser rejected and therefore excluded from every count above.
+	rejected_truth_rows: Count = Field(
+		default=0, description="Ground-truth rows rejected by the parser and excluded from this comparison."
+	)
+	field_accuracy: FrozenDict[str, Ratio | None] = Field(
 		default_factory=dict,
 		description="Per-field share of matched records whose normalized values agree.",
 		json_schema_extra={"propertyNames": {"pattern": FIELD_NAME_PATTERN}},
@@ -177,7 +226,7 @@ class SourceMetrics(BaseModel):
 
 	@field_validator("field_accuracy")
 	@classmethod
-	def _check_field_names(cls, values: dict[str, object]) -> dict[str, object]:
+	def _check_field_names(cls, values: Mapping[str, object]) -> Mapping[str, object]:
 		"""Pydantic drops a key annotation's pattern from propertyNames, so check the keys here as well."""
 		for name in values:
 			if not _FIELD_NAME_RE.fullmatch(name):
@@ -227,8 +276,8 @@ class AccuracyEvaluatedData(BaseModel):
 	run_window_start: Rfc3339DateTime = Field(description="Inclusive start of the crawl window.")
 	run_window_end: Rfc3339DateTime = Field(description="Inclusive end of the crawl window.")
 	evaluated_at: Rfc3339DateTime = Field(description="Time the evaluation was computed.")
-	sources: dict[SourceName, SourceMetrics] = Field(min_length=2, description="Metrics for NRPZS and EMA.")
-	ground_truth: dict[SourceName, GroundTruthFile] = Field(
+	sources: FrozenDict[SourceName, SourceMetrics] = Field(min_length=2, description="Metrics for NRPZS and EMA.")
+	ground_truth: FrozenDict[SourceName, GroundTruthFile] = Field(
 		min_length=2, description="Retrieved file identity and licence acknowledgement per Source."
 	)
 

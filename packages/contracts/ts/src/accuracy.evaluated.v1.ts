@@ -79,6 +79,10 @@ export type DuplicateStoredKeys = number;
  */
 export type Completeness = number | null;
 /**
+ * Ground-truth rows rejected by the parser and excluded from this comparison.
+ */
+export type RejectedTruthRows = number;
+/**
  * Records of this Source present in the normalized database.
  */
 export type Records = number;
@@ -198,7 +202,8 @@ export interface SourceMetrics {
 	extra_keys: ExtraKeys;
 	duplicate_ground_truth_keys: DuplicateGroundTruthKeys;
 	duplicate_stored_keys: DuplicateStoredKeys;
-	completeness?: Completeness;
+	completeness: Completeness;
+	rejected_truth_rows?: RejectedTruthRows;
 	field_accuracy?: FieldAccuracy;
 	freshness: Freshness;
 }
@@ -217,7 +222,7 @@ export interface Freshness {
 	under_one_hour: UnderOneHour;
 	under_one_day: UnderOneDay;
 	older: Older;
-	within_run_window_share?: WithinRunWindowShare;
+	within_run_window_share: WithinRunWindowShare;
 }
 /**
  * Retrieved file identity and licence acknowledgement per Source.

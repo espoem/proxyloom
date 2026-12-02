@@ -60,6 +60,27 @@
 			"valid": false
 		},
 		{
+			"name": "completeness as a 401-digit integer",
+			"set": {
+				"data.sources.nrpzs.completeness": 11111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111
+			},
+			"valid": false
+		},
+		{
+			"name": "count as a numeric string",
+			"set": { "data.sources.nrpzs.ground_truth_keys": "2" },
+			"valid": false
+		},
+		{
+			"name": "count as a boolean",
+			"set": {
+				"data.sources.nrpzs.freshness.records": true,
+				"data.sources.nrpzs.freshness.within_run_window": 1,
+				"data.sources.nrpzs.freshness.within_run_window_share": 1.0
+			},
+			"valid": false
+		},
+		{
 			"name": "field name with a control character",
 			"set": {
 				"data.sources.nrpzs.field_accuracy": { "name\u0001": 1.0 }
@@ -99,6 +120,16 @@
 			"name": "mixed-case http scheme is still http(s)",
 			"set": { "data.ground_truth.nrpzs.url": "HtTp://www.ema.europa.eu/report.xlsx" },
 			"valid": true
+		},
+		{
+			"name": "ground truth url with a trailing newline",
+			"set": { "data.ground_truth.nrpzs.url": "https://uzis.gov.cz/file.csv\n" },
+			"valid": false
+		},
+		{
+			"name": "ground truth url with a C0 control character",
+			"set": { "data.ground_truth.nrpzs.url": "https://uzis.gov.cz/a\u0001b.csv" },
+			"valid": false
 		},
 		{
 			"name": "negative file size",

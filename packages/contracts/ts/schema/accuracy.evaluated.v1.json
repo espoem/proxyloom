@@ -150,12 +150,18 @@
 							"type": "null"
 						}
 					],
-					"default": null,
 					"description": "within_run_window / records, or null (n/a) when there are no records.",
 					"title": "Within Run Window Share"
 				}
 			},
-			"required": ["records", "within_run_window", "under_one_hour", "under_one_day", "older"],
+			"required": [
+				"records",
+				"within_run_window",
+				"under_one_hour",
+				"under_one_day",
+				"older",
+				"within_run_window_share"
+			],
 			"title": "Freshness",
 			"type": "object"
 		},
@@ -176,7 +182,7 @@
 					"description": "Pinned URL of the official file, from settings.",
 					"format": "uri",
 					"minLength": 1,
-					"pattern": "^[Hh][Tt][Tt][Pp][Ss]?://",
+					"pattern": "^[Hh][Tt][Tt][Pp][Ss]?://[^\\s\\x00-\\x1f\\x7f-\\x9f]+(?![\\s\\S])",
 					"title": "Url",
 					"type": "string"
 				},
@@ -316,9 +322,15 @@
 							"type": "null"
 						}
 					],
-					"default": null,
 					"description": "matched / ground truth, or null (n/a) when empty.",
 					"title": "Completeness"
+				},
+				"rejected_truth_rows": {
+					"default": 0,
+					"description": "Ground-truth rows rejected by the parser and excluded from this comparison.",
+					"minimum": 0,
+					"title": "Rejected Truth Rows",
+					"type": "integer"
 				},
 				"field_accuracy": {
 					"additionalProperties": {
@@ -353,6 +365,7 @@
 				"extra_keys",
 				"duplicate_ground_truth_keys",
 				"duplicate_stored_keys",
+				"completeness",
 				"freshness"
 			],
 			"title": "SourceMetrics",

@@ -41,11 +41,45 @@ def test_event_is_deeply_frozen_and_ignores_later_caller_mutation() -> None:
 	payload = event()
 	parsed = AccuracyEvaluatedEvent.model_validate(payload)
 	payload["data"]["run_id"] = "mutated-after-validation"
+	payload["data"]["sources"]["nrpzs"]["field_accuracy"]["name"] = 0.0
+	payload["data"]["sources"]["nrpzs"]["completeness"] = 1.0
 	assert parsed.data.run_id == "fixture-run"
+	assert parsed.data.sources["nrpzs"].field_accuracy["name"] == 1.0
+	assert parsed.data.sources["nrpzs"].completeness == 0.5
 	with pytest.raises(ValidationError):
 		parsed.data.run_id = "mutated-directly"  # type: ignore[misc]
 	with pytest.raises(ValidationError):
 		parsed.data.sources["nrpzs"].completeness = 1.0  # type: ignore[misc]
+	with pytest.raises(TypeError):
+		parsed.data.sources["nrpzs"].field_accuracy["name"] = 0.0
+	with pytest.raises(AttributeError):
+		parsed.data.sources.pop("ema")
+	with pytest.raises(ValidationError):
+		parsed.data.ground_truth["ema"].source = "nrpzs"  # type: ignore[misc]
+	assert json.loads(parsed.model_dump_json())["data"]["sources"]["nrpzs"]["field_accuracy"] == {
+		"name": 1.0,
+		"address.postal_code": None,
+	}
+
+
+def test_n_a_keys_are_required_and_serialized_as_null() -> None:
+	payload = event()
+	del payload["data"]["sources"]["nrpzs"]["completeness"]
+	del payload["data"]["sources"]["nrpzs"]["freshness"]["within_run_window_share"]
+	with pytest.raises(ValidationError, match=r"completeness|within_run_window_share"):
+		AccuracyEvaluatedEvent.model_validate(payload)
+	parsed = AccuracyEvaluatedEvent.model_validate(event())
+	detail = json.loads(parsed.model_dump_json())
+	assert detail["data"]["sources"]["nrpzs"]["completeness"] == 0.5
+	assert detail["data"]["sources"]["nrpzs"]["freshness"]["within_run_window_share"] == 1.0
+	assert "traceparent" not in detail or detail["traceparent"] is None
+
+
+def test_huge_integer_ratio_is_a_validation_error_not_an_overflow_error() -> None:
+	payload = event()
+	payload["data"]["sources"]["nrpzs"]["completeness"] = 10**401
+	with pytest.raises(ValidationError, match="completeness"):
+		AccuracyEvaluatedEvent.model_validate(payload)
 
 
 def test_dataschema_helper_builds_a_tag_pinned_url() -> None:
