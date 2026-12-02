@@ -15,8 +15,6 @@ from proxyloom_contracts.accuracy import AccuracyEvaluatedEvent
 
 START = "<!-- accuracy-table:start -->"
 END = "<!-- accuracy-table:end -->"
-DEFAULT_RESULT = DEFAULT_RESULT_PATH
-NO_RUN = NO_RUN_RESULT
 
 
 def _share(value: float | None) -> str:
@@ -66,11 +64,11 @@ def latest_event(path: Path) -> AccuracyEvaluatedEvent | None:
 
 def main() -> int:
 	parser = argparse.ArgumentParser(description=__doc__)
-	parser.add_argument("--event-file", type=Path, default=DEFAULT_RESULT)
+	parser.add_argument("--event-file", type=Path, default=DEFAULT_RESULT_PATH)
 	parser.add_argument("--readme", type=Path, default=Path("README.md"))
 	args = parser.parse_args()
 	event = latest_event(args.event_file)
-	body = render(event) if event is not None else NO_RUN
+	body = render(event) if event is not None else NO_RUN_RESULT
 	readme = args.readme.read_text(encoding="utf-8")
 	updated = replace_section(readme, body)
 	if updated != readme:

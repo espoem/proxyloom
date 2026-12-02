@@ -28,7 +28,7 @@ def load_script() -> ModuleType:
 def test_no_result_is_explicit() -> None:
 	module = load_script()
 	assert module.latest_event(Path("/nonexistent/results.jsonl")) is None
-	assert "No accuracy evaluation has run yet" in module.NO_RUN
+	assert "No accuracy evaluation has run yet" in module.NO_RUN_RESULT
 	assert "n/a" in module.render(_event())
 
 
