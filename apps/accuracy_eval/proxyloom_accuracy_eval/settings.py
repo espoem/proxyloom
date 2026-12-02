@@ -30,8 +30,11 @@ class Settings(BaseSettings):
 	retry_attempts: int = Field(default=3, ge=1, le=10)
 	run_window_minutes: int = Field(default=15, ge=1)
 	result_path: Path = Field(
-		default=Path(".artifacts/accuracy-eval/accuracy.evaluated.v1.jsonl"),
-		description="Append-only JSONL of emitted results, read by scripts/render_accuracy_table.py.",
+		default=Path("/tmp/accuracy-eval/accuracy.evaluated.v1.jsonl"),
+		description=(
+			"Append-only JSONL of emitted results, read by scripts/render_accuracy_table.py. "
+			"Defaults to a Lambda-writable path; best-effort when it cannot be written."
+		),
 	)
 
 

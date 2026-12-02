@@ -14,7 +14,7 @@ from proxyloom_contracts.accuracy import AccuracyEvaluatedEvent
 
 START = "<!-- accuracy-table:start -->"
 END = "<!-- accuracy-table:end -->"
-DEFAULT_RESULT = Path(".artifacts/accuracy-eval/accuracy.evaluated.v1.jsonl")
+DEFAULT_RESULT = Path("/tmp/accuracy-eval/accuracy.evaluated.v1.jsonl")
 NO_RUN = (
 	"No accuracy evaluation has run yet. The first real run happens in deploy slice 24; "
 	"run `mise exec -- pnpm nx run normalizer:integration` to check the known-answer seam without writing "

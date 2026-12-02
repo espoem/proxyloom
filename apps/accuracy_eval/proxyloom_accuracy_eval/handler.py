@@ -118,7 +118,12 @@ def evaluate(
 		files=files,
 	)
 	publish(events, event, settings.event_bus_name)
-	append_result(settings.result_path, event)
+	# The local append is a convenience for the README renderer, not a publish precondition. A read-only /var/task
+	# or a full disk must not fail the invocation: Lambda would retry it and emit the same deterministic id again.
+	try:
+		append_result(settings.result_path, event)
+	except OSError as error:
+		logger.warning("accuracy_result_append_failed", path=str(settings.result_path), error=str(error))
 	logger.info(
 		"accuracy_evaluated",
 		run_id=run_id,
