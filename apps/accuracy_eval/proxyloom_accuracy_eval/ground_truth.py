@@ -27,6 +27,10 @@ class GroundTruthError(RuntimeError):
 	"""The retrieved file is not the expected official ground truth."""
 
 
+class TransientStatusError(GroundTruthError):
+	"""A 429 or 5xx response; the only HTTP status failure stamina is allowed to retry."""
+
+
 @dataclass(frozen=True)
 class DownloadedFile:
 	source: str
@@ -58,7 +62,15 @@ def download(
 				httpx.Client(timeout=timeout_seconds, follow_redirects=False, trust_env=False) as client,
 				client.stream("GET", url) as response,
 			):
-				response.raise_for_status()
+				if response.is_redirect:
+					raise GroundTruthError(f"redirect refused for {source} (status {response.status_code})")
+				try:
+					response.raise_for_status()
+				except httpx.HTTPStatusError as error:
+					status = error.response.status_code
+					if status == 429 or 500 <= status < 600:
+						raise TransientStatusError(str(error)) from error
+					raise
 				actual = response.headers.get("content-type", "").split(";", 1)[0].strip().lower()
 				if actual != content_type:
 					raise GroundTruthError(f"unexpected content type {actual!r} for {source}")
@@ -88,7 +100,7 @@ def download(
 		)
 
 	retry: Any = stamina.retry(
-		on=(httpx.TransportError, httpx.HTTPStatusError, httpx.StreamError),
+		on=(httpx.TransportError, httpx.StreamError, TransientStatusError),
 		attempts=attempts,
 		timeout=None,
 	)

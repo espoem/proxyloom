@@ -17,6 +17,7 @@ XLSX_CONTENT_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml
 class Handler(BaseHTTPRequestHandler):
 	protocol_version = "HTTP/1.1"
 	flaky_calls: ClassVar[int] = 0
+	paths: ClassVar[list[str]] = []
 	lock: ClassVar[threading.Lock] = threading.Lock()
 
 	def log_message(self, format: str, *args: object) -> None:
@@ -30,12 +31,21 @@ class Handler(BaseHTTPRequestHandler):
 		self.wfile.write(body)
 
 	def do_GET(self) -> None:
+		with type(self).lock:
+			type(self).paths.append(self.path)
 		if self.path == "/nrpzs.csv":
 			self._send((FIXTURES / "nrpzs-places.csv").read_bytes(), CSV_CONTENT_TYPE)
 		elif self.path == "/ema.xlsx":
 			self._send((FIXTURES / "ema-medicines.xlsx").read_bytes(), XLSX_CONTENT_TYPE)
 		elif self.path == "/wrong-type":
 			self._send((FIXTURES / "nrpzs-places.csv").read_bytes(), "text/plain")
+		elif self.path in ("/not-found", "/forbidden"):
+			self.send_error(404 if self.path == "/not-found" else 403)
+		elif self.path == "/redirect":
+			self.send_response(301)
+			self.send_header("Location", "/nrpzs.csv")
+			self.send_header("Content-Length", "0")
+			self.end_headers()
 		elif self.path == "/flaky":
 			with type(self).lock:
 				type(self).flaky_calls += 1
@@ -54,6 +64,7 @@ class Handler(BaseHTTPRequestHandler):
 def ground_truth_server() -> Iterator[str]:
 	"""Start the fixture site on a free loopback port and yield its origin."""
 	Handler.flaky_calls = 0
+	Handler.paths = []
 	server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
 	thread = threading.Thread(target=server.serve_forever, daemon=True)
 	thread.start()

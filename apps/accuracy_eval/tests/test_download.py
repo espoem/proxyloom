@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 
+import httpx
 import pytest
 
 from proxyloom_accuracy_eval.ground_truth import (
@@ -14,7 +15,7 @@ from proxyloom_accuracy_eval.ground_truth import (
 )
 from proxyloom_accuracy_eval.nrpzs import ParseStats, parse_nrpzs_csv
 
-from .support import FIXTURES, ground_truth_server
+from .support import FIXTURES, Handler, ground_truth_server
 
 
 def test_csv_download_is_hashed_and_parsable(origin: str) -> None:
@@ -51,6 +52,33 @@ def test_xlsx_download_checks_the_office_content_type(origin: str) -> None:
 		assert file.content_type == XLSX_CONTENT_TYPE
 	finally:
 		file.stream.close()
+
+
+@pytest.mark.parametrize("path", ["/not-found", "/forbidden"])
+def test_permanent_4xx_is_requested_once(origin: str, path: str) -> None:
+	with pytest.raises(httpx.HTTPStatusError):
+		download(
+			f"{origin}{path}",
+			source="nrpzs",
+			content_type=CSV_CONTENT_TYPE,
+			max_bytes=1024 * 1024,
+			timeout_seconds=5,
+			attempts=3,
+		)
+	assert Handler.paths.count(path) == 1, Handler.paths
+
+
+def test_redirect_is_refused_without_a_retry(origin: str) -> None:
+	with pytest.raises(GroundTruthError, match="redirect refused"):
+		download(
+			f"{origin}/redirect",
+			source="nrpzs",
+			content_type=CSV_CONTENT_TYPE,
+			max_bytes=1024 * 1024,
+			timeout_seconds=5,
+			attempts=3,
+		)
+	assert Handler.paths.count("/redirect") == 1
 
 
 @pytest.mark.parametrize("attempts", [1, 2])
