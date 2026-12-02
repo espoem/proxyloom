@@ -88,7 +88,8 @@ def _require_http_scheme(value: AnyUrl) -> AnyUrl:
 GroundTruthUrl = Annotated[
 	CleanUrl,
 	AfterValidator(_require_http_scheme),
-	Field(json_schema_extra={"pattern": r"^https?://"}),
+	# Character classes rather than (?i): the pattern must mean the same in Pydantic's Rust regex, Python re and Ajv.
+	Field(json_schema_extra={"pattern": r"^[Hh][Tt][Tt][Pp][Ss]?://"}),
 ]
 Sha256Digest = Annotated[
 	str,
@@ -162,8 +163,10 @@ class SourceMetrics(BaseModel):
 	matched_keys: Count = Field(description="Ground-truth keys also present in the normalized database.")
 	missing_keys: Count = Field(description="Ground-truth keys absent from the normalized database.")
 	extra_keys: Count = Field(description="Database keys absent from the ground-truth file.")
-	duplicate_ground_truth_keys: Count = Field(description="Ground-truth keys occurring more than once in the file.")
-	duplicate_stored_keys: Count = Field(description="Database keys occurring more than once in the read result.")
+	duplicate_ground_truth_keys: Count = Field(
+		description="Extra occurrences beyond the first for repeated ground-truth keys."
+	)
+	duplicate_stored_keys: Count = Field(description="Extra occurrences beyond the first for repeated database keys.")
 	completeness: Ratio | None = Field(default=None, description="matched / ground truth, or null (n/a) when empty.")
 	field_accuracy: dict[str, Ratio | None] = Field(
 		default_factory=dict,

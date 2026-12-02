@@ -7,8 +7,8 @@ Definitions:
 - Field accuracy is computed only over matched keys. A field agrees when both sides normalize to the same value;
   both absent agrees, one absent disagrees, and a value that failed normalization never agrees. It is ``n/a``
   when there are no matched keys.
-- The first occurrence of a duplicate key on each side is used for comparison; each key that repeats is counted
-  once, however many times it repeats.
+- The first occurrence of a duplicate key on each side is used for comparison; every repeat after the first
+  increments the duplicate counter (extra occurrences, not distinct duplicated keys).
 - Freshness buckets are disjoint, in this order: inside the run window, under one hour old, under one day old,
   older. A negative age from clock skew is clamped to zero, so a future ``crawled_at`` falls in ``under_one_hour``
   rather than becoming "negative". The share of records crawled in the window is ``n/a`` when there are no records.

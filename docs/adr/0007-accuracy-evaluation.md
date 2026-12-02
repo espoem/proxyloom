@@ -44,11 +44,11 @@ row 9, shared strings, dates as `DD/MM/YYYY` text. Both formats are recorded as 
   before casefolding. Two-digit years are refused. Dotted stored paths are read inline by the metric computation;
   there is no unused text rule and no pass-through extract wrapper.
 - **Keys present on one side, duplicates.** Truth-only keys are `missing_keys`; database-only keys are
-  `extra_keys`; neither enters field accuracy. The first row of a repeated key on each side wins. A duplicate is
-  counted once per key, not once per extra occurrence: a key appearing three times increments
-  `duplicate_ground_truth_keys` (or `duplicate_stored_keys`) by one. This matches the contract's "keys occurring
-  more than once" description. The normalizer's primary keys make stored duplicates impossible today; the count
-  exists to detect a broken reader.
+  `extra_keys`; neither enters field accuracy. The first row of a repeated key on each side wins. Every repeat after
+  the first increments the counter: a key appearing three times increments `duplicate_ground_truth_keys` (or
+  `duplicate_stored_keys`) by two. These are extra occurrences, not distinct duplicated keys, as the contract's
+  description says. The normalizer's primary keys make stored duplicates impossible today; the count exists to
+  detect a broken reader.
 - **Freshness** uses `source_event_time` (the ingest `crawled_at`), not a server clock. A configurable window
   (default 15 minutes) ends at the evaluation time, and the Lambda input `run_at` must be an RFC 3339 aware
   datetime (the contract's `Rfc3339DateTime`). Buckets are disjoint and in order: inside the window, under one
@@ -69,7 +69,9 @@ row 9, shared strings, dates as `DD/MM/YYYY` text. Both formats are recorded as 
   six compared fields and realistic short values peaked at **307,013,514 bytes (292.8 MiB)** for 299,999 distinct
   keys; traced memory returned to 0.2 MiB afterwards. This is the expected peak of the comparison itself; the
   Lambda must be sized above it plus the parser, driver and runtime overhead (a 1 GiB configuration is the floor
-  for a real run). No bulk download or real CSV is used in tests or CI. Wrong content type, an oversized body,
+  for a real run). This is a measured sizing input, not a constant-memory guarantee: both the truth map and the
+  stored-key set grow with distinct keys. Setting that Lambda memory is part of deploy slice 24; this decision adds
+  no infrastructure change. No bulk download or real CSV is used in tests or CI. Wrong content type, an oversized body,
   a redirect, a permanent 4xx or any other non-retryable error is refused; `stamina` retries only transport
   errors, stream errors, HTTP 429 and 5xx responses (the transient 503 remains covered by a test).
 - **URL overrides.** The pinned defaults are public official URLs, but `NRPZS_GROUND_TRUTH_URL` and

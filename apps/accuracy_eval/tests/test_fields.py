@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from proxyloom_accuracy_eval import fields
+from proxyloom_accuracy_eval import fields, normalization
 from proxyloom_accuracy_eval.normalization import Normalized
 
 
@@ -20,3 +20,9 @@ def test_area_parts_in_an_array_are_stripped_too() -> None:
 		return Normalized(value if isinstance(value, str) else None)
 
 	assert fields._areas(["  Cardiology ", " Breast Neoplasms\t"], strict) == Normalized("Breast Neoplasms|Cardiology")
+
+
+def test_dead_normalization_and_extract_wrappers_are_gone() -> None:
+	assert not hasattr(normalization, "text")
+	assert not hasattr(fields, "extract")
+	assert not hasattr(fields, "_extract")

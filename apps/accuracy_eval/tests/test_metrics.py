@@ -168,3 +168,21 @@ def test_large_inputs_keep_only_normalized_truth_fields() -> None:
 		tracemalloc.stop()
 	assert metrics.matched_keys == 50_000
 	assert _peak < 40 * 1024 * 1024, f"peak {_peak} bytes: metrics materialized the inputs"
+
+
+def test_duplicate_counters_count_every_extra_occurrence() -> None:
+	truth = [("nrpzs:A:A1", {"name": "A"})] * 3
+	stored = [StoredRow("nrpzs:A:A1", {"name": "A"}, RUN_AT)] * 3
+	metrics = compute_metrics(
+		source="nrpzs",
+		ground_truth=truth,
+		stored=stored,
+		fields=FIELDS,
+		run_at=RUN_AT,
+		window_start=WINDOW_START,
+		window_end=RUN_AT,
+	)
+	assert metrics.ground_truth_keys == 1
+	assert (metrics.duplicate_ground_truth_keys, metrics.duplicate_stored_keys) == (2, 2)
+	assert metrics.freshness.records == 3
+	assert metrics.field_accuracy == {"name": 1.0}

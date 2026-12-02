@@ -176,7 +176,7 @@
 					"description": "Pinned URL of the official file, from settings.",
 					"format": "uri",
 					"minLength": 1,
-					"pattern": "^https?://",
+					"pattern": "^[Hh][Tt][Tt][Pp][Ss]?://",
 					"title": "Url",
 					"type": "string"
 				},
@@ -293,13 +293,13 @@
 					"type": "integer"
 				},
 				"duplicate_ground_truth_keys": {
-					"description": "Ground-truth keys occurring more than once in the file.",
+					"description": "Extra occurrences beyond the first for repeated ground-truth keys.",
 					"minimum": 0,
 					"title": "Duplicate Ground Truth Keys",
 					"type": "integer"
 				},
 				"duplicate_stored_keys": {
-					"description": "Database keys occurring more than once in the read result.",
+					"description": "Extra occurrences beyond the first for repeated database keys.",
 					"minimum": 0,
 					"title": "Duplicate Stored Keys",
 					"type": "integer"

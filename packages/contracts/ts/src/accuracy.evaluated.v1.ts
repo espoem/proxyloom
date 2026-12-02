@@ -67,11 +67,11 @@ export type MissingKeys = number;
  */
 export type ExtraKeys = number;
 /**
- * Ground-truth keys occurring more than once in the file.
+ * Extra occurrences beyond the first for repeated ground-truth keys.
  */
 export type DuplicateGroundTruthKeys = number;
 /**
- * Database keys occurring more than once in the read result.
+ * Extra occurrences beyond the first for repeated database keys.
  */
 export type DuplicateStoredKeys = number;
 /**

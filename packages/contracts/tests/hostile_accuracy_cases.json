@@ -91,6 +91,16 @@
 			"valid": false
 		},
 		{
+			"name": "uppercase https scheme is still http(s)",
+			"set": { "data.ground_truth.nrpzs.url": "HTTPS://www.ema.europa.eu/report.xlsx" },
+			"valid": true
+		},
+		{
+			"name": "mixed-case http scheme is still http(s)",
+			"set": { "data.ground_truth.nrpzs.url": "HtTp://www.ema.europa.eu/report.xlsx" },
+			"valid": true
+		},
+		{
 			"name": "negative file size",
 			"set": { "data.ground_truth.ema.size_bytes": -1 },
 			"valid": false
