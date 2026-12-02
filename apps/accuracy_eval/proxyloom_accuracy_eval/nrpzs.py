@@ -53,6 +53,13 @@ def parse_nrpzs_csv(stream: IO[bytes], stats: ParseStats) -> Iterator[dict[str, 
 	stream.seek(0)
 	reader = csv.DictReader(io.TextIOWrapper(stream, encoding="utf-8-sig", newline=""), restkey="_extra", restval=None)
 	header = reader.fieldnames or []
+	if len(header) == 1:
+		message = (
+			"NRPZS CSV uses a comma delimiter; the header is semicolon-delimited"
+			if ";" in header[0]
+			else "NRPZS CSV header has one column; expected the comma-delimited official header"
+		)
+		raise GroundTruthFormatError(message)
 	missing = [column for column in REQUIRED_COLUMNS if column not in header]
 	if missing:
 		raise GroundTruthFormatError(f"missing NRPZS columns: {', '.join(missing)}")
@@ -63,7 +70,7 @@ def parse_nrpzs_csv(stream: IO[bytes], stats: ParseStats) -> Iterator[dict[str, 
 			continue
 		values = {column: _clean(row[column]) for column in REQUIRED_COLUMNS}
 		ico, place = values[ICO_COLUMN], values[PLACE_COLUMN]
-		if ico is None or place is None or not _PLACE_ID.fullmatch(place):
+		if ico is None or place is None or not _PLACE_ID.fullmatch(place) or not place.strip("0"):
 			stats.rejected += 1
 			continue
 		try:

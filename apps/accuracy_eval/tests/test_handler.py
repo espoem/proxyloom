@@ -8,6 +8,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 from proxyloom_accuracy_eval import handler
 from proxyloom_accuracy_eval.ground_truth import DownloadedFile
 from proxyloom_accuracy_eval.settings import Settings
@@ -78,3 +80,16 @@ def test_successful_append_also_publishes_exactly_once(monkeypatch: Any, tmp_pat
 	assert result.data.run_id == "fixture-run"
 	assert len(events.entries) == 1
 	assert len(result_path.read_text(encoding="utf-8").splitlines()) == 1
+
+
+def test_run_at_must_be_an_rfc3339_aware_datetime() -> None:
+	from pydantic import ValidationError
+
+	from proxyloom_accuracy_eval.handler import EvaluationRequest
+
+	with pytest.raises(ValidationError):
+		EvaluationRequest.model_validate({"run_id": "r", "run_at": datetime(2026, 12, 1, 12, 0)})
+	with pytest.raises(ValidationError):
+		EvaluationRequest.model_validate({"run_id": "r", "run_at": "2026-12-01 12:00:00Z"})
+	request = EvaluationRequest.model_validate({"run_id": "r", "run_at": "2026-12-01T12:00:00Z"})
+	assert request.run_at is not None and request.run_at.utcoffset() is not None

@@ -22,7 +22,7 @@ from proxyloom_accuracy_eval.ground_truth import (
 )
 from proxyloom_accuracy_eval.settings import Settings, get_settings
 from proxyloom_accuracy_eval.store import read_medicines, read_providers
-from proxyloom_contracts.accuracy import AccuracyEvaluatedEvent
+from proxyloom_contracts.accuracy import AccuracyEvaluatedEvent, Rfc3339DateTime
 from proxyloom_runtime.db import connect
 
 logger = structlog.get_logger("proxyloom.accuracy_eval")
@@ -36,7 +36,9 @@ class EvaluationRequest(BaseModel):
 	model_config = {"extra": "forbid"}
 
 	run_id: str = Field(min_length=1, max_length=63, pattern=r"^[a-z0-9][a-z0-9-]*$")
-	run_at: datetime | None = Field(default=None, description="Override the evaluation time (RFC 3339 with offset).")
+	run_at: Rfc3339DateTime | None = Field(
+		default=None, description="Override the evaluation time (RFC 3339 with offset)."
+	)
 
 
 def _events_client(settings: Settings) -> Any:

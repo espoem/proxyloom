@@ -90,6 +90,12 @@
 			"reason": "place ID shape"
 		},
 		{
+			"name": "an all-zero place-of-care ID",
+			"row": "\"22161872\",\"000000\",\"ORL-Albrecht s.r.o.\",\"Samostatná ordinace lékaře specialisty\",\"Třeboň\",\"37901\",\"Jindřichův Hradec\",\"Jihočeský kraj\"",
+			"accepted": false,
+			"reason": "all-zero place ID is not a place"
+		},
+		{
 			"name": "a row with too few columns",
 			"row": "\"22161872\",\"263864\",\"ORL-Albrecht s.r.o.\",\"Samostatná ordinace lékaře specialisty\",\"Třeboň\",\"37901\",\"Jindřichův Hradec\"",
 			"accepted": false,

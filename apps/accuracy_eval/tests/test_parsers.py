@@ -92,3 +92,10 @@ def test_both_parsers_share_one_format_error_and_control_pattern() -> None:
 
 	assert ema.GroundTruthFormatError is nrpzs.GroundTruthFormatError is GroundTruthFormatError
 	assert ema.CONTROL is nrpzs.CONTROL is CONTROL
+
+
+@pytest.mark.parametrize("delimiter", [";", ""])
+def test_wrong_delimiter_has_a_clear_error(delimiter: str) -> None:
+	columns = '"' + ('";"'.join(nrpzs.REQUIRED_COLUMNS) if delimiter == ";" else nrpzs.REQUIRED_COLUMNS[0]) + '"'
+	with pytest.raises(GroundTruthFormatError, match=r"delimiter|one column"):
+		list(nrpzs.parse_nrpzs_csv(io.BytesIO((columns + "\r\n").encode("utf-8")), ParseStats()))
