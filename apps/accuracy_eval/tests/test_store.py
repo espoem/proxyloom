@@ -14,11 +14,18 @@ class FakeCursor:
 	def __init__(self, rows: list[tuple[str, str, datetime]]) -> None:
 		self.rows = rows
 		self.calls: list[tuple[str, tuple[Any, ...]]] = []
+		self.pending: list[tuple[str, str, datetime]] = []
 		self.closed = False
 
-	def execute(self, sql: str, params: tuple[Any, ...]) -> list[tuple[str, str, datetime]]:
+	def execute(self, sql: str, params: tuple[Any, ...]) -> None:
 		self.calls.append((sql, params))
-		return [row for row in self.rows if row[0] > params[0]][: params[1]]
+		assert params[1] == BATCH_SIZE
+		self.pending = [row for row in self.rows if row[0] > params[0]][: params[1]]
+
+	def fetchmany(self, size: int) -> list[tuple[str, str, datetime]]:
+		assert size == BATCH_SIZE
+		rows, self.pending = self.pending[:size], self.pending[size:]
+		return rows
 
 	def close(self) -> None:
 		self.closed = True

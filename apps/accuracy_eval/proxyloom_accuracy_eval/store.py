@@ -33,7 +33,9 @@ def _pages(conn: Any, sql: str) -> Iterator[tuple[Any, ...]]:
 	try:
 		last_key = ""
 		while True:
-			rows = cursor.execute(sql, (last_key, BATCH_SIZE))
+			cursor.execute(sql, (last_key, BATCH_SIZE))
+			# pg8000 buffers the result of execute before fetchmany; the LIMIT above is what bounds it.
+			rows = cursor.fetchmany(BATCH_SIZE)
 			if not rows:
 				return
 			yield from rows
