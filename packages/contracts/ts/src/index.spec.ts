@@ -1,6 +1,10 @@
 import { readFileSync } from 'node:fs';
 
 import {
+	ACCURACY_EVALUATED_V1_TYPE,
+	accuracyEvaluatedDataschema,
+	accuracyEvaluatedDataV1Schema,
+	accuracyEvaluatedV1Schema,
 	MEDICINE_UPSERTED_V1_TYPE,
 	medicineRecordV1Schema,
 	medicineUpsertedDataV1Schema,
@@ -17,6 +21,20 @@ import {
 } from './index.js';
 
 describe('@espoem/proxyloom-contracts', () => {
+	it('exports the accuracy.evaluated schemas and its tag-pinned dataschema helper', () => {
+		for (const [stem, schema] of [
+			['accuracy.evaluated.data.v1', accuracyEvaluatedDataV1Schema],
+			['accuracy.evaluated.v1', accuracyEvaluatedV1Schema],
+		] as const) {
+			const packaged = JSON.parse(readFileSync(new URL(`../schema/${stem}.json`, import.meta.url), 'utf8')) as unknown;
+			expect(schema).toEqual(packaged);
+			expect(schemas[stem]).toBe(schema);
+		}
+		expect(ACCURACY_EVALUATED_V1_TYPE).toBe('cz.espoem.proxyloom.accuracy.evaluated.v1');
+		expect(accuracyEvaluatedDataschema('0.3.0')).toContain('/contracts-v0.3.0/');
+		expect(() => accuracyEvaluatedDataschema('latest')).toThrow(RangeError);
+	});
+
 	it('exports draft 2020-12 JSON Schemas matching the packaged schema files', () => {
 		const packaged = JSON.parse(
 			readFileSync(new URL('../schema/provider.upserted.v1.json', import.meta.url), 'utf8'),

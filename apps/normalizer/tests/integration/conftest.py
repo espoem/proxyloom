@@ -149,6 +149,7 @@ class Pipeline:
 	ingest_queue: str
 	dlq: str
 	upserted_queue: str
+	accuracy_queue: str
 
 	def client(self, service: str) -> Any:
 		return aws(service, self.endpoint)
@@ -176,10 +177,15 @@ def pipeline(floci_endpoint: str) -> Pipeline:
 	redrive = f'{{"deadLetterTargetArn":"{dlq_arn}","maxReceiveCount":"{MAX_RECEIVE_COUNT}"}}'
 	ingest_url, ingest_arn = queue("ingest", {"RedrivePolicy": redrive, "VisibilityTimeout": "1"})
 	upserted_url, upserted_arn = queue("upserted")
-	for source, arn in (("cz.espoem.proxyloom.ingest", ingest_arn), ("cz.espoem.proxyloom.normalizer", upserted_arn)):
+	accuracy_url, accuracy_arn = queue("accuracy")
+	for source, arn in (
+		("cz.espoem.proxyloom.ingest", ingest_arn),
+		("cz.espoem.proxyloom.normalizer", upserted_arn),
+		("cz.espoem.proxyloom.accuracy-eval", accuracy_arn),
+	):
 		events.put_rule(Name=f"{source}-{suffix}", EventBusName=bus, EventPattern=f'{{"source":["{source}"]}}')
 		events.put_targets(Rule=f"{source}-{suffix}", EventBusName=bus, Targets=[{"Id": "1", "Arn": arn}])
-	return Pipeline(floci_endpoint, bucket, bus, ingest_url, dlq_url, upserted_url)
+	return Pipeline(floci_endpoint, bucket, bus, ingest_url, dlq_url, upserted_url, accuracy_url)
 
 
 def receive(

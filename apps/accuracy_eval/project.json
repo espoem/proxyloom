@@ -1,0 +1,42 @@
+{
+	"name": "accuracy-eval",
+	"$schema": "../../node_modules/nx/schemas/project-schema.json",
+	"projectType": "application",
+	"sourceRoot": "apps/accuracy_eval/proxyloom_accuracy_eval",
+	"targets": {
+		"lint": {
+			"executor": "@nxlv/python:run-commands",
+			"options": {
+				"command": "uv run --no-sync ruff check . && uv run --no-sync ruff format --check .",
+				"cwd": "{projectRoot}"
+			},
+			"cache": true
+		},
+		"typecheck": {
+			"executor": "@nxlv/python:run-commands",
+			"options": {
+				"command": "uv run --no-sync mypy proxyloom_accuracy_eval tests",
+				"cwd": "{projectRoot}"
+			},
+			"cache": true
+		},
+		"test": {
+			"executor": "@nxlv/python:run-commands",
+			"options": {
+				"command": "uv run --no-sync pytest",
+				"cwd": "{projectRoot}"
+			},
+			"cache": true
+		},
+		"build": {
+			"executor": "@nxlv/python:run-commands",
+			"outputs": ["{workspaceRoot}/dist/apps/accuracy-eval"],
+			"options": {
+				"command": "uv build --package proxyloom-accuracy-eval --out-dir dist/apps/accuracy-eval",
+				"cwd": "{workspaceRoot}"
+			},
+			"cache": true
+		}
+	},
+	"tags": ["lang:python", "scope:accuracy-eval"]
+}

@@ -60,3 +60,13 @@ The domain language of proxyloom. Code, APIs, events, and docs use these terms w
 - **Source acknowledgement**: the structured `acknowledgement` (`source`, `licence`, `notice_url`, `credited_to`, each a fixed enum value) stored with every record and event, so a consumer can render the credit the Source's licence requires: the EMA legal notice for EMA, CC BY 4.0 for NRPZS.
 - **Host limit**: the rotator's rate for one host name. NRPZS and EMA have entries of their own in `hostRates`, and an `emaStartUrl` without one is an input error.
 - **Detail type**: the EventBridge `detail-type` of an event. It always equals the CloudEvent `type` (for example `cz.espoem.proxyloom.medicine.upserted.v1`), and consumers match on it.
+
+- **Ground truth**: the official dataset a Source publishes (the NRPZS open-data CSV or the EMA medicines XLSX report), used as the reference for accuracy evaluation, never crawled as a web page.
+- **Accuracy evaluation**: the job that runs after a crawl, compares the normalized database with both Ground-truth files by natural key and publishes `accuracy.evaluated.v1`.
+- **Completeness**: the share of distinct Ground-truth keys present in the normalized database; `n/a` when the Ground truth has no keys.
+- **Field accuracy**: for one compared field, the share of matched records whose normalized values agree; `n/a` when no records matched. Whitespace, case, diacritics and dates follow explicit per-field rules (ADR 0007).
+- **Freshness**: the age distribution of `crawled_at` against the evaluation time, plus the share of records crawled inside the run window; buckets are disjoint and the share is `n/a` with no records.
+- **Run window**: the configurable interval ending at the evaluation time (default 15 minutes) used as the first Freshness bucket.
+- **n/a**: an explicit JSON `null` for a metric whose denominator is zero; never `NaN`, never `0.0` and never an
+  absent key (`completeness` and `within_run_window_share` are required, nullable fields in accuracy.evaluated.v1).
+- **Ground-truth key**: the natural key of a Ground-truth row: IČO plus place-of-care ID for NRPZS, EMA product number for EMA. A duplicate keeps its first row and is counted separately.

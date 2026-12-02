@@ -1,24 +1,13 @@
-"""Postgres access for the normalizer."""
+"""Postgres access for the normalizer, using the shared runtime connection helper."""
+
+from __future__ import annotations
 
 from typing import Any
-from urllib.parse import unquote
-
-import pg8000  # type: ignore[import-untyped]
 
 from proxyloom_normalizer.settings import Settings
-
-_PLAINTEXT_SSLMODES = {"disable", "allow", "prefer"}
+from proxyloom_runtime.db import connect as _connect
 
 
 def connect(settings: Settings) -> Any:
-	url = settings.database_url
-	host = url.hosts()[0]
-	sslmode = dict(url.query_params()).get("sslmode", "disable")
-	return pg8000.connect(
-		user=unquote(host["username"] or ""),
-		password=unquote(host["password"] or ""),
-		host=host["host"] or "localhost",
-		port=host["port"] or 5432,
-		database=(url.path or "/").lstrip("/"),
-		ssl_context=None if sslmode in _PLAINTEXT_SSLMODES else True,
-	)
+	"""Open the connection described by this app's ``Settings``."""
+	return _connect(settings.database_url)

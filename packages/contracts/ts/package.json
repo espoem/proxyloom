@@ -29,6 +29,8 @@
 			"import": "./dist/index.js",
 			"default": "./dist/index.js"
 		},
+		"./schema/accuracy.evaluated.data.v1.json": "./schema/accuracy.evaluated.data.v1.json",
+		"./schema/accuracy.evaluated.v1.json": "./schema/accuracy.evaluated.v1.json",
 		"./schema/medicine.record.v1.json": "./schema/medicine.record.v1.json",
 		"./schema/medicine.upserted.data.v1.json": "./schema/medicine.upserted.data.v1.json",
 		"./schema/medicine.upserted.v1.json": "./schema/medicine.upserted.v1.json",
