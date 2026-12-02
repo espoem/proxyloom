@@ -10,16 +10,13 @@ import argparse
 import json
 from pathlib import Path
 
+from proxyloom_accuracy_eval.result import DEFAULT_RESULT_PATH, NO_RUN_RESULT
 from proxyloom_contracts.accuracy import AccuracyEvaluatedEvent
 
 START = "<!-- accuracy-table:start -->"
 END = "<!-- accuracy-table:end -->"
-DEFAULT_RESULT = Path("/tmp/accuracy-eval/accuracy.evaluated.v1.jsonl")
-NO_RUN = (
-	"No accuracy evaluation has run yet. The first real run happens in deploy slice 24; "
-	"run `mise exec -- pnpm nx run normalizer:integration` to check the known-answer seam without writing "
-	"numbers to this table."
-)
+DEFAULT_RESULT = DEFAULT_RESULT_PATH
+NO_RUN = NO_RUN_RESULT
 
 
 def _share(value: float | None) -> str:
@@ -62,7 +59,7 @@ def latest_event(path: Path) -> AccuracyEvaluatedEvent | None:
 	for line in reversed(lines):
 		try:
 			return AccuracyEvaluatedEvent.model_validate(json.loads(line))
-		except ValueError, TypeError:
+		except ValueError, TypeError, OverflowError:
 			continue
 	return None
 

@@ -12,7 +12,13 @@ import structlog
 from pydantic import BaseModel, Field
 
 from proxyloom_accuracy_eval import ema, metrics, nrpzs
-from proxyloom_accuracy_eval.events import append_result, build_evaluated_event, ground_truth_file, publish
+from proxyloom_accuracy_eval.events import (
+	append_result,
+	build_evaluated_event,
+	event_detail,
+	ground_truth_file,
+	publish,
+)
 from proxyloom_accuracy_eval.fields import EMA_FIELDS, NRPZS_FIELDS
 from proxyloom_accuracy_eval.ground_truth import (
 	CSV_CONTENT_TYPE,
@@ -24,8 +30,11 @@ from proxyloom_accuracy_eval.settings import Settings, get_settings
 from proxyloom_accuracy_eval.store import read_medicines, read_providers
 from proxyloom_contracts.accuracy import AccuracyEvaluatedEvent, Rfc3339DateTime
 from proxyloom_runtime.db import connect
+from proxyloom_runtime.telemetry import build_tracer_provider
 
 logger = structlog.get_logger("proxyloom.accuracy_eval")
+tracer_provider = build_tracer_provider("proxyloom-accuracy-eval")
+tracer = tracer_provider.get_tracer("proxyloom.accuracy_eval")
 
 Fetch = Callable[..., DownloadedFile]
 
@@ -69,7 +78,12 @@ def evaluate(
 		"attempts": settings.retry_attempts,
 	}
 	nrpzs_file = fetch(str(settings.nrpzs_ground_truth_url), source="nrpzs", content_type=CSV_CONTENT_TYPE, **common)
-	ema_file = fetch(str(settings.ema_ground_truth_url), source="ema", content_type=XLSX_CONTENT_TYPE, **common)
+	try:
+		ema_file = fetch(str(settings.ema_ground_truth_url), source="ema", content_type=XLSX_CONTENT_TYPE, **common)
+	except BaseException:
+		# The NRPZS spool exists before the second fetch; do not leak it if that fetch fails.
+		nrpzs_file.stream.close()
+		raise
 	try:
 		nrpzs_stats = nrpzs.ParseStats()
 		truth_providers = (
@@ -106,6 +120,10 @@ def evaluate(
 		ema_rows=ema_stats.rows,
 		ema_rejected=ema_stats.rejected,
 	)
+	# The parser counters are only complete after the generators above have been consumed. The additive field
+	# makes the reduced denominator visible in the event and the README, not just in the logs.
+	nrpzs_metrics = nrpzs_metrics.model_copy(update={"rejected_truth_rows": nrpzs_stats.rejected})
+	ema_metrics = ema_metrics.model_copy(update={"rejected_truth_rows": ema_stats.rejected})
 	files = {
 		"nrpzs": ground_truth_file(nrpzs_file, "nrpzs-csv", CSV_CONTENT_TYPE),
 		"ema": ground_truth_file(ema_file, "ema-xlsx", XLSX_CONTENT_TYPE),
@@ -142,15 +160,17 @@ def handler(event: dict[str, Any], context: Any = None) -> dict[str, Any]:
 	request = EvaluationRequest.model_validate(event)
 	conn: Any = None
 	try:
-		conn = connect(settings.database_url)
-		result = evaluate(
-			settings,
-			conn,
-			_events_client(settings),
-			run_id=request.run_id,
-			run_at=request.run_at or datetime.now(UTC),
-		)
-		return cast("dict[str, Any]", json.loads(result.model_dump_json(exclude_none=True)))
+		with tracer.start_as_current_span("evaluate accuracy"):
+			conn = connect(settings.database_url)
+			result = evaluate(
+				settings,
+				conn,
+				_events_client(settings),
+				run_id=request.run_id,
+				run_at=request.run_at or datetime.now(UTC),
+			)
+		return cast("dict[str, Any]", json.loads(event_detail(result)))
 	finally:
 		if conn is not None:
 			conn.close()
+		tracer_provider.force_flush()

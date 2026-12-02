@@ -39,6 +39,14 @@ class Handler(BaseHTTPRequestHandler):
 			self._send((FIXTURES / "ema-medicines.xlsx").read_bytes(), XLSX_CONTENT_TYPE)
 		elif self.path == "/wrong-type":
 			self._send((FIXTURES / "nrpzs-places.csv").read_bytes(), "text/plain")
+		elif self.path == "/stream-no-length":
+			# Close-delimited body: the declared-size pre-check cannot fire, only the streaming cap can.
+			self.send_response(200)
+			self.send_header("Content-Type", CSV_CONTENT_TYPE)
+			self.send_header("Connection", "close")
+			self.end_headers()
+			self.wfile.write((FIXTURES / "nrpzs-places.csv").read_bytes())
+			self.close_connection = True
 		elif self.path in ("/not-found", "/forbidden"):
 			self.send_error(404 if self.path == "/not-found" else 403)
 		elif self.path == "/redirect":

@@ -67,5 +67,6 @@ The domain language of proxyloom. Code, APIs, events, and docs use these terms w
 - **Field accuracy**: for one compared field, the share of matched records whose normalized values agree; `n/a` when no records matched. Whitespace, case, diacritics and dates follow explicit per-field rules (ADR 0007).
 - **Freshness**: the age distribution of `crawled_at` against the evaluation time, plus the share of records crawled inside the run window; buckets are disjoint and the share is `n/a` with no records.
 - **Run window**: the configurable interval ending at the evaluation time (default 15 minutes) used as the first Freshness bucket.
-- **n/a**: an explicit JSON `null` for a metric whose denominator is zero; never `NaN` and never `0.0`.
+- **n/a**: an explicit JSON `null` for a metric whose denominator is zero; never `NaN`, never `0.0` and never an
+  absent key (`completeness` and `within_run_window_share` are required, nullable fields in accuracy.evaluated.v1).
 - **Ground-truth key**: the natural key of a Ground-truth row: IČO plus place-of-care ID for NRPZS, EMA product number for EMA. A duplicate keeps its first row and is counted separately.

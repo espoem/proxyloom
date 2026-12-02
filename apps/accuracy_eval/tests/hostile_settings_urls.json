@@ -56,6 +56,61 @@
 			"url": "http://127.0.0.1:8080/nrpzs.csv",
 			"test_only": true,
 			"valid": true
+		},
+		{
+			"name": "userinfo on an official host",
+			"url": "https://user:password@uzis.gov.cz/file.csv",
+			"valid": false
+		},
+		{
+			"name": "unicode international host",
+			"url": "https://úzis.gov.cz/file.csv",
+			"valid": false
+		},
+		{
+			"name": "punycode international host",
+			"url": "https://xn--zis-7na.gov.cz/file.csv",
+			"valid": false
+		},
+		{
+			"name": "percent-encoded host",
+			"url": "https://%75zis.gov.cz/file.csv",
+			"valid": false
+		},
+		{
+			"name": "official host with a trailing dot",
+			"url": "https://uzis.gov.cz./file.csv",
+			"valid": false
+		},
+		{
+			"name": "uppercase official host and scheme",
+			"url": "HTTPS://DATANZIS.UZIS.GOV.CZ/file.csv",
+			"valid": true
+		},
+		{
+			"name": "explicit default https port",
+			"url": "https://uzis.gov.cz:443/file.csv",
+			"valid": true
+		},
+		{
+			"name": "non-default https port",
+			"url": "https://uzis.gov.cz:8443/file.csv",
+			"valid": false
+		},
+		{
+			"name": "zero https port",
+			"url": "https://uzis.gov.cz:0/file.csv",
+			"valid": false
+		},
+		{
+			"name": "a control character in the URL",
+			"url": "https://uzis.gov.cz/a\u0001b.csv",
+			"valid": false
+		},
+		{
+			"name": "a trailing newline in the URL",
+			"url": "https://uzis.gov.cz/file.csv\n",
+			"valid": false
 		}
 	]
 }

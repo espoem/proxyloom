@@ -26,6 +26,15 @@ CLOUD_EVENT_SOURCE = "https://proxyloom/accuracy-eval"
 EVENTBRIDGE_SOURCE = "cz.espoem.proxyloom.accuracy-eval"
 
 
+def event_detail(event: AccuracyEvaluatedEvent) -> str:
+	"""Serialize the event with explicit `n/a` nulls; only an unset `traceparent` stays absent.
+
+	`model_dump_json(exclude_none=True)` would drop `completeness` and `within_run_window_share` when a
+	denominator is zero, so a consumer could not tell n/a from a producer that forgot the field (ADR 0007).
+	"""
+	return event.model_dump_json(exclude={"traceparent": True} if event.traceparent is None else None)
+
+
 def ground_truth_file(
 	downloaded: DownloadedFile, format: GroundTruthFormat, content_type: GroundTruthContentType
 ) -> GroundTruthFile:
@@ -81,7 +90,7 @@ def publish(events: Any, event: AccuracyEvaluatedEvent, event_bus_name: str) -> 
 			{
 				"Source": EVENTBRIDGE_SOURCE,
 				"DetailType": str(event.type),
-				"Detail": event.model_dump_json(exclude_none=True),
+				"Detail": event_detail(event),
 				"EventBusName": event_bus_name,
 			}
 		],
@@ -92,4 +101,4 @@ def append_result(path: Path, event: AccuracyEvaluatedEvent) -> None:
 	"""Append one JSON line so scripts/render_accuracy_table.py can read the latest real result."""
 	path.parent.mkdir(parents=True, exist_ok=True)
 	with path.open("a", encoding="utf-8") as sink:
-		sink.write(json.dumps(json.loads(event.model_dump_json(exclude_none=True)), ensure_ascii=False) + "\n")
+		sink.write(json.dumps(json.loads(event_detail(event)), ensure_ascii=False) + "\n")

@@ -1,0 +1,2 @@
+# The NRPZS excerpt is intentionally CRLF: its test asserts the byte sequence from the official file.
+apps/accuracy_eval/tests/fixtures/nrpzs-places.csv -text

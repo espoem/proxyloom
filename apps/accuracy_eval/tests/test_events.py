@@ -13,6 +13,7 @@ from proxyloom_accuracy_eval.events import (
 	EVENTBRIDGE_SOURCE,
 	append_result,
 	build_evaluated_event,
+	event_detail,
 	ground_truth_file,
 	publish,
 )
@@ -99,6 +100,11 @@ def test_put_events_uses_the_versioned_type_as_detail_type() -> None:
 	assert entry["DetailType"] == ACCURACY_EVALUATED_V1_TYPE
 	payload = json.loads(entry["Detail"])
 	assert payload["type"] == entry["DetailType"]
+	# n/a is an explicit null on both sides, never an absent key.
+	assert payload["data"]["sources"]["ema"]["completeness"] is None
+	assert payload["data"]["sources"]["ema"]["freshness"]["within_run_window_share"] is None
+	assert payload["data"]["sources"]["nrpzs"]["completeness"] == 0.0
+	assert "traceparent" not in payload
 	AccuracyEvaluatedEvent.model_validate(payload)
 
 
@@ -109,4 +115,20 @@ def test_append_result_writes_one_json_line(tmp_path: Path) -> None:
 	append_result(path, event)
 	lines = path.read_text(encoding="utf-8").splitlines()
 	assert len(lines) == 2
-	assert AccuracyEvaluatedEvent.model_validate(json.loads(lines[-1])).data.run_date == "2026-12-01"
+	appended = json.loads(lines[-1])
+	assert appended["data"]["sources"]["ema"]["completeness"] is None
+	assert appended["data"]["sources"]["ema"]["freshness"]["within_run_window_share"] is None
+	assert "traceparent" not in appended
+	assert AccuracyEvaluatedEvent.model_validate(appended).data.run_date == "2026-12-01"
+
+
+def test_event_detail_keeps_nulls_but_drops_unset_traceparent() -> None:
+	event = _event()
+	payload = json.loads(event_detail(event))
+	assert payload["data"]["sources"]["ema"]["completeness"] is None
+	assert payload["data"]["sources"]["nrpzs"]["freshness"]["within_run_window_share"] is None
+	assert "traceparent" not in payload
+	with_traceparent = event.model_copy(
+		update={"traceparent": "00-0123456789abcdef0123456789abcdef-0123456789abcdef-01"}
+	)
+	assert json.loads(event_detail(with_traceparent))["traceparent"] == with_traceparent.traceparent

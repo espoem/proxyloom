@@ -32,7 +32,7 @@ def test_csv_download_is_hashed_and_parsable(origin: str) -> None:
 		assert file.size_bytes == len(payload)
 		assert file.sha256 == "sha256:" + hashlib.sha256(payload).hexdigest()
 		stats = ParseStats()
-		assert len(list(parse_nrpzs_csv(file.stream, stats))) == 4
+		assert len(list(parse_nrpzs_csv(file.stream, stats))) == 5
 		assert stats.rejected == 0
 	finally:
 		file.stream.close()
@@ -79,6 +79,7 @@ def test_redirect_is_refused_without_a_retry(origin: str) -> None:
 			attempts=3,
 		)
 	assert Handler.paths.count("/redirect") == 1
+	assert Handler.paths.count("/nrpzs.csv") == 0, Handler.paths
 
 
 @pytest.mark.parametrize("attempts", [1, 2])
@@ -92,6 +93,7 @@ def test_wrong_content_type_is_refused_without_a_retry(origin: str, attempts: in
 			timeout_seconds=5,
 			attempts=attempts,
 		)
+	assert Handler.paths.count("/wrong-type") == 1, Handler.paths
 
 
 def test_size_limit_is_enforced_while_streaming(origin: str) -> None:
@@ -104,6 +106,19 @@ def test_size_limit_is_enforced_while_streaming(origin: str) -> None:
 			timeout_seconds=5,
 			attempts=1,
 		)
+
+
+def test_size_limit_is_enforced_without_a_content_length(origin: str) -> None:
+	with pytest.raises(GroundTruthError, match="body exceeds"):
+		download(
+			f"{origin}/stream-no-length",
+			source="nrpzs",
+			content_type=CSV_CONTENT_TYPE,
+			max_bytes=10,
+			timeout_seconds=5,
+			attempts=1,
+		)
+	assert Handler.paths.count("/stream-no-length") == 1, Handler.paths
 
 
 def test_a_transient_503_is_retried(origin: str) -> None:

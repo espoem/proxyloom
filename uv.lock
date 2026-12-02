@@ -651,6 +651,7 @@ dependencies = [
     { name = "httpx" },
     { name = "proxyloom-contracts" },
     { name = "proxyloom-runtime" },
+    { name = "pydantic" },
     { name = "pydantic-settings" },
     { name = "stamina" },
     { name = "structlog" },
@@ -662,6 +663,7 @@ requires-dist = [
     { name = "httpx", specifier = "==0.29.0" },
     { name = "proxyloom-contracts", editable = "packages/contracts" },
     { name = "proxyloom-runtime", editable = "packages/runtime" },
+    { name = "pydantic", specifier = "==2.14.4" },
     { name = "pydantic-settings", specifier = "==2.16.3" },
     { name = "stamina", specifier = "==26.2.0" },
     { name = "structlog", specifier = "==26.1.0" },
@@ -711,7 +713,6 @@ version = "0.0.0"
 source = { editable = "apps/normalizer" }
 dependencies = [
     { name = "boto3" },
-    { name = "pg8000" },
     { name = "proxyloom-contracts" },
     { name = "proxyloom-runtime" },
     { name = "pydantic-settings" },
@@ -720,13 +721,13 @@ dependencies = [
 
 [package.dev-dependencies]
 dev = [
+    { name = "pg8000" },
     { name = "proxyloom-accuracy-eval" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "boto3", specifier = "==1.44.13" },
-    { name = "pg8000", specifier = "==1.31.6" },
     { name = "proxyloom-contracts", editable = "packages/contracts" },
     { name = "proxyloom-runtime", editable = "packages/runtime" },
     { name = "pydantic-settings", specifier = "==2.16.3" },
@@ -734,7 +735,10 @@ requires-dist = [
 ]
 
 [package.metadata.requires-dev]
-dev = [{ name = "proxyloom-accuracy-eval", editable = "apps/accuracy_eval" }]
+dev = [
+    { name = "pg8000", specifier = "==1.31.6" },
+    { name = "proxyloom-accuracy-eval", editable = "apps/accuracy_eval" },
+]
 
 [[package]]
 name = "proxyloom-runtime"

@@ -5,7 +5,6 @@ description = "SQS-triggered normalizer that upserts provider and medicine recor
 requires-python = ">=3.15"
 dependencies = [
 	"boto3==1.44.13",
-	"pg8000==1.31.6",
 	"pydantic-settings==2.16.3",
 	"structlog==26.1.0",
 	"proxyloom-contracts",
@@ -20,7 +19,7 @@ build-backend = "hatchling.build"
 packages = ["proxyloom_normalizer"]
 
 [dependency-groups]
-dev = ["proxyloom-accuracy-eval"]
+dev = ["pg8000==1.31.6", "proxyloom-accuracy-eval"]
 
 [tool.uv.sources]
 proxyloom-contracts = { workspace = true }

@@ -30,11 +30,16 @@ row 9, shared strings, dates as `DD/MM/YYYY` text. Both formats are recorded as 
   structured acknowledgement. Publishing goes through `put_events_checked`; a failed PutEvents raises.
 - **Natural keys.** NRPZS is `nrpzs:<IČO>:<place-of-care ID>` from `poskytovatel_ICO` and
   `ZZ_misto_poskytovani_ID`; EMA is `ema:<product number>` from `EMA product number`. Keys come from the same
-  contract helpers the normalizer uses, so a matched record is the same entity on both sides. An all-zero place ID
-  is rejected, as is an all-zero IČO or product number. A semicolon-delimited or single-column CSV fails closed with
-  a delimiter-specific error instead of a misleading "missing columns" message.
+  contract helpers the normalizer uses (`make_provider_natural_key` / `make_medicine_natural_key`), so a matched
+  record is the same entity on both sides. The parser validates the place ID with the same
+  `validate_place_of_care_id` helper as `PlaceOfCareId`: any 1–64 character ASCII alphanumeric/`_`/`-` value is
+  accepted, including non-numeric, 16-digit and all-zero values. Only an all-zero IČO or product number is rejected.
+  A semicolon-delimited or single-column CSV fails closed with a delimiter-specific error instead of a misleading
+  "missing columns" message.
 - **Completeness** is matched ground-truth keys / distinct ground-truth keys. With an empty ground truth it is
-  `null` (`n/a`), never `NaN` or a division by zero.
+  `null` (`n/a`), never `NaN` or a division by zero. `completeness` and
+  `freshness.within_run_window_share` are required keys with a nullable type: the producer always emits them so a
+  consumer can tell n/a from a field the producer forgot. Freshness has the same rule for an empty database.
 - **Field accuracy** is computed per field over matched keys only. A field agrees when both sides normalize to the
   same value; two absent values agree and one absent value disagrees. A value that fails normalization never
   agrees, even with another failed value. With no matched keys the metric is `null` (`n/a`). The rules are
@@ -57,8 +62,12 @@ row 9, shared strings, dates as `DD/MM/YYYY` text. Both formats are recorded as 
   separate `clock_skew` field: the contract forbids extra fields, and clamping keeps the four buckets additive.
   The share inside the window is `records ? inside / records : null`.
 - **Bounded memory, end to end.** Downloads use `httpx` streaming plus `stamina` retries; bytes are SHA-256-hashed
-  as they arrive and spooled to disk above 1 MiB. The CSV is parsed with `csv.DictReader` over a `TextIOWrapper`;
-  the XLSX with `zipfile` and `ElementTree.iterparse`, clearing each row. No dataframe library is added
+  as they arrive and spooled to disk above 1 MiB. The first spool is closed if the second fetch fails. The CSV is
+  parsed with `csv.DictReader` over a `TextIOWrapper`; the XLSX with `zipfile` and `ElementTree.iterparse`, removing
+  each consumed `<row>` from its parent before clearing it so the parsed root cannot accumulate one empty element
+  per row (a 20,000-row generated sheet stays below 1 MiB of traced parse memory). The worksheet named `Medicine`
+  is resolved through `xl/workbook.xml` and `xl/_rels/workbook.xml.rels`, not by sheet position; the authorisation
+  date is optional and an absent or empty cell compares as absent on both sides. No dataframe library is added
   (libraries.md chooses the stdlib). Stored rows are read from Postgres by keyset pagination on the unique
   natural key: every query has `WHERE natural_key > %s ORDER BY natural_key LIMIT %s` with a page of 500 rows.
   pg8000 buffers a query's result before `fetchmany`, so a plain `SELECT` would defeat batching; the LIMIT, not
@@ -76,18 +85,29 @@ row 9, shared strings, dates as `DD/MM/YYYY` text. Both formats are recorded as 
   errors, stream errors, HTTP 429 and 5xx responses (the transient 503 remains covered by a test).
 - **URL overrides.** The pinned defaults are public official URLs, but `NRPZS_GROUND_TRUTH_URL` and
   `EMA_GROUND_TRUTH_URL` are overridable: settings accept `https` only on `uzis.gov.cz`/`ema.europa.eu` or their
-  subdomains. `ALLOW_LOOPBACK_HTTP_FOR_TESTS=true` is the sole exception, permitting `http` on loopback for local
-  fixtures and never for a published result. Hostile tables cover scheme and host-spoofing cases.
+  subdomains and on the default port 443. Settings use the same clean-URL validator as the event, so a control
+  character, whitespace, userinfo, an international or percent-encoded host and a trailing dot are refused at the
+  boundary. `ALLOW_LOOPBACK_HTTP_FOR_TESTS=true` is the sole exception, permitting `http` on loopback for local
+  fixtures; it is refused when `AWS_LAMBDA_FUNCTION_NAME` is set, so it cannot be enabled in a published run by a
+  copied task definition. Hostile tables cover scheme, host-spoofing, userinfo, IDN, percent encoding, trailing
+  dot, case and port cases.
 - **Publish, then append.** `publish` is the authoritative side effect; the local JSONL append runs afterwards and
   is best-effort: an `OSError` is logged and the handler still returns the validated event. A failed append must
   not fail the invocation, because an async Lambda retry would publish the same event again. The default
   `result_path` is `/tmp/accuracy-eval/accuracy.evaluated.v1.jsonl`, writable inside Lambda. The event id is
   deterministic per run (`accuracy:<run_id>`), and consumers deduplicate on it, so even a manual re-run cannot be
   mistaken for a second run.
-- **Shared helpers.** `connect(database_url)` and `contracts_version()` live in `packages/runtime` and are used by
-  both normalizer and accuracy-eval; `GroundTruthFormatError`, the `ParseStats` counter and the one
-  control-character pattern live in `ground_truth_format.py` and are imported by both parsers. There is no
-  duplicated driver wiring, version lookup or parser error class.
+- **Shared helpers.** `connect(database_url)`, `contracts_version()` and the telemetry bootstrap live in
+  `packages/runtime`; the last one gives accuracy-eval the same tracer and forced flush the normalizer has.
+  `GroundTruthFormatError`, the `ParseStats` counter and the one control-character pattern live in
+  `ground_truth_format.py` and are imported by both parsers. The natural-key builders, place-ID validation and
+  product-number validation come from `proxyloom_contracts`. The result-file default and the README's no-run text
+  live in `proxyloom_accuracy_eval.result`, imported by both Settings and the renderer. There is no duplicated
+  driver wiring, version lookup, parser error class, natural key, result path or no-run message.
+- **Contract parity.** `Count` refuses booleans and numeric strings, `Ratio` reports an out-of-range or
+  unrepresentable number as a validation error, and the `GroundTruthUrl` schema pattern refuses the control and
+  whitespace characters that Pydantic and python-jsonschema refuse. Pydantic models, python-jsonschema and strict
+  Ajv run one shared hostile table. `GroundTruthFile.url`'s pattern is a new v1 field, so tightening it is additive.
 - **README table.** `scripts/render_accuracy_table.py` reads the last valid line of the append-only JSONL written
   by a real evaluation and replaces only a marked block in the README. A garbage or truncated final line falls
   back to the previous valid line, or to the explicit "No accuracy evaluation has run yet" text when there is no
@@ -107,7 +127,9 @@ row 9, shared strings, dates as `DD/MM/YYYY` text. Both formats are recorded as 
   Unknown fields added in a later minor release remain acceptable to older consumers (ADR 0002). Consumers must
   deduplicate on the deterministic event id.
 - `n/a` is a JSON `null`, so consumers must distinguish it from `0.0`; both are explicit in the contract and the
-  README renderer.
+  README renderer. The two nullable metric keys are required, so an absent key is a contract violation, not an n/a.
+- The additive `rejected_truth_rows` field per Source exposes rows the parser rejected and excluded from every
+  count; it makes a reduced denominator visible in the event and README rather than only in the logs.
 - The append-only result file is local to the running container and best-effort. Slice 24 must put it on durable
   storage if the README generator runs elsewhere; the contract and the event are independent of that storage
   choice. A missing or broken file never suppresses or duplicates a published event.

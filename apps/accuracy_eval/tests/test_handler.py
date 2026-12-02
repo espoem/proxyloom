@@ -4,13 +4,15 @@ from __future__ import annotations
 
 import io
 import json
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from proxyloom_accuracy_eval import handler
+from proxyloom_accuracy_eval import handler, nrpzs
 from proxyloom_accuracy_eval.ground_truth import DownloadedFile
 from proxyloom_accuracy_eval.settings import Settings
 
@@ -80,6 +82,100 @@ def test_successful_append_also_publishes_exactly_once(monkeypatch: Any, tmp_pat
 	assert result.data.run_id == "fixture-run"
 	assert len(events.entries) == 1
 	assert len(result_path.read_text(encoding="utf-8").splitlines()) == 1
+
+
+def test_first_spool_is_closed_when_the_second_fetch_fails(monkeypatch: Any, tmp_path: Path) -> None:
+	monkeypatch.setattr(handler, "read_providers", lambda _conn: iter(()))
+	first = _fetch("http://fixture/nrpzs.csv", source="nrpzs", content_type="text/csv")
+
+	def failing_fetch(url: str, *, source: str, **_kwargs: Any) -> DownloadedFile:
+		if source == "nrpzs":
+			return first
+		raise RuntimeError("second fetch failed")
+
+	with pytest.raises(RuntimeError, match="second fetch failed"):
+		handler.evaluate(
+			_settings(tmp_path / "out.jsonl"),
+			object(),
+			FakeEvents(),
+			run_id="fixture-run",
+			run_at=RUN_AT,
+			fetch=failing_fetch,
+		)
+	assert first.stream.closed
+
+
+def test_rejected_truth_rows_are_visible_in_the_event(monkeypatch: Any, tmp_path: Path) -> None:
+	monkeypatch.setattr(handler, "read_providers", lambda _conn: iter(()))
+	monkeypatch.setattr(handler, "read_medicines", lambda _conn: iter(()))
+	header = ",".join(f'"{name}"' for name in nrpzs.REQUIRED_COLUMNS) + "\r\n"
+	bad_rows = '"00000000","263864","X","T","C","12345","D","R"\r\n"22161872","P 1","X","T","C","12345","D","R"\r\n'
+
+	def fetch(url: str, *, source: str, content_type: str, **_kwargs: Any) -> DownloadedFile:
+		stream = (
+			io.BytesIO((header + bad_rows).encode("utf-8"))
+			if source == "nrpzs"
+			else io.BytesIO((FIXTURES / "ema-medicines.xlsx").read_bytes())
+		)
+		return DownloadedFile(source, url, content_type, 1, "sha256:" + "a" * 64, RUN_AT, stream)
+
+	result = handler.evaluate(
+		_settings(tmp_path / "out.jsonl"), object(), FakeEvents(), run_id="fixture-run", run_at=RUN_AT, fetch=fetch
+	)
+	assert result.data.sources["nrpzs"].rejected_truth_rows == 2
+	assert result.data.sources["ema"].rejected_truth_rows == 0
+	detail = json.loads((tmp_path / "out.jsonl").read_text(encoding="utf-8"))
+	assert detail["data"]["sources"]["nrpzs"]["rejected_truth_rows"] == 2
+
+
+def test_lambda_handler_traces_flushes_and_returns_the_validated_event(monkeypatch: Any, tmp_path: Path) -> None:
+	result_path = tmp_path / "out.jsonl"
+	monkeypatch.setattr(handler, "get_settings", lambda: _settings(result_path))
+	monkeypatch.setattr(handler, "read_providers", lambda _conn: iter(()))
+	monkeypatch.setattr(handler, "read_medicines", lambda _conn: iter(()))
+	real_evaluate = handler.evaluate
+
+	def evaluate_with_fixture(
+		settings: Any, conn: Any, events: Any, *, run_id: str, run_at: Any, **_kwargs: Any
+	) -> Any:
+		return real_evaluate(settings, conn, events, run_id=run_id, run_at=run_at, fetch=_fetch)
+
+	monkeypatch.setattr(handler, "evaluate", evaluate_with_fixture)
+	events = FakeEvents()
+	monkeypatch.setattr(handler, "_events_client", lambda _settings: events)
+
+	class Connection:
+		closed = False
+
+		def close(self) -> None:
+			type(self).closed = True
+
+	conn = Connection()
+	monkeypatch.setattr(handler, "connect", lambda _url: conn)
+	flushes: list[int] = []
+	monkeypatch.setattr(handler.tracer_provider, "force_flush", lambda: flushes.append(1))
+
+	class FakeTracer:
+		def __init__(self) -> None:
+			self.spans: list[str] = []
+
+		@contextmanager
+		def start_as_current_span(self, name: str, **_kwargs: Any) -> Iterator[None]:
+			self.spans.append(name)
+			yield
+
+	tracer = FakeTracer()
+	monkeypatch.setattr(handler, "tracer", tracer)
+
+	payload = handler.handler({"run_id": "fixture-run", "run_at": RUN_AT.isoformat()})
+
+	assert payload["id"] == "accuracy:fixture-run"
+	assert payload["data"]["sources"]["ema"]["completeness"] == 0.0
+	assert payload["data"]["sources"]["ema"]["freshness"]["within_run_window_share"] is None
+	assert len(events.entries) == 1
+	assert conn.closed
+	assert flushes == [1]
+	assert tracer.spans == ["evaluate accuracy"]
 
 
 def test_run_at_must_be_an_rfc3339_aware_datetime() -> None:

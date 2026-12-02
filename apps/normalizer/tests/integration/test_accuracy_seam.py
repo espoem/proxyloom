@@ -9,6 +9,7 @@ of the two official ground-truth file formats served over loopback HTTP.
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import time
 from collections.abc import Iterator
@@ -23,8 +24,16 @@ from fastapi.testclient import TestClient
 from jsonschema import Draft202012Validator
 from pydantic import AnyUrl
 
+from proxyloom_accuracy_eval import fields as eval_fields
 from proxyloom_accuracy_eval import handler as eval_handler
-from proxyloom_accuracy_eval.ground_truth import download
+from proxyloom_accuracy_eval import metrics as eval_metrics
+from proxyloom_accuracy_eval.events import build_evaluated_event, event_detail, ground_truth_file
+from proxyloom_accuracy_eval.ground_truth import (
+	CSV_CONTENT_TYPE,
+	XLSX_CONTENT_TYPE,
+	DownloadedFile,
+	download,
+)
 from proxyloom_accuracy_eval.settings import Settings as EvalSettings
 from proxyloom_contracts.accuracy import ACCURACY_EVALUATED_V1_TYPE, AccuracyEvaluatedEvent
 from proxyloom_ingest import main as ingest_main
@@ -143,7 +152,8 @@ def medicine(
 	atc: str,
 	holder: str,
 	areas: list[str],
-	authorised_on: str = "2009-08-02",
+	authorised_on: str | None = "2009-08-02",
+	status: str = "authorised",
 ) -> dict[str, Any]:
 	return {
 		"product_number": product_number,
@@ -151,7 +161,7 @@ def medicine(
 		"active_substance": substance,
 		"therapeutic_areas": areas,
 		"atc_code": atc,
-		"authorisation_status": "authorised",
+		"authorisation_status": status,
 		"authorised_on": authorised_on,
 		"marketing_authorisation_holder": holder,
 		"epar_url": "https://www.ema.europa.eu/en/medicines/human/EPAR/afinitor",
@@ -230,12 +240,29 @@ def test_fixture_crawl_to_known_accuracy_answer(
 			),
 		],
 	)
+	# A non-numeric place ID is a valid natural key on both sides: this row matches a ground-truth row.
+	_post(
+		ingest_client,
+		"/ingest",
+		RUN_AT - timedelta(minutes=10),
+		[
+			provider(
+				"22161872",
+				"P1",
+				"P1 Clinic",
+				"Jindřichův Hradec",
+				"Třeboň",
+				"37901",
+				"Jihočeský kraj",
+			),
+		],
+	)
 	# A database key absent from the ground truth, crawled two days before the run.
 	_post(
 		ingest_client,
 		"/ingest",
 		RUN_AT - timedelta(days=2),
-		[provider("27082512", "P1", "Extra", "Praha", "Praha", "15000", "Hlavní město Praha")],
+		[provider("27082512", "P2", "Extra", "Praha", "Praha", "15000", "Hlavní město Praha")],
 	)
 	# Two EMA medicines of the ground truth: one agrees, one has a wrong name.
 	_post(
@@ -269,11 +296,29 @@ def test_fixture_crawl_to_known_accuracy_answer(
 			)
 		],
 	)
-	for _ in range(5):
+	# A refused medicine with no marketing authorisation date: absent on both sides, so the field agrees.
+	_post(
+		ingest_client,
+		"/ingest/medicines",
+		RUN_AT - timedelta(minutes=10),
+		[
+			medicine(
+				"EMEA/H/C/009999",
+				"Refused medicine",
+				"novel substance",
+				"N07XX99",
+				"Novartis Europharm Limited",
+				["Rare diseases"],
+				None,
+				"refused",
+			)
+		],
+	)
+	for _ in range(7):
 		assert _consume(pipeline, settings)["batchItemFailures"] == []
 
-	assert query(db, "SELECT count(*) FROM providers") == [(3,)]
-	assert query(db, "SELECT count(*) FROM medicines") == [(2,)]
+	assert query(db, "SELECT count(*) FROM providers") == [(4,)]
+	assert query(db, "SELECT count(*) FROM medicines") == [(3,)]
 
 	result = eval_handler.evaluate(
 		eval_settings,
@@ -293,10 +338,11 @@ def test_fixture_crawl_to_known_accuracy_answer(
 	ema = result.data.sources["ema"]
 	assert result.data.run_id == "fixture-run"
 	assert result.data.run_date == "2026-12-01"
-	assert (nrpzs.ground_truth_keys, nrpzs.matched_keys, nrpzs.missing_keys, nrpzs.extra_keys) == (4, 2, 2, 1)
-	assert nrpzs.completeness == 0.5
+	assert (nrpzs.ground_truth_keys, nrpzs.matched_keys, nrpzs.missing_keys, nrpzs.extra_keys) == (5, 3, 2, 1)
+	assert nrpzs.completeness == 0.6
+	assert nrpzs.rejected_truth_rows == 0
 	assert nrpzs.field_accuracy == {
-		"name": 0.5,
+		"name": 2 / 3,
 		"provider_type": 1.0,
 		"address.municipality": 1.0,
 		"address.postal_code": 1.0,
@@ -309,13 +355,14 @@ def test_fixture_crawl_to_known_accuracy_answer(
 		nrpzs.freshness.under_one_hour,
 		nrpzs.freshness.under_one_day,
 		nrpzs.freshness.older,
-	) == (3, 1, 1, 0, 1)
-	assert nrpzs.freshness.within_run_window_share == 1 / 3
+	) == (4, 2, 1, 0, 1)
+	assert nrpzs.freshness.within_run_window_share == 0.5
 
-	assert (ema.ground_truth_keys, ema.matched_keys, ema.missing_keys, ema.extra_keys) == (4, 2, 2, 0)
-	assert ema.completeness == 0.5
+	assert (ema.ground_truth_keys, ema.matched_keys, ema.missing_keys, ema.extra_keys) == (5, 3, 2, 0)
+	assert ema.completeness == 0.6
+	assert ema.rejected_truth_rows == 0
 	assert ema.field_accuracy == {
-		"name": 0.5,
+		"name": 2 / 3,
 		"active_substance": 1.0,
 		"authorisation_status": 1.0,
 		"authorised_on": 1.0,
@@ -329,8 +376,8 @@ def test_fixture_crawl_to_known_accuracy_answer(
 		ema.freshness.under_one_hour,
 		ema.freshness.under_one_day,
 		ema.freshness.older,
-	) == (2, 1, 1, 0, 0)
-	assert ema.freshness.within_run_window_share == 0.5
+	) == (3, 2, 1, 0, 0)
+	assert ema.freshness.within_run_window_share == 2 / 3
 
 	files: tuple[tuple[Literal["nrpzs", "ema"], str], ...] = (
 		("nrpzs", "nrpzs-places.csv"),
@@ -346,3 +393,52 @@ def test_fixture_crawl_to_known_accuracy_answer(
 	lines = eval_settings.result_path.read_text(encoding="utf-8").splitlines()
 	assert len(lines) == 1
 	assert AccuracyEvaluatedEvent.model_validate(json.loads(lines[0])).data.run_id == "fixture-run"
+
+	# The same seam with an empty ground truth: n/a is serialized as an explicit null on both sides, and the
+	# published schema still accepts the event.
+	schema = json.loads(SCHEMA.read_text(encoding="utf-8"))
+	empty_metrics = {
+		source: eval_metrics.compute_metrics(
+			source=source,
+			ground_truth=[],
+			stored=[],
+			fields=eval_fields.NRPZS_FIELDS if source == "nrpzs" else eval_fields.EMA_FIELDS,
+			run_at=RUN_AT,
+			window_start=RUN_AT - timedelta(minutes=15),
+			window_end=RUN_AT,
+		)
+		for source in ("nrpzs", "ema")
+	}
+	empty_files = {
+		source: ground_truth_file(
+			DownloadedFile(
+				source,
+				f"https://example.invalid/{source}",
+				CSV_CONTENT_TYPE if source == "nrpzs" else XLSX_CONTENT_TYPE,
+				1,
+				"sha256:" + "a" * 64,
+				RUN_AT,
+				io.BytesIO(b""),
+			),
+			"nrpzs-csv" if source == "nrpzs" else "ema-xlsx",
+			CSV_CONTENT_TYPE if source == "nrpzs" else XLSX_CONTENT_TYPE,
+		)
+		for source in ("nrpzs", "ema")
+	}
+	empty_event = build_evaluated_event(
+		event_id="accuracy:empty-ground-truth",
+		run_id="fixture-run",
+		run_date=RUN_AT.date().isoformat(),
+		run_window_start=RUN_AT - timedelta(minutes=15),
+		run_window_end=RUN_AT,
+		evaluated_at=RUN_AT,
+		sources=empty_metrics,
+		files=empty_files,
+	)
+	empty_detail = json.loads(event_detail(empty_event))
+	for source in ("nrpzs", "ema"):
+		assert empty_detail["data"]["sources"][source]["completeness"] is None
+		assert empty_detail["data"]["sources"][source]["freshness"]["within_run_window_share"] is None
+	assert "traceparent" not in empty_detail
+	Draft202012Validator(schema).validate(empty_detail)
+	AccuracyEvaluatedEvent.model_validate(empty_detail)

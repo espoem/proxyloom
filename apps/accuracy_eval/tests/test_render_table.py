@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import sys
 from pathlib import Path
 from types import ModuleType
 from typing import Any
+
+from proxyloom_accuracy_eval.events import event_detail
 
 from .test_events import _event
 
@@ -47,10 +50,22 @@ def test_replace_section_preserves_the_rest() -> None:
 def test_garbage_last_line_falls_back_to_the_last_valid_event(tmp_path: Path) -> None:
 	module = load_script()
 	path = tmp_path / "results.jsonl"
-	line = _event().model_dump_json(exclude_none=True)
+	line = event_detail(_event())
 	path.write_text(line + '\n{"data": truncated\n', encoding="utf-8")
 	event = module.latest_event(path)
 	assert event is not None and event.data.run_id == "fixture-run"
+
+
+def test_huge_integer_last_line_falls_back_to_the_last_valid_event(tmp_path: Path) -> None:
+	module = load_script()
+	path = tmp_path / "results.jsonl"
+	line = event_detail(_event())
+	payload = json.loads(line)
+	payload["data"]["sources"]["nrpzs"]["completeness"] = 10**401
+	path.write_text(line + "\n" + json.dumps(payload) + "\n", encoding="utf-8")
+	event = module.latest_event(path)
+	assert event is not None and event.data.run_id == "fixture-run"
+	assert event.data.sources["nrpzs"].completeness == 0.0
 
 
 def test_only_garbage_falls_back_to_no_run_text(tmp_path: Path, monkeypatch: Any, capsys: Any) -> None:
