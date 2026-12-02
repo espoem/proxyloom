@@ -69,11 +69,11 @@ def evaluate(
 	ema_file = fetch(str(settings.ema_ground_truth_url), source="ema", content_type=XLSX_CONTENT_TYPE, **common)
 	try:
 		nrpzs_stats = nrpzs.ParseStats()
-		truth_providers = [
+		truth_providers = (
 			(nrpzs.natural_key(row), row) for row in nrpzs.parse_nrpzs_csv(nrpzs_file.stream, nrpzs_stats)
-		]
+		)
 		ema_stats = nrpzs.ParseStats()
-		truth_medicines = [(ema.natural_key(row), row) for row in ema.parse_ema_xlsx(ema_file.stream, ema_stats)]
+		truth_medicines = ((ema.natural_key(row), row) for row in ema.parse_ema_xlsx(ema_file.stream, ema_stats))
 		nrpzs_metrics = metrics.compute_metrics(
 			source="nrpzs",
 			ground_truth=truth_providers,

@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import tracemalloc
+from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 from proxyloom_accuracy_eval.fields import FieldSpec
-from proxyloom_accuracy_eval.metrics import StoredRow, compute_metrics
+from proxyloom_accuracy_eval.metrics import StoredRow, clamped_age, compute_metrics
 from proxyloom_accuracy_eval.normalization import text_casefold
 
 RUN_AT = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
@@ -119,3 +122,49 @@ def test_freshness_buckets_are_disjoint_at_the_boundaries() -> None:
 	assert (freshness.records, freshness.within_run_window, freshness.under_one_hour) == (5, 2, 1)
 	assert (freshness.under_one_day, freshness.older) == (1, 1)
 	assert freshness.within_run_window_share == 2 / 5
+
+
+def test_future_crawl_time_is_clamped_to_zero_age() -> None:
+	assert clamped_age(RUN_AT, RUN_AT + timedelta(hours=2)) == timedelta(0)
+	stored = [StoredRow("nrpzs:clock:skew", {}, RUN_AT + timedelta(hours=2))]
+	metrics = compute_metrics(
+		source="nrpzs",
+		ground_truth=[],
+		stored=stored,
+		fields=FIELDS,
+		run_at=RUN_AT,
+		window_start=WINDOW_START,
+		window_end=RUN_AT,
+	)
+	freshness = metrics.freshness
+	assert (freshness.records, freshness.within_run_window, freshness.under_one_hour) == (1, 0, 1)
+	assert (freshness.under_one_day, freshness.older) == (0, 0)
+
+
+def test_large_inputs_keep_only_normalized_truth_fields() -> None:
+	"""A raw-dict/list implementation peaks well above 40 MiB for this input (ADR 0007 measurement)."""
+
+	def truth() -> Iterator[tuple[str, dict[str, Any]]]:
+		for index in range(50_000):
+			yield (f"nrpzs:{index}:{index}", {"name": f"Nemocnice {index}", "unused": "x" * 80})
+
+	def stored() -> Iterator[StoredRow]:
+		for index in range(50_000):
+			yield StoredRow(f"nrpzs:{index}:{index}", {"name": f"nemocnice {index}"}, RUN_AT)
+
+	tracemalloc.start()
+	try:
+		metrics = compute_metrics(
+			source="nrpzs",
+			ground_truth=truth(),
+			stored=stored(),
+			fields=FIELDS,
+			run_at=RUN_AT,
+			window_start=WINDOW_START,
+			window_end=RUN_AT,
+		)
+		_peak = tracemalloc.get_traced_memory()[1]
+	finally:
+		tracemalloc.stop()
+	assert metrics.matched_keys == 50_000
+	assert _peak < 40 * 1024 * 1024, f"peak {_peak} bytes: metrics materialized the inputs"
