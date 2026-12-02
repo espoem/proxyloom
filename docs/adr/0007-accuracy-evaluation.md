@@ -22,58 +22,104 @@ row 9, shared strings, dates as `DD/MM/YYYY` text. Both formats are recorded as 
 
 - **New event, additive.** `accuracy.evaluated.data.v1` and `accuracy.evaluated.v1` are generated from new
   Pydantic models like every other contract (ADR 0002). The event type is
-  `cz.espoem.proxyloom.accuracy.evaluated.v1`, its `dataschema` is tag-pinned to the contracts release (0.3.0),
-  and the EventBridge `DetailType` equals the CloudEvent `type` (ADR 0006). It carries the run id and date, the
+  `cz.espoem.proxyloom.accuracy.evaluated.v1`, its `dataschema` is built from the installed contracts version, and
+  the EventBridge `DetailType` equals the CloudEvent `type` (ADR 0006). In a dev workspace the installed version is
+  `0.0.0`, so a dev run emits `contracts-v0.0.0` even though release-please starts at `0.1.0` and no such release
+  tag will exist; the first published run must come from an installed release. It carries the run id and date, the
   per-Source metrics, the retrieved file identity (URL, retrieval time, byte count, SHA-256) and each Source's
   structured acknowledgement. Publishing goes through `put_events_checked`; a failed PutEvents raises.
 - **Natural keys.** NRPZS is `nrpzs:<IČO>:<place-of-care ID>` from `poskytovatel_ICO` and
   `ZZ_misto_poskytovani_ID`; EMA is `ema:<product number>` from `EMA product number`. Keys come from the same
-  contract helpers the normalizer uses, so a matched record is the same entity on both sides.
+  contract helpers the normalizer uses, so a matched record is the same entity on both sides. An all-zero place ID
+  is rejected, as is an all-zero IČO or product number. A semicolon-delimited or single-column CSV fails closed with
+  a delimiter-specific error instead of a misleading "missing columns" message.
 - **Completeness** is matched ground-truth keys / distinct ground-truth keys. With an empty ground truth it is
   `null` (`n/a`), never `NaN` or a division by zero.
-- **Field accuracy** is computed per field over matched keys only. A field agrees when both sides normalize to
-  the same value; two absent values agree and one absent value disagrees. A value that fails normalization never
+- **Field accuracy** is computed per field over matched keys only. A field agrees when both sides normalize to the
+  same value; two absent values agree and one absent value disagrees. A value that fails normalization never
   agrees, even with another failed value. With no matched keys the metric is `null` (`n/a`). The rules are
   explicit and table-tested: whitespace collapse (including NBSP, CRLF, tabs), case folding and diacritic
-  removal only for human-readable fields, upper-casing for codes, and dates normalized to `YYYY-MM-DD` from
-  `YYYY-MM-DD`, `DD.MM.YYYY`, `DD/MM/YYYY` and Excel serial numbers. Two-digit years are refused.
+  removal only for human-readable fields, upper-casing for codes, dates normalized to `YYYY-MM-DD` from
+  `YYYY-MM-DD`, `DD.MM.YYYY`, `DD/MM/YYYY` and Excel serial numbers, and each therapeutic-area part stripped
+  before casefolding. Two-digit years are refused. Dotted stored paths are read inline by the metric computation;
+  there is no unused text rule and no pass-through extract wrapper.
 - **Keys present on one side, duplicates.** Truth-only keys are `missing_keys`; database-only keys are
-  `extra_keys`; neither enters field accuracy. If a key repeats, the first row of that side wins and the repeat
-  increments `duplicate_ground_truth_keys` or `duplicate_stored_keys`. The normalizer's primary keys make stored
-  duplicates impossible today; the count exists to detect a broken reader.
+  `extra_keys`; neither enters field accuracy. The first row of a repeated key on each side wins. A duplicate is
+  counted once per key, not once per extra occurrence: a key appearing three times increments
+  `duplicate_ground_truth_keys` (or `duplicate_stored_keys`) by one. This matches the contract's "keys occurring
+  more than once" description. The normalizer's primary keys make stored duplicates impossible today; the count
+  exists to detect a broken reader.
 - **Freshness** uses `source_event_time` (the ingest `crawled_at`), not a server clock. A configurable window
-  (default 15 minutes) ends at the evaluation time. Buckets are disjoint and in order: inside the window, under
-  one hour old, under one day old, older. The share inside the window is `records ? inside / records : null`.
-- **Bounded memory.** Downloads use `httpx` streaming plus `stamina` retries; bytes are SHA-256-hashed as they
-  arrive and spooled to disk above 1 MiB. The CSV is parsed with `csv.DictReader` over a `TextIOWrapper`; the
-  XLSX with `zipfile` and `ElementTree.iterparse`, clearing each row. No dataframe library is added (libraries.md
-  chooses the stdlib). A wrong content type, a response over `max_download_bytes`, a redirect (follow_redirects
-  is off) or a malformed header is an error, not a silent empty result. Hostile-row tables cover short/wide rows,
-  control characters, bad IČO checksums, all-zero and non-numeric ids, and bad EMA product numbers. Timing tests
-  require untrusted scanners to handle 50,000 characters in under 200 ms.
-- **README table.** `scripts/render_accuracy_table.py` reads the last line of the append-only JSONL written by a
-  real evaluation and replaces only a marked block in the README. With no result it writes the explicit "No
-  accuracy evaluation has run yet" text. Fixture numbers are never committed to the README; the first real run
-  (deploy slice 24) fills it. The fixture event under `packages/contracts/examples` is a contract example, not a
-  README result.
+  (default 15 minutes) ends at the evaluation time, and the Lambda input `run_at` must be an RFC 3339 aware
+  datetime (the contract's `Rfc3339DateTime`). Buckets are disjoint and in order: inside the window, under one
+  hour old, under one day old, older. The age used for the last three buckets is `max(0, run_at - crawled_at)`:
+  clock skew puts a future `crawled_at` in `under_one_hour` instead of producing a negative age. There is no
+  separate `clock_skew` field: the contract forbids extra fields, and clamping keeps the four buckets additive.
+  The share inside the window is `records ? inside / records : null`.
+- **Bounded memory, end to end.** Downloads use `httpx` streaming plus `stamina` retries; bytes are SHA-256-hashed
+  as they arrive and spooled to disk above 1 MiB. The CSV is parsed with `csv.DictReader` over a `TextIOWrapper`;
+  the XLSX with `zipfile` and `ElementTree.iterparse`, clearing each row. No dataframe library is added
+  (libraries.md chooses the stdlib). Stored rows are read from Postgres by keyset pagination on the unique
+  natural key: every query has `WHERE natural_key > %s ORDER BY natural_key LIMIT %s` with a page of 500 rows.
+  pg8000 buffers a query's result before `fetchmany`, so a plain `SELECT` would defeat batching; the LIMIT, not
+  `fetchmany`, is what bounds it. The truth side is built in one pass into `key -> tuple[Normalized, ...]` holding
+  only the compared fields (six short strings per NRPZS key, seven per EMA key), never the raw parser dicts. The
+  stored side is consumed in a single pass, comparing against that map and counting keys in a set; neither side is
+  ever materialized with `list(...)`. With `tracemalloc`, a generated 300,000-row (28,388,999-byte) NRPZS CSV with
+  six compared fields and realistic short values peaked at **307,013,514 bytes (292.8 MiB)** for 299,999 distinct
+  keys; traced memory returned to 0.2 MiB afterwards. This is the expected peak of the comparison itself; the
+  Lambda must be sized above it plus the parser, driver and runtime overhead (a 1 GiB configuration is the floor
+  for a real run). No bulk download or real CSV is used in tests or CI. Wrong content type, an oversized body,
+  a redirect, a permanent 4xx or any other non-retryable error is refused; `stamina` retries only transport
+  errors, stream errors, HTTP 429 and 5xx responses (the transient 503 remains covered by a test).
+- **URL overrides.** The pinned defaults are public official URLs, but `NRPZS_GROUND_TRUTH_URL` and
+  `EMA_GROUND_TRUTH_URL` are overridable: settings accept `https` only on `uzis.gov.cz`/`ema.europa.eu` or their
+  subdomains. `ALLOW_LOOPBACK_HTTP_FOR_TESTS=true` is the sole exception, permitting `http` on loopback for local
+  fixtures and never for a published result. Hostile tables cover scheme and host-spoofing cases.
+- **Publish, then append.** `publish` is the authoritative side effect; the local JSONL append runs afterwards and
+  is best-effort: an `OSError` is logged and the handler still returns the validated event. A failed append must
+  not fail the invocation, because an async Lambda retry would publish the same event again. The default
+  `result_path` is `/tmp/accuracy-eval/accuracy.evaluated.v1.jsonl`, writable inside Lambda. The event id is
+  deterministic per run (`accuracy:<run_id>`), and consumers deduplicate on it, so even a manual re-run cannot be
+  mistaken for a second run.
+- **Shared helpers.** `connect(database_url)` and `contracts_version()` live in `packages/runtime` and are used by
+  both normalizer and accuracy-eval; `GroundTruthFormatError`, the `ParseStats` counter and the one
+  control-character pattern live in `ground_truth_format.py` and are imported by both parsers. There is no
+  duplicated driver wiring, version lookup or parser error class.
+- **README table.** `scripts/render_accuracy_table.py` reads the last valid line of the append-only JSONL written
+  by a real evaluation and replaces only a marked block in the README. A garbage or truncated final line falls
+  back to the previous valid line, or to the explicit "No accuracy evaluation has run yet" text when there is no
+  valid line. Fixture numbers are never committed to the README; the first real run (deploy slice 24) fills it.
+  The fixture event under `packages/contracts/examples` is a contract example, not a README result.
 - **Seam.** The existing pipeline seam (Testcontainers, Postgres 18.7 and floci 2.5.0) now posts recorded crawl
   records at their crawl times, drains the ingest queue through the normalizer, runs accuracy-eval against the
-  two fixture files served over loopback, and validates the emitted event through EventBridge → SQS with both the
-  Pydantic model and the published JSON Schema. It asserts exact completeness, per-field accuracy, freshness
-  buckets, file digests and licences. The crawl-through-rotator leg is proven by the Actor's own
-  `main.integration.spec.ts` (tinyproxy → fixture site); the seam begins with that crawl's records because the
-  Actor and the Python services are separate processes with a dataset boundary.
+  two fixture files served over loopback (with the test-only setting), and validates the emitted event through
+  EventBridge → SQS with both the Pydantic model and the published JSON Schema. It asserts exact completeness,
+  per-field accuracy, freshness buckets, file digests and licences. The crawl-through-rotator leg is proven by the
+  Actor's own `main.integration.spec.ts` (tinyproxy → fixture site); the seam begins with that crawl's records
+  because the Actor and the Python services are separate processes with a dataset boundary.
 
 ## Consequences
 
 - Publishing one event per run keeps the result consumable by teleward or a dashboard without a schema change.
-  Unknown fields added in a later minor release remain acceptable to older consumers (ADR 0002).
+  Unknown fields added in a later minor release remain acceptable to older consumers (ADR 0002). Consumers must
+  deduplicate on the deterministic event id.
 - `n/a` is a JSON `null`, so consumers must distinguish it from `0.0`; both are explicit in the contract and the
   README renderer.
-- The append-only result file is local to the running container. Slice 24 must put it on durable storage if the
-  README generator runs elsewhere; the contract and the event are independent of that storage choice.
+- The append-only result file is local to the running container and best-effort. Slice 24 must put it on durable
+  storage if the README generator runs elsewhere; the contract and the event are independent of that storage
+  choice. A missing or broken file never suppresses or duplicates a published event.
+- The comparison holds about 293 MiB for a real-sized truth file, so the evaluation Lambda's memory setting and
+  cost are driven by the number of distinct truth keys, not by the size of the stored database.
+- `accuracy.evaluated.v1`'s new `GroundTruthFile.url` field is `http(s)`-only in Pydantic and carries a published
+  schema pattern, so Ajv, python-jsonschema and Pydantic agree on ftp/javascript cases. Known gap: the shared Ajv
+  `uri` format uses `z.url({ protocol: /^https?$/ })` while python-jsonschema's checker accepts any scheme with a
+  netloc or path; agreement on older contracts' `uri` fields still depends on their own patterns, not on the
+  checker. Tightening those published fields would not be additive, so the restriction was applied only to the new
+  accuracy fields.
 - The evaluator reads the normalizer's Postgres tables; it adds no migration and no new database table. The two
   apps remain independent wheels that share only the contracts and runtime packages.
 - Rejected: pandas or polars (the two files need one comparison, not a dataframe); downloading the real files in
   tests or CI (the first real run belongs to slice 24); a hand-rolled retry (stamina is the pinned choice);
-  a free-text licence string (the acknowledgement models are one-value enums).
+  a free-text licence string (the acknowledgement models are one-value enums); a `clock_skew` contract field
+  (the buckets stay additive and the contract forbids extra fields).
