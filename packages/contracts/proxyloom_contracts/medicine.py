@@ -6,7 +6,7 @@ from typing import Annotated, Final, Literal
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 from proxyloom_contracts.acknowledgement import EmaAcknowledgement
-from proxyloom_contracts.types import HttpUrlStr, NonEmptyStr
+from proxyloom_contracts.types import LdhHttpUrlStr, NonEmptyStr
 
 PRODUCT_NUMBER_PREFIX: Final = "EMEA/H/C/"
 NATURAL_KEY_PREFIX: Final = "ema:"
@@ -96,5 +96,5 @@ class MedicineRecord(BaseModel):
 		default=None, description="Date of the marketing authorisation (YYYY-MM-DD) when published."
 	)
 	marketing_authorisation_holder: MedicineText
-	epar_url: HttpUrlStr = Field(description="URL of the EPAR page the record was read from.")
+	epar_url: LdhHttpUrlStr = Field(description="URL of the EPAR page the record was read from.")
 	acknowledgement: EmaAcknowledgement = Field(description="The EMA reuse notice that applies to this record.")
