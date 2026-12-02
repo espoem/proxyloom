@@ -69,3 +69,16 @@ podman rm -f floci $(podman ps -aq --filter name=floci-aws)
 ```
 
 Ports bind to loopback only. `/run/podman/podman.sock` is the rootful socket inside the Podman machine: run the machine rootful (`podman machine stop && podman machine set --rootful && podman machine start`), or on a rootless machine mount `$XDG_RUNTIME_DIR/podman/podman.sock` from inside the machine. With Docker, mount `/var/run/docker.sock`. The probe refuses to run unless `AWS_ENDPOINT_URL` is exactly `http://localhost:<port>` or `http://127.0.0.1:<port>`, passes that endpoint explicitly to every call so service-specific overrides cannot redirect it, and deletes what it created on any exit. Unset `AWS_PROFILE` if your shell sets one.
+
+## 5. Accuracy evaluation
+
+The evaluator reads the normalized Postgres state and downloads the two official files. Neither the real NRPZS CSV nor the EMA report is fetched in tests or CI: the recorded excerpts in `apps/accuracy_eval/tests/fixtures` (with their licence notices) are served over loopback. The first real run is deploy slice 24.
+
+```sh
+mise exec -- pnpm nx run accuracy-eval:test
+mise exec -- pnpm nx run contracts:validate-examples
+DOCKER_HOST=unix://$(podman machine inspect --format '{{.ConnectionInfo.PodmanSocket.Path}}') TESTCONTAINERS_RYUK_DISABLED=true mise exec -- pnpm nx run normalizer:integration
+mise exec -- uv run python scripts/render_accuracy_table.py
+```
+
+The last command is safe before any real run: it prints and writes the explicit "No accuracy evaluation has run yet" block in `README.md`. A real evaluation appends one JSON line per run to `ACCURACY_EVAL_RESULT_PATH` (default `.artifacts/accuracy-eval/accuracy.evaluated.v1.jsonl`); render the latest one with `mise exec -- uv run python scripts/render_accuracy_table.py --event-file <path>`. The evaluator's URLs, byte limit, timeout, retry count and run window are pinned in `proxyloom_accuracy_eval/settings.py`; override `NRPZS_GROUND_TRUTH_URL`, `EMA_GROUND_TRUTH_URL`, `MAX_DOWNLOAD_BYTES` and `RUN_WINDOW_MINUTES` only for a local fixture run, never for a published result. The integration command uses Testcontainers on the rootless Podman socket; on Docker set `DOCKER_HOST` to the Docker socket instead. Testcontainers maps floci to a free host port, so a service already listening on 4566, 4567 or 4577 does not block it.
