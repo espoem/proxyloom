@@ -6,7 +6,6 @@ requires-python = ">=3.15"
 dependencies = [
 	"boto3==1.44.13",
 	"httpx==0.29.0",
-	"pg8000==1.31.6",
 	"pydantic-settings==2.16.3",
 	"stamina==26.2.0",
 	"structlog==26.1.0",

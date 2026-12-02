@@ -23,6 +23,7 @@ from proxyloom_accuracy_eval.ground_truth import (
 from proxyloom_accuracy_eval.settings import Settings, get_settings
 from proxyloom_accuracy_eval.store import read_medicines, read_providers
 from proxyloom_contracts.accuracy import AccuracyEvaluatedEvent
+from proxyloom_runtime.db import connect
 
 logger = structlog.get_logger("proxyloom.accuracy_eval")
 
@@ -139,9 +140,7 @@ def handler(event: dict[str, Any], context: Any = None) -> dict[str, Any]:
 	request = EvaluationRequest.model_validate(event)
 	conn: Any = None
 	try:
-		from proxyloom_accuracy_eval.store import connect
-
-		conn = connect(settings)
+		conn = connect(settings.database_url)
 		result = evaluate(
 			settings,
 			conn,

@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import json
 from datetime import datetime
-from functools import cache
-from importlib.metadata import version as installed_version
 from pathlib import Path
 from typing import Any
 
@@ -21,16 +19,11 @@ from proxyloom_contracts.accuracy import (
 	accuracy_evaluated_dataschema,
 )
 from proxyloom_contracts.acknowledgement import EMA_ACKNOWLEDGEMENT, NRPZS_ACKNOWLEDGEMENT
+from proxyloom_runtime.contracts import contracts_version
 from proxyloom_runtime.eventbridge import put_events_checked
 
 CLOUD_EVENT_SOURCE = "https://proxyloom/accuracy-eval"
 EVENTBRIDGE_SOURCE = "cz.espoem.proxyloom.accuracy-eval"
-
-
-@cache
-def contracts_version() -> str:
-	"""Version of the installed proxyloom-contracts package; the dataschema URL pins that release tag."""
-	return installed_version("proxyloom-contracts")
 
 
 def ground_truth_file(

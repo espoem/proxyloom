@@ -1,8 +1,6 @@
 """Build the provider.upserted.v1 and medicine.upserted.v1 CloudEvents that the outbox carries."""
 
 from datetime import datetime
-from functools import cache
-from importlib.metadata import version as installed_version
 
 from proxyloom_contracts.acknowledgement import NRPZS_ACKNOWLEDGEMENT
 from proxyloom_contracts.events import (
@@ -18,14 +16,9 @@ from proxyloom_contracts.events import (
 from proxyloom_contracts.medicine import MedicineRecord
 from proxyloom_contracts.provider import ProviderRecord
 from proxyloom_contracts.types import SourceAttribution
+from proxyloom_runtime.contracts import contracts_version
 
 SOURCE = "https://proxyloom/normalizer"
-
-
-@cache
-def contracts_version() -> str:
-	"""Version of the installed proxyloom-contracts package; the dataschema URL pins that release tag."""
-	return installed_version("proxyloom-contracts")
 
 
 def build_upserted_event(

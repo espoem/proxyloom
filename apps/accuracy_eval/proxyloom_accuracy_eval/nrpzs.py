@@ -11,9 +11,9 @@ import csv
 import io
 import re
 from collections.abc import Iterator
-from dataclasses import dataclass
 from typing import IO, Any
 
+from proxyloom_accuracy_eval.ground_truth_format import CONTROL, GroundTruthFormatError, ParseStats
 from proxyloom_contracts.types import validate_ico
 
 ICO_COLUMN = "poskytovatel_ICO"
@@ -36,17 +36,6 @@ REQUIRED_COLUMNS: tuple[str, ...] = (
 	REGION_COLUMN,
 )
 _PLACE_ID = re.compile(r"[0-9]{1,15}")
-_CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
-
-
-class GroundTruthFormatError(ValueError):
-	"""The file does not have the expected NRPZS header."""
-
-
-@dataclass
-class ParseStats:
-	rows: int = 0
-	rejected: int = 0
 
 
 def natural_key(row: dict[str, str]) -> str:
@@ -54,7 +43,7 @@ def natural_key(row: dict[str, str]) -> str:
 
 
 def _clean(value: Any) -> str | None:
-	if not isinstance(value, str) or _CONTROL.search(value):
+	if not isinstance(value, str) or CONTROL.search(value):
 		return None
 	return value
 

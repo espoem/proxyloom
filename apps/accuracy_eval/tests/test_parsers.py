@@ -85,3 +85,10 @@ def test_untrusted_row_scanners_finish_under_200_ms(value: str) -> None:
 	started = time.perf_counter()
 	ema.is_valid_row({ema.PRODUCT_NUMBER_COLUMN: value})
 	assert time.perf_counter() - started < 0.2
+
+
+def test_both_parsers_share_one_format_error_and_control_pattern() -> None:
+	from proxyloom_accuracy_eval.ground_truth_format import CONTROL, GroundTruthFormatError
+
+	assert ema.GroundTruthFormatError is nrpzs.GroundTruthFormatError is GroundTruthFormatError
+	assert ema.CONTROL is nrpzs.CONTROL is CONTROL

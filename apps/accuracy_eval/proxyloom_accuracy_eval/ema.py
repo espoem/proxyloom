@@ -13,7 +13,7 @@ import zipfile
 from collections.abc import Iterator
 from typing import IO
 
-from proxyloom_accuracy_eval.nrpzs import ParseStats
+from proxyloom_accuracy_eval.ground_truth_format import CONTROL, GroundTruthFormatError, ParseStats
 
 PRODUCT_NUMBER_COLUMN = "EMA product number"
 NAME_COLUMN = "Name of medicine"
@@ -32,13 +32,8 @@ REQUIRED_COLUMNS: tuple[str, ...] = (
 	HOLDER_COLUMN,
 )
 _PRODUCT_NUMBER = re.compile(r"EMEA/H/C/[0-9]{6}")
-_CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 _SHEET = "xl/worksheets/sheet1.xml"
 _STRINGS = "xl/sharedStrings.xml"
-
-
-class GroundTruthFormatError(ValueError):
-	"""The workbook has no recognizable EMA medicines sheet."""
 
 
 def natural_key(row: dict[str, str]) -> str:
@@ -90,7 +85,7 @@ def is_valid_row(row: dict[str, str]) -> bool:
 		_PRODUCT_NUMBER.fullmatch(product_number)
 		and product_number.removeprefix("EMEA/H/C/") != "000000"
 		and all(column in row for column in REQUIRED_COLUMNS)
-		and not any(_CONTROL.search(value) for value in row.values())
+		and not any(CONTROL.search(value) for value in row.values())
 	)
 
 
