@@ -80,20 +80,32 @@
 		{
 			"name": "a 16-digit place-of-care ID",
 			"row": "\"22161872\",\"1111111111111111\",\"ORL-Albrecht s.r.o.\",\"Samostatná ordinace lékaře specialisty\",\"Třeboň\",\"37901\",\"Jindřichův Hradec\",\"Jihočeský kraj\"",
-			"accepted": false,
-			"reason": "place ID shape"
+			"accepted": true,
+			"reason": "PlaceOfCareId permits 1-64 ASCII alphanumeric characters"
 		},
 		{
 			"name": "a non-numeric place-of-care ID",
-			"row": "\"22161872\",\"abc\",\"ORL-Albrecht s.r.o.\",\"Samostatná ordinace lékaře specialisty\",\"Třeboň\",\"37901\",\"Jindřichův Hradec\",\"Jihočeský kraj\"",
-			"accepted": false,
-			"reason": "place ID shape"
+			"row": "\"22161872\",\"P1\",\"ORL-Albrecht s.r.o.\",\"Samostatná ordinace lékaře specialisty\",\"Třeboň\",\"37901\",\"Jindřichův Hradec\",\"Jihočeský kraj\"",
+			"accepted": true,
+			"reason": "the place ID is not required to be numeric"
 		},
 		{
 			"name": "an all-zero place-of-care ID",
 			"row": "\"22161872\",\"000000\",\"ORL-Albrecht s.r.o.\",\"Samostatná ordinace lékaře specialisty\",\"Třeboň\",\"37901\",\"Jindřichův Hradec\",\"Jihočeský kraj\"",
+			"accepted": true,
+			"reason": "PlaceOfCareId accepts all-zero; only the ICO and product number reject all-zero"
+		},
+		{
+			"name": "a place-of-care ID with a space",
+			"row": "\"22161872\",\"P 1\",\"ORL-Albrecht s.r.o.\",\"Samostatná ordinace lékaře specialisty\",\"Třeboň\",\"37901\",\"Jindřichův Hradec\",\"Jihočeský kraj\"",
 			"accepted": false,
-			"reason": "all-zero place ID is not a place"
+			"reason": "PlaceOfCareId rejects whitespace"
+		},
+		{
+			"name": "a non-ASCII place-of-care ID",
+			"row": "\"22161872\",\"Příbram\",\"ORL-Albrecht s.r.o.\",\"Samostatná ordinace lékaře specialisty\",\"Třeboň\",\"37901\",\"Jindřichův Hradec\",\"Jihočeský kraj\"",
+			"accepted": false,
+			"reason": "PlaceOfCareId is ASCII-only"
 		},
 		{
 			"name": "a row with too few columns",

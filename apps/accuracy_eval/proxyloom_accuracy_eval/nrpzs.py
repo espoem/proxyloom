@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import csv
 import io
-import re
 from collections.abc import Iterator
 from typing import IO, Any
 
@@ -22,7 +21,7 @@ from proxyloom_accuracy_eval.ground_truth_format import (
 from proxyloom_accuracy_eval.ground_truth_format import (
 	ParseStats as ParseStats,
 )
-from proxyloom_contracts.types import validate_ico
+from proxyloom_contracts.types import make_provider_natural_key, validate_ico, validate_place_of_care_id
 
 ICO_COLUMN = "poskytovatel_ICO"
 PLACE_COLUMN = "ZZ_misto_poskytovani_ID"
@@ -43,11 +42,11 @@ REQUIRED_COLUMNS: tuple[str, ...] = (
 	DISTRICT_COLUMN,
 	REGION_COLUMN,
 )
-_PLACE_ID = re.compile(r"[0-9]{1,15}")
 
 
 def natural_key(row: dict[str, str]) -> str:
-	return f"nrpzs:{row[ICO_COLUMN]}:{row[PLACE_COLUMN]}"
+	"""The same key builder the normalizer uses, so a matched record is the same entity on both sides."""
+	return make_provider_natural_key(row[ICO_COLUMN], row[PLACE_COLUMN])
 
 
 def _clean(value: Any) -> str | None:
@@ -78,11 +77,12 @@ def parse_nrpzs_csv(stream: IO[bytes], stats: ParseStats) -> Iterator[dict[str, 
 			continue
 		values = {column: _clean(row[column]) for column in REQUIRED_COLUMNS}
 		ico, place = values[ICO_COLUMN], values[PLACE_COLUMN]
-		if ico is None or place is None or not _PLACE_ID.fullmatch(place) or not place.strip("0"):
+		if ico is None or place is None:
 			stats.rejected += 1
 			continue
 		try:
 			validate_ico(ico)
+			validate_place_of_care_id(place)
 		except ValueError:
 			stats.rejected += 1
 			continue

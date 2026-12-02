@@ -92,6 +92,9 @@ def calendar_date(value: object) -> Normalized:
 		candidate = collapse_whitespace(value).value or ""
 	else:
 		return Normalized(None, False)
+	if not candidate:
+		# An empty cell is an absent date, not an invalid one: an optional date compares as absent on both sides.
+		return Normalized(None)
 	if _ISO_DATE.fullmatch(candidate):
 		try:
 			return Normalized(date.fromisoformat(candidate).isoformat())
