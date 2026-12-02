@@ -1,5 +1,16 @@
 """Contracts shared by proxyloom and its consumers. Pydantic models here are the only source."""
 
+from proxyloom_contracts.accuracy import (
+	ACCURACY_EVALUATED_V1_DATASCHEMA_PATTERN,
+	ACCURACY_EVALUATED_V1_DATASCHEMA_TEMPLATE,
+	ACCURACY_EVALUATED_V1_TYPE,
+	AccuracyEvaluatedData,
+	AccuracyEvaluatedEvent,
+	Freshness,
+	GroundTruthFile,
+	SourceMetrics,
+	accuracy_evaluated_dataschema,
+)
 from proxyloom_contracts.acknowledgement import (
 	EMA_ACKNOWLEDGEMENT,
 	NRPZS_ACKNOWLEDGEMENT,
@@ -38,6 +49,9 @@ from proxyloom_contracts.types import (
 )
 
 __all__ = [
+	"ACCURACY_EVALUATED_V1_DATASCHEMA_PATTERN",
+	"ACCURACY_EVALUATED_V1_DATASCHEMA_TEMPLATE",
+	"ACCURACY_EVALUATED_V1_TYPE",
 	"EMA_ACKNOWLEDGEMENT",
 	"MEDICINE_UPSERTED_V1_DATASCHEMA_PATTERN",
 	"MEDICINE_UPSERTED_V1_DATASCHEMA_TEMPLATE",
@@ -46,10 +60,14 @@ __all__ = [
 	"PROVIDER_UPSERTED_V1_DATASCHEMA_PATTERN",
 	"PROVIDER_UPSERTED_V1_DATASCHEMA_TEMPLATE",
 	"PROVIDER_UPSERTED_V1_TYPE",
+	"AccuracyEvaluatedData",
+	"AccuracyEvaluatedEvent",
 	"CloudEvent",
 	"ContentHash",
 	"EmaAcknowledgement",
+	"Freshness",
 	"GeoPoint",
+	"GroundTruthFile",
 	"Ico",
 	"MedicineRecord",
 	"MedicineUpsertedData",
@@ -66,6 +84,8 @@ __all__ = [
 	"ProviderUpsertedEvent",
 	"RecordVersion",
 	"SourceAttribution",
+	"SourceMetrics",
+	"accuracy_evaluated_dataschema",
 	"make_medicine_natural_key",
 	"make_provider_natural_key",
 	"medicine_upserted_dataschema",

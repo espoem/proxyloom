@@ -1,0 +1,138 @@
+{
+	"description": "Hostile-input table for accuracy.evaluated.v1. Run against Pydantic and python-jsonschema in test_hostile_accuracy_cases.py and against Ajv in apps/actor. Semantic invariants that JSON Schema cannot express (bucket sums, Source cross-checks) are tested only against the models.",
+	"example": "examples/accuracy.evaluated.v1/valid/fixture-run.json",
+	"schema": "schema/accuracy.evaluated.v1.json",
+	"model": "AccuracyEvaluatedEvent",
+	"cases": [
+		{
+			"name": "base event",
+			"set": {},
+			"valid": true
+		},
+		{
+			"name": "run id with a trailing newline",
+			"set": { "data.run_id": "fixture-run\n" },
+			"valid": false
+		},
+		{
+			"name": "run id that is only whitespace",
+			"set": { "data.run_id": "   " },
+			"valid": false
+		},
+		{
+			"name": "run id with a control character",
+			"set": { "data.run_id": "fixture\u0001run" },
+			"valid": false
+		},
+		{
+			"name": "run id with a leading dash",
+			"set": { "data.run_id": "-fixture" },
+			"valid": false
+		},
+		{
+			"name": "run id one character over the maximum",
+			"set": { "data.run_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" },
+			"valid": false
+		},
+		{
+			"name": "run date with a trailing newline",
+			"set": { "data.run_date": "2026-12-01\n" },
+			"valid": false
+		},
+		{
+			"name": "run date that is not a calendar date",
+			"set": { "data.run_date": "2026-02-30" },
+			"valid": false
+		},
+		{
+			"name": "completeness above one",
+			"set": { "data.sources.nrpzs.completeness": 1.1 },
+			"valid": false
+		},
+		{
+			"name": "completeness below zero",
+			"set": { "data.sources.nrpzs.completeness": -0.01 },
+			"valid": false
+		},
+		{
+			"name": "completeness as a string",
+			"set": { "data.sources.nrpzs.completeness": "0.5" },
+			"valid": false
+		},
+		{
+			"name": "field name with a control character",
+			"set": {
+				"data.sources.nrpzs.field_accuracy": { "name\u0001": 1.0 }
+			},
+			"valid": false
+		},
+		{
+			"name": "sha256 with a trailing newline",
+			"set": {
+				"data.ground_truth.nrpzs.sha256": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n"
+			},
+			"valid": false
+		},
+		{
+			"name": "all-zero sha256 digest has the right shape",
+			"set": {
+				"data.ground_truth.nrpzs.sha256": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+			},
+			"valid": true
+		},
+		{
+			"name": "negative file size",
+			"set": { "data.ground_truth.ema.size_bytes": -1 },
+			"valid": false
+		},
+		{
+			"name": "run window start with a space separator",
+			"set": { "data.run_window_start": "2026-12-01 09:00:00Z" },
+			"valid": false
+		},
+		{
+			"name": "cloud event time with a space separator",
+			"set": { "time": "2026-12-01 10:30:00Z" },
+			"valid": false
+		},
+		{
+			"name": "unversioned dataschema",
+			"set": {
+				"dataschema": "https://raw.githubusercontent.com/espoem/proxyloom/main/packages/contracts/schema/accuracy.evaluated.v1.json"
+			},
+			"valid": false
+		},
+		{
+			"name": "one Source missing",
+			"set": {
+				"data.sources": {
+					"nrpzs": {
+						"source": "nrpzs",
+						"ground_truth_keys": 0,
+						"matched_keys": 0,
+						"missing_keys": 0,
+						"extra_keys": 0,
+						"duplicate_ground_truth_keys": 0,
+						"duplicate_stored_keys": 0,
+						"completeness": null,
+						"field_accuracy": {},
+						"freshness": {
+							"records": 0,
+							"within_run_window": 0,
+							"under_one_hour": 0,
+							"under_one_day": 0,
+							"older": 0,
+							"within_run_window_share": null
+						}
+					}
+				}
+			},
+			"valid": false
+		},
+		{
+			"name": "source with a control character",
+			"set": { "source": "https://proxyloom/accuracy-eval\u0001" },
+			"valid": false
+		}
+	]
+}

@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+	accuracyEvaluatedV1Schema,
 	medicineRecordV1Schema,
 	medicineUpsertedDataV1Schema,
 	medicineUpsertedV1Schema,
@@ -53,6 +54,7 @@ function buildEvent(kind: string, testCase: Case): Record<string, unknown> {
 
 describe('every published schema compiles under strict Ajv', () => {
 	it.each([
+		['accuracy.evaluated.v1', accuracyEvaluatedV1Schema],
 		['provider.record.v1', providerRecordV1Schema],
 		['provider.upserted.data.v1', providerUpsertedDataV1Schema],
 		['provider.upserted.v1', providerUpsertedV1Schema],
@@ -69,5 +71,31 @@ describe.each(Object.keys(TABLE.kinds))('%s.upserted.v1 against the shared hosti
 	const validate = createSchemaValidator(schema);
 	it.each(TABLE.cases)('$name', (testCase) => {
 		expect(validate(buildEvent(kind, testCase))).toMatchObject({ valid: testCase.valid });
+	});
+});
+
+// The third validator: the same table the Pydantic and python-jsonschema tests read, but compiled by strict Ajv.
+const ACCURACY_TABLE = JSON.parse(readFileSync(join(CONTRACTS, 'tests', 'hostile_accuracy_cases.json'), 'utf8')) as {
+	example: string;
+	schema: string;
+	cases: Case[];
+};
+
+describe('accuracy.evaluated.v1 against the shared hostile table', () => {
+	const schema = JSON.parse(readFileSync(join(CONTRACTS, ACCURACY_TABLE.schema), 'utf8')) as JsonSchema;
+	const validate = createSchemaValidator(schema);
+	const base = JSON.parse(readFileSync(join(CONTRACTS, ACCURACY_TABLE.example), 'utf8')) as Record<string, unknown>;
+
+	it.each(ACCURACY_TABLE.cases)('$name', (testCase) => {
+		const event = structuredClone(base);
+		for (const [dotted, raw] of Object.entries(testCase.set)) {
+			const parts = dotted.split('.');
+			let node: Record<string, unknown> = event;
+			for (const part of parts.slice(0, -1)) {
+				node = node[part] as Record<string, unknown>;
+			}
+			node[parts.at(-1) ?? ''] = raw;
+		}
+		expect(validate(event)).toMatchObject({ valid: testCase.valid });
 	});
 });
