@@ -2,12 +2,12 @@ import { spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { ProviderRecord } from '@espoem/proxyloom-contracts';
+import type { MedicineRecord, ProviderRecord } from '@espoem/proxyloom-contracts';
 import { GenericContainer, Network, Wait, type StartedNetwork, type StartedTestContainer } from 'testcontainers';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startFixtureServer, type FixtureServer } from '../fixtures/server.js';
 import { startTestUpstream, type TestUpstream } from '../fixtures/upstream-proxy.js';
-import { createRecordValidator } from './record-validator.js';
+import { createMedicineValidator, createRecordValidator } from './record-validator.js';
 
 // The same images as compose.yaml, pinned by multi-arch index digest.
 const TINYPROXY_IMAGE =
@@ -77,12 +77,22 @@ function readOutput(storageDir: string): Record<string, unknown> | undefined {
 	}
 }
 
-function datasetItems(storageDir: string): ProviderRecord[] {
+function allDatasetItems(storageDir: string): Record<string, unknown>[] {
 	const dir = join(storageDir, 'datasets', 'default');
 	return readdirSync(dir)
 		.filter((name) => /^\d+\.json$/.test(name))
 		.toSorted()
-		.map((name) => JSON.parse(readFileSync(join(dir, name), 'utf8')) as ProviderRecord);
+		.map((name) => JSON.parse(readFileSync(join(dir, name), 'utf8')) as Record<string, unknown>);
+}
+
+/** The NRPZS records of the default dataset (they have `ico`). */
+function datasetItems(storageDir: string): ProviderRecord[] {
+	return allDatasetItems(storageDir).filter((item) => 'ico' in item) as unknown as ProviderRecord[];
+}
+
+/** The EMA records of the default dataset (they have `product_number`). */
+function medicineItems(storageDir: string): MedicineRecord[] {
+	return allDatasetItems(storageDir).filter((item) => 'product_number' in item) as unknown as MedicineRecord[];
 }
 
 describe('Actor against tinyproxy and the fixture site in containers', () => {
@@ -96,7 +106,7 @@ describe('Actor against tinyproxy and the fixture site in containers', () => {
 		network = await new Network().start();
 		fixtureContainer = await new GenericContainer(NODE_IMAGE)
 			.withNetwork(network)
-			.withNetworkAliases('fixture')
+			.withNetworkAliases('fixture', 'ema-fixture')
 			.withBindMounts([{ source: join(ACTOR_DIR, 'fixtures'), target: '/fixture', mode: 'ro' }])
 			.withEnvironment({ FIXTURE_HOST: '0.0.0.0', FIXTURE_PORT: '8080', FIXTURE_RECORD_REQUESTS: 'true' })
 			.withCommand(['node', '/fixture/server.ts'])
@@ -116,7 +126,11 @@ describe('Actor against tinyproxy and the fixture site in containers', () => {
 		);
 		const upstreams = proxies.map((proxy) => `http://${proxy.getHost()}:${proxy.getMappedPort(8888)}`).join(',');
 		run = await runActor({
-			input: { startUrl: 'http://fixture:8080/poskytovatele/', hostRates: 'fixture=5/s' },
+			input: {
+				startUrl: 'http://fixture:8080/poskytovatele/',
+				emaStartUrl: 'http://ema-fixture:8080/en/medicines/human/EPAR/',
+				hostRates: 'fixture=5/s,ema-fixture=2/s',
+			},
 			// ROTATOR_ALLOW_PRIVATE_TARGETS: the rotator passes the name `fixture` to tinyproxy, which resolves it.
 			env: { ROTATOR_UPSTREAMS: upstreams, ROTATOR_ALLOW_PRIVATE_TARGETS: 'true' },
 		});
@@ -150,9 +164,45 @@ describe('Actor against tinyproxy and the fixture site in containers', () => {
 		const output = JSON.parse(
 			readFileSync(join(run.storageDir, 'key_value_stores', 'default', 'OUTPUT'), 'utf8'),
 		) as Record<string, unknown>;
-		expect(output).toMatchObject({ recordsPushed: 5, recordsInvalid: 2, requestsFailed: 0 });
+		expect(output).toMatchObject({
+			recordsPushed: 5,
+			recordsInvalid: 2,
+			requestsFailed: 0,
+			ema: { recordsPushed: 5, recordsInvalid: 2, requestsFailed: 0 },
+		});
 		expect(run.output).toContain('Record rejected by provider.record.v1');
+		expect(run.output).toContain('Record rejected by medicine.record.v1');
 		expect(run.output).not.toContain('chybným');
+	});
+
+	it('leaves the EMA records, with their notice, in the default dataset next to the NRPZS ones', () => {
+		const medicines = medicineItems(run.storageDir);
+		expect(medicines.map((medicine) => medicine.product_number).toSorted()).toEqual([
+			'EMEA/H/C/000481',
+			'EMEA/H/C/003820',
+			'EMEA/H/C/004174',
+			'EMEA/H/C/005422',
+			'EMEA/H/C/005735',
+		]);
+		const validate = createMedicineValidator();
+		for (const medicine of medicines) {
+			expect(validate(medicine)).toMatchObject({ valid: true });
+			expect(medicine.acknowledgement.credited_to).toBe('European Medicines Agency');
+			expect(medicine.epar_url).toMatch(/^http:\/\/ema-fixture:8080\/en\/medicines\/human\/EPAR\/[a-z-]+\/$/);
+		}
+	});
+
+	it('crawls EMA under its own host name, skips the disallowed EMA path and goes through tinyproxy', () => {
+		const emaRequests = requestLog.filter((request) => request.headers['host']?.startsWith('ema-fixture:'));
+		const paths = emaRequests.map((request) => request.path);
+		expect(paths).toContain('/robots.txt');
+		expect(paths).toContain('/en/medicines/human/EPAR/page-2/');
+		expect(paths.some((path) => path.startsWith('/en/internal/'))).toBe(false);
+		expect(emaRequests.length).toBeGreaterThanOrEqual(10);
+		for (const request of emaRequests) {
+			expect(request.headers['via']).toContain('tinyproxy');
+			expect(request.headers['user-agent']).toMatch(new RegExp(`^${USER_AGENT_PREFIX}`));
+		}
 	});
 
 	it('requests robots.txt, skips the disallowed path, and reaches the site only through tinyproxy', () => {
@@ -228,6 +278,47 @@ describe('Actor process lifecycle', () => {
 			expect(upstream.proxyAuthorizations.every((header) => header === expected)).toBe(true);
 			expect(result.output).not.toContain('platform-secret-value');
 			expect(result.output).not.toContain(Buffer.from('auto:platform-secret-value').toString('base64'));
+		} finally {
+			rmSync(result.storageDir, { recursive: true, force: true });
+		}
+	}, 30_000);
+
+	it('crawls NRPZS and EMA in one run, each under its own host name and rate', async () => {
+		const { port } = new URL(fixture.origin);
+		const result = await runActor({
+			input: {
+				startUrl: `${fixture.origin}/poskytovatele/`,
+				emaStartUrl: `http://localhost:${port}/en/medicines/human/EPAR/`,
+				hostRates: '127.0.0.1=20/s,localhost=20/s',
+			},
+			env: { ROTATOR_UPSTREAMS: upstream.url, ROTATOR_ALLOW_PRIVATE_TARGETS: 'true' },
+		});
+		try {
+			expectExit(result, 0);
+			expect(datasetItems(result.storageDir)).toHaveLength(5);
+			expect(medicineItems(result.storageDir)).toHaveLength(5);
+			expect(readOutput(result.storageDir)).toMatchObject({ recordsPushed: 5, ema: { recordsPushed: 5 } });
+			expect(result.output).toContain('NRPZS: Finished');
+			expect(result.output).toContain('EMA: Finished');
+		} finally {
+			rmSync(result.storageDir, { recursive: true, force: true });
+		}
+	}, 60_000);
+
+	it('rejects an emaStartUrl whose host has no rate before the rotator starts', async () => {
+		const result = await runActor({
+			input: {
+				startUrl: `${fixture.origin}/poskytovatele/`,
+				emaStartUrl: 'https://www.ema.europa.eu/',
+				hostRates: '127.0.0.1=20/s',
+			},
+			env: { ROTATOR_UPSTREAMS: upstream.url },
+		});
+		try {
+			expectExit(result, 1);
+			expect(result.output).toContain('Invalid Actor input');
+			expect(result.output).toContain('hostRates');
+			expect(result.output).not.toContain('Rotator started');
 		} finally {
 			rmSync(result.storageDir, { recursive: true, force: true });
 		}

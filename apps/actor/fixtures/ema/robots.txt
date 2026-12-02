@@ -1,0 +1,3 @@
+# Fixture mimicking the EMA robots.txt, with one disallowed path.
+User-agent: *
+Disallow: /en/internal/

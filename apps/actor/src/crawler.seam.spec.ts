@@ -3,16 +3,16 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ProviderRecord } from '@espoem/proxyloom-contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { firstEarlyRequest } from '../fixtures/gcra-schedule.js';
 import { startFixtureServer, type FixtureServer } from '../fixtures/server.js';
 import { startTestUpstream, type TestUpstream } from '../fixtures/upstream-proxy.js';
-import { crawlNrpzs, type CrawlSummary } from './crawler.js';
+import { crawlSource, type CrawlSummary } from './crawler.js';
+import { NRPZS_SOURCE } from './nrpzs.js';
 import { createRecordValidator } from './record-validator.js';
 import { startRotator, type RunningRotator } from './rotator-runtime.js';
 
 const RATE_PER_SECOND = 5;
 const EMISSION_INTERVAL_MS = 1_000 / RATE_PER_SECOND;
-// Timer and socket jitter can shrink a measured gap a little; the rate itself must not be exceeded by more.
-const GAP_TOLERANCE_MS = 40;
 
 describe('crawler through the rotator and a proxy upstream pool', () => {
 	let fixture: FixtureServer;
@@ -33,7 +33,7 @@ describe('crawler through the rotator and a proxy upstream pool', () => {
 			ROTATOR_ALLOW_PRIVATE_TARGETS: 'true',
 			ROTATOR_RATE: `127.0.0.1=${RATE_PER_SECOND}/s`,
 		});
-		summary = await crawlNrpzs({
+		summary = await crawlSource(NRPZS_SOURCE, {
 			startUrl: `${fixture.origin}/poskytovatele/`,
 			proxyUrl: rotator.url,
 			maxRecords: 100,
@@ -102,11 +102,9 @@ describe('crawler through the rotator and a proxy upstream pool', () => {
 		expect(upstreams.reduce((total, upstream) => total + upstream.relayed.length, 0)).toBe(fixture.requests.length);
 	});
 
-	it('spaces requests to the host by the GCRA emission interval', () => {
-		const arrivals = fixture.requests.map((request) => request.atMs).toSorted((a, b) => a - b);
-		const gaps = arrivals.slice(1).map((time, index) => time - (arrivals[index] ?? 0));
-		expect(gaps.length).toBeGreaterThanOrEqual(9);
-		expect(Math.min(...gaps)).toBeGreaterThanOrEqual(EMISSION_INTERVAL_MS - GAP_TOLERANCE_MS);
+	it('releases no request before the GCRA schedule allows it', () => {
+		expect(fixture.requests.length).toBeGreaterThanOrEqual(10);
+		expect(firstEarlyRequest(fixture.requests, EMISSION_INTERVAL_MS)).toBeUndefined();
 	});
 
 	it('requests the crawler user agent, not a default one', () => {
@@ -133,7 +131,7 @@ describe('crawler with a sink that always fails', () => {
 			ROTATOR_ALLOW_PRIVATE_TARGETS: 'true',
 			ROTATOR_RATE: '127.0.0.1=50/s',
 		});
-		summary = await crawlNrpzs({
+		summary = await crawlSource(NRPZS_SOURCE, {
 			startUrl: `${fixture.origin}/poskytovatele/`,
 			proxyUrl: rotator.url,
 			maxRecords: 100,

@@ -1,0 +1,32 @@
+{
+	"specversion": "1.0",
+	"id": "ema:EMEA/H/C/004174:1",
+	"source": "https://proxyloom/normalizer",
+	"type": "cz.espoem.proxyloom.medicine.upserted.v1",
+	"time": "2026-11-30T09:00:00Z",
+	"datacontenttype": "application/json",
+	"dataschema": "https://raw.githubusercontent.com/espoem/proxyloom/main/packages/contracts/schema/medicine.upserted.v1.json",
+	"data": {
+		"natural_key": "ema:EMEA/H/C/004174",
+		"version": 1,
+		"content_hash": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+		"medicine": {
+			"product_number": "EMEA/H/C/004174",
+			"name": "Ozempic",
+			"active_substance": "semaglutide",
+			"therapeutic_areas": ["Diabetes Mellitus, Type 2"],
+			"atc_code": "A10BJ06",
+			"authorisation_status": "authorised",
+			"authorised_on": "2018-02-08",
+			"marketing_authorisation_holder": "Novo Nordisk A/S",
+			"epar_url": "https://www.ema.europa.eu/en/medicines/human/EPAR/ozempic",
+			"acknowledgement": {
+				"source": "ema",
+				"licence": "EMA legal notice",
+				"notice_url": "https://www.ema.europa.eu/en/about-us/legal-notice",
+				"credited_to": "European Medicines Agency"
+			}
+		},
+		"retrieved_at": "2026-11-30T08:55:00Z"
+	}
+}

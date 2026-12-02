@@ -1,7 +1,7 @@
 [project]
 name = "proxyloom-normalizer"
 version = "0.0.0"
-description = "SQS-triggered normalizer that upserts provider records and emits provider.upserted."
+description = "SQS-triggered normalizer that upserts provider and medicine records and emits the provider and medicine upserted events."
 requires-python = ">=3.15"
 dependencies = [
 	"boto3==1.44.13",

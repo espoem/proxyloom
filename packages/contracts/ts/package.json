@@ -29,6 +29,9 @@
 			"import": "./dist/index.js",
 			"default": "./dist/index.js"
 		},
+		"./schema/medicine.record.v1.json": "./schema/medicine.record.v1.json",
+		"./schema/medicine.upserted.data.v1.json": "./schema/medicine.upserted.data.v1.json",
+		"./schema/medicine.upserted.v1.json": "./schema/medicine.upserted.v1.json",
 		"./schema/provider.record.v1.json": "./schema/provider.record.v1.json",
 		"./schema/provider.upserted.data.v1.json": "./schema/provider.upserted.data.v1.json",
 		"./schema/provider.upserted.v1.json": "./schema/provider.upserted.v1.json"
