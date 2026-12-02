@@ -37,6 +37,17 @@ def test_dataschema_helper_rejects_non_release_versions(version: str) -> None:
 		accuracy_evaluated_dataschema(version)
 
 
+def test_event_is_deeply_frozen_and_ignores_later_caller_mutation() -> None:
+	payload = event()
+	parsed = AccuracyEvaluatedEvent.model_validate(payload)
+	payload["data"]["run_id"] = "mutated-after-validation"
+	assert parsed.data.run_id == "fixture-run"
+	with pytest.raises(ValidationError):
+		parsed.data.run_id = "mutated-directly"  # type: ignore[misc]
+	with pytest.raises(ValidationError):
+		parsed.data.sources["nrpzs"].completeness = 1.0  # type: ignore[misc]
+
+
 def test_dataschema_helper_builds_a_tag_pinned_url() -> None:
 	assert accuracy_evaluated_dataschema("0.3.0").endswith(
 		"/contracts-v0.3.0/packages/contracts/schema/accuracy.evaluated.v1.json"
