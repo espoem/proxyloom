@@ -6,6 +6,7 @@ import importlib.util
 import sys
 from pathlib import Path
 from types import ModuleType
+from typing import Any
 
 from .test_events import _event
 
@@ -41,3 +42,25 @@ def test_replace_section_preserves_the_rest() -> None:
 	module = load_script()
 	readme = f"before\n{module.START}\nold numbers\n{module.END}\nafter\n"
 	assert module.replace_section(readme, "new text") == f"before\n{module.START}\n\nnew text\n{module.END}\nafter\n"
+
+
+def test_garbage_last_line_falls_back_to_the_last_valid_event(tmp_path: Path) -> None:
+	module = load_script()
+	path = tmp_path / "results.jsonl"
+	line = _event().model_dump_json(exclude_none=True)
+	path.write_text(line + '\n{"data": truncated\n', encoding="utf-8")
+	event = module.latest_event(path)
+	assert event is not None and event.data.run_id == "fixture-run"
+
+
+def test_only_garbage_falls_back_to_no_run_text(tmp_path: Path, monkeypatch: Any, capsys: Any) -> None:
+	module = load_script()
+	path = tmp_path / "results.jsonl"
+	path.write_text('{"data": truncated\n\nnot json at all\n', encoding="utf-8")
+	assert module.latest_event(path) is None
+	readme = tmp_path / "README.md"
+	readme.write_text(f"before\n{module.START}\nstale numbers\n{module.END}\nafter\n", encoding="utf-8")
+	monkeypatch.setattr("sys.argv", ["render_accuracy_table.py", "--event-file", str(path), "--readme", str(readme)])
+	assert module.main() == 0
+	assert "No accuracy evaluation has run yet" in capsys.readouterr().out
+	assert "stale numbers" not in readme.read_text(encoding="utf-8")

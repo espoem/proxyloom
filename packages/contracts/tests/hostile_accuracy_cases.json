@@ -81,6 +81,16 @@
 			"valid": true
 		},
 		{
+			"name": "ground truth url with an ftp scheme",
+			"set": { "data.ground_truth.nrpzs.url": "ftp://example.com/file.csv" },
+			"valid": false
+		},
+		{
+			"name": "ground truth url with a javascript scheme",
+			"set": { "data.ground_truth.nrpzs.url": "javascript:alert(1)" },
+			"valid": false
+		},
+		{
 			"name": "negative file size",
 			"set": { "data.ground_truth.ema.size_bytes": -1 },
 			"valid": false

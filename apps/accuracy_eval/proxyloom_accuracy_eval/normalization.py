@@ -47,11 +47,6 @@ def strip_diacritics(value: str) -> str:
 	return "".join(character for character in decomposed if not unicodedata.combining(character))
 
 
-def text(value: object) -> Normalized:
-	"""Human-readable text: whitespace-insensitive, case- and diacritic-sensitive."""
-	return collapse_whitespace(value)
-
-
 def text_casefold(value: object) -> Normalized:
 	"""Human-readable text compared case-insensitively, keeping diacritics."""
 	normalized = collapse_whitespace(value)

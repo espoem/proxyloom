@@ -55,12 +55,16 @@ def replace_section(readme: str, body: str) -> str:
 
 
 def latest_event(path: Path) -> AccuracyEvaluatedEvent | None:
+	"""Use the last valid line: a partial final write must not hide earlier results or break the renderer."""
 	if not path.exists():
 		return None
 	lines = [line for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
-	if not lines:
-		return None
-	return AccuracyEvaluatedEvent.model_validate(json.loads(lines[-1]))
+	for line in reversed(lines):
+		try:
+			return AccuracyEvaluatedEvent.model_validate(json.loads(line))
+		except ValueError, TypeError:
+			continue
+	return None
 
 
 def main() -> int:

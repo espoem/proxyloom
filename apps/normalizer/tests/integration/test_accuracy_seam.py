@@ -91,6 +91,7 @@ def eval_settings(pipeline: Pipeline, settings: Settings, ground_truth_origin: s
 		nrpzs_ground_truth_url=AnyUrl(f"{ground_truth_origin}/nrpzs.csv"),
 		ema_ground_truth_url=AnyUrl(f"{ground_truth_origin}/ema.xlsx"),
 		result_path=tmp_path / "accuracy.evaluated.v1.jsonl",
+		allow_loopback_http_for_tests=True,
 		run_window_minutes=15,
 		retry_attempts=1,
 	)

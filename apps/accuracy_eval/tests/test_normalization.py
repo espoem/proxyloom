@@ -13,10 +13,10 @@ from proxyloom_accuracy_eval import normalization
 @pytest.mark.parametrize(
 	("rule", "left", "right", "agree"),
 	[
-		(normalization.text, "  Nemocnice  ", "Nemocnice", True),
-		(normalization.text, "Nemocnice\t1", "Nemocnice 1", True),
-		(normalization.text, "Nemocnice\u00a01", "Nemocnice 1", True),
-		(normalization.text, "Nemocnice", "nemocnice", False),
+		(normalization.collapse_whitespace, "  Nemocnice  ", "Nemocnice", True),
+		(normalization.collapse_whitespace, "Nemocnice\t1", "Nemocnice 1", True),
+		(normalization.collapse_whitespace, "Nemocnice\u00a01", "Nemocnice 1", True),
+		(normalization.collapse_whitespace, "Nemocnice", "nemocnice", False),
 		(normalization.text_casefold, "OZEMPIC", "ozempic", True),
 		(normalization.text_casefold, "Třeboň", "Trebon", False),
 		(normalization.text_diacritic_insensitive, "Třeboň", "Trebon", True),
@@ -29,7 +29,7 @@ from proxyloom_accuracy_eval import normalization
 		(normalization.calendar_date, "08/02/18", "2018-02-08", False),
 		(normalization.calendar_date, "31.02.2026", "2026-02-28", False),
 		(normalization.calendar_date, None, None, True),
-		(normalization.text, 42, 42, False),
+		(normalization.collapse_whitespace, 42, 42, False),
 		(normalization.calendar_date, True, 1, False),
 	],
 )
@@ -45,10 +45,10 @@ def test_excel_serial_dates_are_converted() -> None:
 
 def test_invalid_values_never_agree_with_each_other() -> None:
 	assert not normalization.equals(
-		normalization.text(
+		normalization.collapse_whitespace(
 			None,
 		),
-		normalization.text(0),
+		normalization.collapse_whitespace(0),
 	)
 	assert not normalization.equals(normalization.calendar_date("not a date"), normalization.calendar_date("still not"))
 

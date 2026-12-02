@@ -12,6 +12,7 @@ from typing import Annotated, Final, Literal, Self
 
 from pydantic import (
 	AfterValidator,
+	AnyUrl,
 	AwareDatetime,
 	BaseModel,
 	BeforeValidator,
@@ -74,6 +75,21 @@ Ratio = Annotated[
 	BeforeValidator(_require_number),
 ]
 Rfc3339DateTime = Annotated[AwareDatetime, BeforeValidator(reject_non_rfc3339_separator)]
+
+
+def _require_http_scheme(value: AnyUrl) -> AnyUrl:
+	"""Only http(s) ground-truth URLs are meaningful; the schema pattern says the same to other validators."""
+	if value.scheme.lower() not in ("http", "https"):
+		raise ValueError("ground-truth URL must use http or https")
+	return value
+
+
+# Restricted to accuracy.evaluated.v1's new field: tightening already-published `uri` fields would not be additive.
+GroundTruthUrl = Annotated[
+	CleanUrl,
+	AfterValidator(_require_http_scheme),
+	Field(json_schema_extra={"pattern": r"^https?://"}),
+]
 Sha256Digest = Annotated[
 	str,
 	Field(
@@ -181,7 +197,7 @@ class GroundTruthFile(BaseModel):
 
 	source: SourceName
 	format: GroundTruthFormat
-	url: CleanUrl = Field(description="Pinned URL of the official file, from settings.")
+	url: GroundTruthUrl = Field(description="Pinned URL of the official file, from settings.")
 	retrieved_at: Rfc3339DateTime = Field(description="RFC 3339 time the file was retrieved.")
 	sha256: Sha256Digest
 	size_bytes: Count = Field(description="Number of bytes downloaded and hashed.")

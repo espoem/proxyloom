@@ -176,6 +176,7 @@
 					"description": "Pinned URL of the official file, from settings.",
 					"format": "uri",
 					"minLength": 1,
+					"pattern": "^https?://",
 					"title": "Url",
 					"type": "string"
 				},
