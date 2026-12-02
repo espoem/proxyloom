@@ -24,3 +24,10 @@ minimumReleaseAgeExclude:
   - '@commitlint/resolve-extends@21.3.0'
   - '@commitlint/rules@21.3.0'
   - '@commitlint/types@21.3.0'
+
+# Security floors for transitive dev tooling (Dependabot alerts 1 and 3):
+# minimatch GHSA-g3hv-75wg-m249 (via testcontainers and @nxlv/python archivers) and
+# katex GHSA-238p-pmpm-9mq7 (via markdownlint-cli2 math extension).
+overrides:
+  'minimatch@>=7.0.0 <11.0.1': ^11.0.1
+  'katex@>=0.11.0 <0.18.2': ^0.18.2
