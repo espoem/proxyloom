@@ -85,10 +85,22 @@ export DOCKER_HOST=unix://$(podman machine inspect --format '{{.ConnectionInfo.P
 mise exec -- pnpm nx run normalizer:integration
 ```
 
-The `test_trace_seam.py` cases assert that every `provider.upserted` event has the trace id of the Actor's root span (read from the OTLP export and from the run's `OUTPUT.traceId`), and that with no OTLP endpoint the pipeline still works. The Actor's own spans and the no-propagator fallback are covered by:
+The `test_trace_seam.py` cases assert that the Actor logs its trace id, that every `provider.record.ingested` and `provider.upserted` event has the trace id of the Actor's root span (read from the OTLP export and from the run's `OUTPUT.traceId`), that each ingest server span and normalizer consumer span is the parent of the next hop, and that with no OTLP endpoint the pipeline still works. The Actor's own spans and the no-propagator fallback are covered by:
 
 ```sh
 mise exec -- pnpm nx run actor:test
 ```
 
-To read a trace in Grafana Tempo, run any stack with `grafana/otel-lgtm`, set `OTEL_EXPORTER_OTLP_ENDPOINT=http://<host>:4318` on the Actor, ingest and the normalizer (in the chart: `--set config.otlpEndpoint=... --set networkPolicy.egress.collectorCidr=...`), and search Tempo for the `traceId` the run printed in its `OUTPUT`. Services without the variable export nothing. A trace reaches the normalizer's `provider.upserted` span today; teleward's directory-consumer does not continue it yet (the follow-up is listed in the report of ticket 25).
+On kind, the Actor logs the trace id when it starts, because its storage disappears with the pod. Point the services at a collector (the endpoint need not answer for this check; exports then fail quietly) and read the id from the Job log. This assumes the cluster of section 4 is running:
+
+```sh
+mise exec -- helm upgrade proxyloom deploy/helm/proxyloom --namespace proxyloom \
+  --values deploy/helm/proxyloom/values.yaml --values deploy/helm/proxyloom/values-local.yaml \
+  --set config.otlpEndpoint=http://otel-collector.observability:4318 \
+  --set networkPolicy.egress.collectorCidr=10.96.0.0/12 --wait --wait-for-jobs --timeout 8m
+mise exec -- kubectl --context kind-proxyloom-dev -n proxyloom create job actor-run-trace --from=cronjob/actor
+mise exec -- kubectl --context kind-proxyloom-dev -n proxyloom wait --for=condition=complete job/actor-run-trace --timeout=5m
+mise exec -- kubectl --context kind-proxyloom-dev -n proxyloom logs job/actor-run-trace -c actor | grep 'Trace started'
+```
+
+The last command prints `Trace started {"traceId":"<32 hex digits>"}`. With a real collector such as `grafana/otel-lgtm` reachable at that address, search Tempo for that id to see the Actor, ingest and normalizer spans in one trace. Without `config.otlpEndpoint` the Actor starts no SDK, logs no trace id and the services export nothing. A trace reaches the normalizer's `provider.upserted` span today; teleward's directory-consumer does not continue it yet (the follow-up is listed in the report of ticket 25).

@@ -21,12 +21,18 @@ and says where proxyloom differs.
   and the fixture site (`apps/actor/fixtures`), so a crawl needs no outside network. On Apify the rotator runs inside the
   Actor process (ADR 4); the standalone Deployment is the Kubernetes shape and also proves the image and the Valkey path.
 - **Profiles.** `values-local.yaml` (every local dependency) and `values-smoke.yaml` (the same on a two-core CI runner,
-  with a 20-record crawl). `values.yaml` alone renders only the services and policies and holds no credential.
+  with a 20-record crawl). `values.yaml` alone renders only the services and holds no credential; it has `networkPolicy.enabled: false` because
+  the pair matrix names the local profile's dependencies, so the two supported profiles switch the policies on. A profile
+  for real AWS and a real database writes its own pairs.
 - **Actor as a suspended CronJob.** A run is `kubectl create job --from=cronjob/actor <name>`. A CronJob that starts at
   install would race the services it posts to, so the schedule exists but `suspend: true` keeps it from firing locally.
 - **AWS resources by a hook Job.** `aws-bootstrap` (an `amazon/aws-cli` image, digest-pinned) creates the bucket, the
   ingest queue with its DLQ (`maxReceiveCount` 3), the queue that stands in for teleward's `provider.upserted` consumer,
-  and the two EventBridge rules. It refuses every endpoint but `http://floci:4566`, the in-cluster fixed value. This is
+  and the two EventBridge rules. It refuses every endpoint but `http://floci:4566` (the Job) and `http://127.0.0.1:4566` (the
+  keeper below), so it cannot reach real AWS. floci keeps its state in memory, so a restart wipes all of it: a
+  `bootstrap-keeper` sidecar in the floci pod re-runs the same idempotent script every 15 seconds over loopback and
+  restores the resources after an OOM kill or a node restart. The smoke deletes the floci pod and checks that the queues
+  return and that a second Actor run completes. This is
   the in-cluster counterpart of `scripts/bootstrap-ingest.sh`, which keeps its loopback-only guard.
 - **Migrations as a hook Job**, for the reasons of ADR 12: one gate per install, `helm install --wait --wait-for-jobs`
   blocks on it, and the advisory lock of `migrate.py` still serializes concurrent runs.
@@ -38,11 +44,14 @@ and says where proxyloom differs.
   is a Lambda URL behind the shared token. Installing a gateway for a service nobody outside calls would add a CRD set,
   a controller and a LoadBalancer for nothing. The smoke reaches the services with `kubectl port-forward` and
   `kubectl exec`. A public ingest route is a deploy-slice decision.
-- **floci without the container socket.** teleward's floci mounts the host container socket and runs privileged because it
-  emulates Lambda. proxyloom uses S3, SQS, EventBridge and SSM only, so the pod has no `hostPath`, no privileged flag and
-  no socket. The image's entrypoint chroots before it starts, so the container runs as root with every capability dropped
-  except `SYS_CHROOT`, `SETUID` and `SETGID` (the first live smoke showed `chroot: Operation not permitted` without them).
-  `scripts/k8s-validate.sh` fails the render if a privileged flag, a host path or the socket appears.
+- **floci without the container socket, root or capabilities.** teleward's floci mounts the host container socket and runs
+  privileged because it emulates Lambda. proxyloom uses S3, SQS, EventBridge and SSM only, so the pod has no `hostPath`, no
+  privileged flag and no socket. The image's entrypoint chroots only when it runs as root (the first live smoke ran it as
+  root and saw `chroot: Operation not permitted` once capabilities were dropped, which hid that root was never needed), so
+  the pod runs as uid 1001 in group 0, `runAsNonRoot`, every capability dropped, read-only root filesystem and an
+  `emptyDir` on `/tmp`. Every other container of the local profile also has a read-only root filesystem (PostgreSQL gets an
+  `emptyDir` on `/var/run/postgresql`, tinyproxy on `/etc/tinyproxy`). `scripts/k8s-validate.sh` fails the render on a
+  privileged flag, `runAsUser: 0`, an added capability, a writable root filesystem, a host path or the socket.
 - **Fork gating.** teleward gates its kind job on same-repository events because its image builds read `@espoem` packages
   from GitHub Packages. proxyloom's installs and builds need no token (the contracts come from the workspace), so the job
   has `permissions: contents: read`, no secret, and runs for forks too.
@@ -69,8 +78,11 @@ failure is caught.
 | every pod                          | CoreDNS   | 53 U/T | Service names                                                                           |
 | ingest, normalizer, rotator, Actor | collector | 4318   | only with `config.otlpEndpoint` (then `networkPolicy.egress.collectorCidr` is required) |
 
-Everything else is denied. kind's kindnet enforces the policies, so the smoke proves the allows (the pipeline works) and
-the default-deny is proven structurally by the checker. A live deny probe from the smoke is not run.
+Everything else is denied. The checker proves the rendered rules structurally, and the smoke proves enforcement live: three
+probe pods (BusyBox `nc`, with the image the chart already pins by digest for Valkey) carry a component label, so they
+match the same policies as the real client. An `intruder` pod must fail to reach every service, an `actor`-labelled pod
+reaches only ingest and tinyproxy, and a `normalizer`-labelled pod only floci and PostgreSQL. A CNI that stopped enforcing
+would turn the smoke red, which the allow-only pipeline run could not do.
 
 ### OpenTelemetry in every runtime
 
@@ -115,8 +127,10 @@ old on 2026-12-04 (`sdk-node` 0.302.0 and the 1.45.3 / 0.66b3 Python releases ar
 `@espoem/proxyloom-contracts` 0.1.0 already ships it. Nothing in this ticket needs 0.2.0 or 0.3.0.
 
 **Fallback.** With no SDK, or no propagator, registered: the Actor sends no `traceparent` and the request still succeeds
-(`ingest.spec.ts`, `telemetry.spec.ts`); the Python helpers return `None` for an absent or malformed `traceparent` and the
-span starts a new trace (`test_runtime.py`, `test_ingest.py`). The seam test runs the whole pipeline without an endpoint
+(`ingest.spec.ts`, `telemetry.spec.ts`); the Python helper `context_from_traceparent` returns `None` for an absent `traceparent`; a malformed one extracts
+to the current context, so the span starts a new trace (`test_runtime.py`, `test_ingest.py`). Ingest has a table of hostile `traceparent` headers (version `ff`, all-zero ids,
+uppercase, a trailing dash, an extra field, 100 kB, markup): each is answered with 202 and the emitted event carries a
+regenerated, well-formed value, never the hostile one. The seam test runs the whole pipeline without an endpoint
 and asserts that it works and that the events still carry a valid `traceparent`.
 
 **teleward's side (not edited here).** `apps/functions/src/directory-consumer/handler.ts` validates and upserts and never
@@ -145,7 +159,10 @@ a flush before return, `OTEL_EXPORTER_OTLP_ENDPOINT` in the CDK environment and 
 - The local PostgreSQL, floci and Secrets are install-only hooks (as in ADR 12): `helm upgrade` leaves them alone and does
   not refresh the dev Secrets. The runbook removes them on teardown.
 - The normalizer worker is a second entry point for the same handler. A failure model difference: the Lambda event source
-  mapping redrives by its own settings, the worker relies on the queue's `RedrivePolicy` and visibility timeout.
+  mapping redrives by its own settings, the worker relies on the queue's `RedrivePolicy` and visibility timeout. Its SQS
+  client has bounded timeouts (connect 2 s, read wait plus 2 s, one attempt), so a black-holed endpoint cannot hold it
+  past SIGTERM, and a failed `delete_message_batch` entry is logged and counted in `proxyloom.worker.delete_failures`
+  (the message returns after its visibility timeout and the upsert is idempotent).
 - Until teleward's consumer continues the trace, a trace ends at the normalizer's `provider.upserted` span.
 - The policy check lives in an Nx project (`scripts`), so its spec runs in `nx run-many -t test` and the Helm CLI is a
   test-time dependency (`helm` is pinned in `mise.toml`).
