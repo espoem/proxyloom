@@ -280,4 +280,4 @@ jobs:
       - name: Normalizer Lambda image holds the migrations, the handlers and the RDS CA bundle
         run: |
           docker build -f apps/normalizer/Dockerfile -t proxyloom-normalizer:ci .
-          scripts/image-layout-check.sh proxyloom-normalizer:ci
+          CONTAINER_ENGINE=docker scripts/image-layout-check.sh proxyloom-normalizer:ci
