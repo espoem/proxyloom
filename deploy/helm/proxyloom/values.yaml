@@ -84,11 +84,13 @@ config:
 
 # Default-deny ingress and egress in the release namespace, then one explicit allow per client/server pair
 # (the matrix in ADR 8). Enforcement needs a CNI that implements NetworkPolicy (kindnet does).
-# Off here on purpose: the matrix names the local profile's dependencies (floci, PostgreSQL, tinyproxy), so these
-# values alone would deny ingest and the normalizer their only egress. The supported profiles (values-local.yaml,
-# values-smoke.yaml) switch it on; a profile that points at real AWS and a real database writes its own pairs.
+# On by default, and fail closed: with these values alone ingest and the normalizer can reach nothing (the pairs to
+# floci, PostgreSQL and the rest belong to the profile that deploys those dependencies; values-local.yaml and
+# values-smoke.yaml add them). A profile for real AWS writes its own pairs. Turning the policies off needs
+# `allowDisabled: true` as well, so it cannot happen by omission.
 networkPolicy:
-  enabled: false
+  enabled: true
+  allowDisabled: false
   egress:
     # CIDR of the OTLP collector (port 4318). Required when config.otlpEndpoint is set.
     collectorCidr: ""

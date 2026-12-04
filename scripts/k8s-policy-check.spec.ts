@@ -13,6 +13,7 @@ function render(...extra: string[]): string {
 
 const local = ['--values', `${chart}/values-local.yaml`];
 const renders: Record<Profile, string> = {
+	base: render('--set', 'actor.enabled=true'),
 	local: render(...local),
 	smoke: render(...local, '--values', `${chart}/values-smoke.yaml`),
 	collector: render(
@@ -47,10 +48,22 @@ function mutate(profile: Profile, name: string, change: (policy: Doc) => void): 
 		.join('---\n');
 }
 
-describe('the rendered NetworkPolicies', () => {
-	it.each(['local', 'smoke', 'collector'] as const)('admit exactly the matrix flows on the %s profile', (profile) => {
-		expect(checkPolicies(renders[profile], profile)).toEqual([]);
+describe('the chart policy guard', () => {
+	it('refuses to render with the policies off unless the profile allows it explicitly', () => {
+		expect(() => render('--set', 'networkPolicy.enabled=false')).toThrow(/allowDisabled/);
+		expect(render('--set', 'networkPolicy.enabled=false', '--set', 'networkPolicy.allowDisabled=true')).not.toContain(
+			'kind: NetworkPolicy',
+		);
 	});
+});
+
+describe('the rendered NetworkPolicies', () => {
+	it.each(['base', 'local', 'smoke', 'collector'] as const)(
+		'admit exactly the matrix flows on the %s profile',
+		(profile) => {
+			expect(checkPolicies(renders[profile], profile)).toEqual([]);
+		},
+	);
 
 	it('admit no collector egress unless config.otlpEndpoint is set', () => {
 		expect(checkPolicies(renders.local, 'collector')).toContain(`missing: out:actor->cidr:${COLLECTOR_CIDR}:TCP/4318`);

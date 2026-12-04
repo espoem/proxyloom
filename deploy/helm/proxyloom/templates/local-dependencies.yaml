@@ -174,7 +174,7 @@ spec:
 # floci emulates S3, SQS, EventBridge and SSM. proxyloom uses no Lambda emulation, so unlike teleward's chart this pod
 # needs neither the container engine socket nor a privileged container.
 apiVersion: apps/v1
-kind: Deployment
+kind: StatefulSet
 metadata:
   name: floci
   namespace: {{ .Release.Namespace }}
@@ -184,6 +184,7 @@ metadata:
   annotations:
     {{- include "proxyloom.localHookAnnotations" . | nindent 4 }}
 spec:
+  serviceName: floci
   replicas: 1
   selector:
     matchLabels:
@@ -200,6 +201,8 @@ spec:
       serviceAccountName: default
       automountServiceAccountToken: false
       securityContext:
+        # The container runs as uid 1001 in group 0; fsGroup makes the data volume writable for it.
+        fsGroup: 1001
         seccompProfile:
           type: RuntimeDefault
       containers:
@@ -225,6 +228,8 @@ spec:
           env:
             - name: AWS_DEFAULT_REGION
               value: {{ .Values.config.awsRegion | quote }}
+            - name: FLOCI_STORAGE_MODE
+              value: persistent
           readinessProbe:
             tcpSocket:
               port: aws
@@ -236,62 +241,21 @@ spec:
           volumeMounts:
             - name: tmp
               mountPath: /tmp
-        # floci keeps its state in memory, so a restart of the emulator (an OOM kill, a node restart) loses the bucket,
-        # the queues and the rules. This sidecar re-runs the idempotent bootstrap against the emulator in the same pod
-        # (loopback, so no NetworkPolicy is involved), which restores them within one period.
-        - name: bootstrap-keeper
-          image: {{ .Values.images.awsCli }}
-          imagePullPolicy: {{ .Values.imagePullPolicy }}
-          securityContext:
-            runAsNonRoot: true
-            runAsUser: 10001
-            runAsGroup: 10001
-            allowPrivilegeEscalation: false
-            readOnlyRootFilesystem: true
-            capabilities:
-              drop:
-                - ALL
-          command:
-            - /bin/bash
-            - -c
-            - |
-              /bin/bash /scripts/bootstrap.sh
-              while true; do
-                sleep 15
-                /bin/bash /scripts/bootstrap.sh >/dev/null || echo "bootstrap re-run failed" >&2
-              done
-          env:
-            - name: HOME
-              value: /tmp
-            - name: AWS_PAGER
-              value: ""
-            - name: S3_BUCKET
-              value: {{ .Values.config.s3Bucket | quote }}
-            - name: INGEST_QUEUE
-              value: {{ .Values.config.ingestQueueName | quote }}
-            - name: UPSERTED_QUEUE
-              value: {{ .Values.config.upsertedQueueName | quote }}
-            - name: EVENT_BUS
-              value: {{ .Values.config.eventBusName | quote }}
-            - name: AWS_ENDPOINT_URL
-              value: http://127.0.0.1:4566
-            {{- include "proxyloom.awsCredentialsEnv" . | nindent 12 }}
-          resources:
-            {{- toYaml .Values.resources.job | nindent 12 }}
-          volumeMounts:
-            - name: bootstrap-tmp
-              mountPath: /tmp
-            - name: script
-              mountPath: /scripts
-              readOnly: true
+            - name: data
+              mountPath: /app/data
       volumes:
         - name: tmp
           emptyDir: {}
-        - name: bootstrap-tmp
-          emptyDir: {}
-        - name: script
-          configMap:
-            name: aws-bootstrap
+  volumeClaimTemplates:
+    # floci's state (buckets, queues, rules, messages) lives under /app/data in persistent storage mode, so it survives
+    # a restart of the container and a replacement of the pod. The bootstrap hook Job therefore runs once.
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 1Gi
 ---
 apiVersion: v1
 kind: Service
@@ -331,7 +295,7 @@ data:
   bootstrap.sh: |
     set -eu
     case "${AWS_ENDPOINT_URL}" in
-      http://floci:4566 | http://127.0.0.1:4566) ;;
+      http://floci:4566) ;;
       *) echo "refusing endpoint other than the in-cluster floci" >&2; exit 2 ;;
     esac
     # Never reuse real credentials: floci accepts any.
@@ -556,9 +520,10 @@ spec:
             - name: proxy
               containerPort: 8888
               protocol: TCP
+          # Reads the listening sockets instead of connecting: a connect-and-close makes tinyproxy log an error each time.
           readinessProbe:
-            tcpSocket:
-              port: proxy
+            exec:
+              command: ["sh", "-c", "grep -qE ':22B8 [0-9A-F:]+ 0A' /proc/net/tcp /proc/net/tcp6"]
             periodSeconds: 5
           resources:
             {{- toYaml .Values.resources.tinyproxy | nindent 12 }}

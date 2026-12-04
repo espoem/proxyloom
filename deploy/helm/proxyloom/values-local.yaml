@@ -20,7 +20,3 @@ config:
 actor:
   enabled: true
   upstreams: http://tinyproxy:8888
-
-# The matrix of ADR 8 covers exactly this profile's dependencies, so the policies are on here.
-networkPolicy:
-  enabled: true

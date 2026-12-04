@@ -79,6 +79,7 @@ local_args=(--values "${chart}/values.yaml" --values "${chart}/values-local.yaml
 expect_refusal 'images.ingest must end in :local or be pinned by digest' "${local_args[@]}" --set images.ingest=ghcr.io/espoem/proxyloom-ingest:latest
 expect_refusal 'images.postgres must be pinned by a 64-hex digest' "${local_args[@]}" --set images.postgres=docker.io/library/postgres:18.7-alpine
 expect_refusal 'collectorCidr is required' "${local_args[@]}" --set config.otlpEndpoint=http://otel-collector.observability:4318
+expect_refusal 'networkPolicy.enabled is false' --values "${chart}/values.yaml" --set networkPolicy.enabled=false
 expect_refusal 'config.awsEndpointUrl must point at the in-cluster floci' "${local_args[@]}" --set config.awsEndpointUrl=
 
 # Policy structure, not names: selected pods, peers and ports must match the client/server matrix of ADR 8, with
@@ -86,6 +87,10 @@ expect_refusal 'config.awsEndpointUrl must point at the in-cluster floci' "${loc
 render "${work}/collector.yaml" "${local_args[@]}" \
 	--set config.otlpEndpoint=http://otel-collector.observability:4318 \
 	--set networkPolicy.egress.collectorCidr=10.96.0.0/12
+# A render that is not the local profile still has the policies: the base values with the Actor on admit only
+# actor -> ingest, so everything else is denied.
+render "${work}/base-actor.yaml" --values "${chart}/values.yaml" --set actor.enabled=true
+node scripts/k8s-policy-check.ts base "${work}/base-actor.yaml"
 node scripts/k8s-policy-check.ts local "${work}/local.yaml"
 node scripts/k8s-policy-check.ts smoke "${work}/smoke.yaml"
 node scripts/k8s-policy-check.ts collector "${work}/collector.yaml"

@@ -1,6 +1,6 @@
 // Asserts the structure of every rendered NetworkPolicy, not just its name: which pods each policy selects, which peers
 // and ports it admits, and that nothing outside the client/server matrix of ADR 8 is admitted.
-// `node scripts/k8s-policy-check.ts <local|smoke|collector> <rendered.yaml>` is what k8s-validate.sh runs.
+// `node scripts/k8s-policy-check.ts <base|local|smoke|collector> <rendered.yaml>` is what k8s-validate.sh runs.
 import { readFileSync } from 'node:fs';
 import { parseAllDocuments } from 'yaml';
 import * as z from 'zod/mini';
@@ -30,7 +30,7 @@ const Policy = z.object({
 type Peer = z.output<typeof Peer>;
 type Selector = z.output<typeof Selector>;
 
-export type Profile = 'local' | 'smoke' | 'collector';
+export type Profile = 'base' | 'local' | 'smoke' | 'collector';
 
 const COMPONENT = 'app.kubernetes.io/component';
 /** The collector CIDR the validation render sets for the `collector` profile (OTLP/HTTP on 4318). */
@@ -53,6 +53,10 @@ export function expectedFlows(profile: Profile): Set<string> {
 		'out:*->dns:TCP/53',
 		// The Actor posts its batches to ingest.
 		...pair('actor', 'ingest', 8080),
+	];
+	// The base values name no dependency, so a release of them has only the Actor pair: everything else stays denied.
+	if (profile === 'base') return new Set(flows);
+	flows.push(
 		// ingest writes S3 and EventBridge, the normalizer reads SQS and writes EventBridge, the bootstrap Job creates all of it.
 		...pair('ingest', 'floci', 4566),
 		...pair('normalizer', 'floci', 4566),
@@ -64,7 +68,7 @@ export function expectedFlows(profile: Profile): Set<string> {
 		...pair('rotator', 'tinyproxy', 8888),
 		...pair('rotator', 'valkey', 6379),
 		...pair('tinyproxy', 'fixture', 8080),
-	];
+	);
 	if (profile === 'collector') {
 		for (const client of COLLECTOR_CLIENTS) {
 			flows.push(...pair(client, `cidr:${COLLECTOR_CIDR}`, 4318, { server: false }));
@@ -157,7 +161,7 @@ export function checkPolicies(source: string, profile: Profile, namespace = 'pro
 
 const invokedDirectly = process.argv[1]?.endsWith('k8s-policy-check.ts') ?? false;
 if (invokedDirectly) {
-	const profile = z.parse(z.enum(['local', 'smoke', 'collector']), process.argv[2]);
+	const profile = z.parse(z.enum(['base', 'local', 'smoke', 'collector']), process.argv[2]);
 	const problems = checkPolicies(readFileSync(process.argv[3] ?? 0, 'utf8'), profile);
 	if (problems.length > 0) {
 		console.error(`NetworkPolicy structure does not match the ${profile} matrix:\n${problems.join('\n')}`);
