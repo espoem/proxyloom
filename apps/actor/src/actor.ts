@@ -105,6 +105,8 @@ export async function runActor(signal: AbortSignal): Promise<void> {
 	// continue, and what OUTPUT reports as `traceId`.
 	const root = telemetry.tracer.startSpan('crawl run');
 	const reportedTraceId = telemetry.enabled ? { traceId: root.spanContext().traceId } : {};
+	// The Job's storage disappears with its pod, so the log is where a person finds the trace to search for.
+	if (telemetry.enabled) log.info('Trace started', { traceId: root.spanContext().traceId });
 	let exit: { exitCode: number; statusMessage: string };
 	try {
 		const { nrpzs, ema } = await context.with(trace.setSpan(context.active(), root), () =>

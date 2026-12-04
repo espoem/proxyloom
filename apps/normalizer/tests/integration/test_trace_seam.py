@@ -24,11 +24,13 @@ from typing import Any
 
 import pytest
 import uvicorn
+from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
 from proxyloom_contracts.events import ProviderUpsertedEvent
 from proxyloom_ingest import main as ingest_main
 from proxyloom_ingest.settings import Settings as IngestSettings
-from proxyloom_normalizer import worker
+from proxyloom_normalizer import handler, worker
 from proxyloom_normalizer.settings import Settings
 
 from .conftest import Pipeline
@@ -39,6 +41,31 @@ REPO = Path(__file__).resolve().parents[4]
 ACTOR_DIR = REPO / "apps" / "actor"
 TOKEN = "seam-token"
 VALID_PROVIDERS = 5  # the NRPZS fixture holds five valid and two invalid detail pages
+
+
+class InProcessSpans:
+	"""The spans of the two Python services, read in memory; and the ingested events the worker was handed."""
+
+	def __init__(self) -> None:
+		self.ingest = InMemorySpanExporter()
+		self.normalizer = InMemorySpanExporter()
+		self.ingested: list[dict[str, Any]] = []
+
+
+@pytest.fixture
+def python_spans(monkeypatch: pytest.MonkeyPatch) -> InProcessSpans:
+	seen = InProcessSpans()
+	ingest_main.tracer_provider.add_span_processor(SimpleSpanProcessor(seen.ingest))
+	handler.tracer_provider.add_span_processor(SimpleSpanProcessor(seen.normalizer))
+	real = handler.process_event
+
+	def spy(settings: Settings, event: dict[str, Any], events: Any) -> dict[str, Any]:
+		for record in event["Records"]:
+			seen.ingested.append(json.loads(record["body"])["detail"])
+		return real(settings, event, events)
+
+	monkeypatch.setattr(handler, "process_event", spy)
+	return seen
 
 
 class OtlpReceiver:
@@ -172,7 +199,12 @@ def _run_actor(ingest_url: str, otlp_url: str | None) -> dict[str, Any]:
 				timeout=120,
 			)
 		assert done.returncode == 0, done.stdout[-2000:] + done.stderr[-2000:]
-		return dict(json.loads(kv.joinpath("OUTPUT").read_text()))
+		output = dict(json.loads(kv.joinpath("OUTPUT").read_text()))
+		if otlp_url:
+			# The runbook tells a person to search Tempo for the trace id the run logged: it is in the log.
+			assert "Trace started" in done.stdout + done.stderr
+			assert output["traceId"] in done.stdout + done.stderr
+		return output
 
 
 def _normalize_everything(pipeline: Pipeline, settings: Settings, expected: int) -> list[ProviderUpsertedEvent]:
@@ -193,7 +225,7 @@ def _normalize_everything(pipeline: Pipeline, settings: Settings, expected: int)
 
 
 def test_every_upserted_event_carries_the_trace_id_of_the_actors_root_span(
-	pipeline: Pipeline, settings: Settings, monkeypatch: pytest.MonkeyPatch
+	pipeline: Pipeline, settings: Settings, monkeypatch: pytest.MonkeyPatch, python_spans: InProcessSpans
 ) -> None:
 	with OtlpReceiver() as otlp, _ingest_server(pipeline, monkeypatch) as ingest_url:
 		output = _run_actor(ingest_url, otlp.url)
@@ -213,6 +245,32 @@ def test_every_upserted_event_carries_the_trace_id_of_the_actors_root_span(
 	assert {span["traceId"] for span in batches} == {trace_id}
 	assert {span["parentSpanId"] for span in batches} == {root["spanId"]}
 	assert all(event.traceparent.split("-")[2] != root["spanId"] for event in upserted if event.traceparent)
+
+	# Hop by hop. ingest: its server spans are children of the Actor's `ingest batch` spans.
+	ingest_spans = {format(span.context.span_id, "016x"): span for span in python_spans.ingest.get_finished_spans()}
+	servers = [span for span in ingest_spans.values() if span.kind.name == "SERVER"]
+	assert servers
+	for server in servers:
+		assert server.parent is not None
+		assert format(server.context.trace_id, "032x") == trace_id
+		assert format(server.parent.span_id, "016x") in {span["spanId"] for span in batches}
+	# provider.record.ingested: the traceparent is the ingest server span of the same trace.
+	assert len(python_spans.ingested) >= VALID_PROVIDERS
+	server_ids = {format(span.context.span_id, "016x") for span in servers}
+	for ingested in python_spans.ingested:
+		version, ingested_trace, ingested_span, _flags = ingested["traceparent"].split("-")
+		assert (version, ingested_trace) == ("00", trace_id)
+		assert ingested_span in server_ids
+	# normalizer: each consumer span is a CONSUMER child of an ingest server span, and provider.upserted carries it.
+	consumers = [span for span in python_spans.normalizer.get_finished_spans() if span.name == "normalize record"]
+	assert len(consumers) == len(python_spans.ingested)
+	for consumer in consumers:
+		assert consumer.kind.name == "CONSUMER"
+		assert consumer.parent is not None
+		assert format(consumer.context.trace_id, "032x") == trace_id
+		assert format(consumer.parent.span_id, "016x") in server_ids
+	consumer_ids = {format(span.context.span_id, "016x") for span in consumers}
+	assert {event.traceparent.split("-")[2] for event in upserted if event.traceparent} <= consumer_ids
 
 
 def test_without_an_otlp_endpoint_the_pipeline_still_runs_and_ingest_starts_a_fresh_trace(

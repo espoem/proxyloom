@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -303,11 +304,29 @@ def test_a_request_without_trace_context_starts_a_trace(client: TestClient, aws:
 	assert detail["traceparent"] is not None
 
 
-def test_a_malformed_traceparent_does_not_break_ingest(client: TestClient, aws: FakeAws) -> None:
-	response = client.post("/ingest", headers={**AUTH, "traceparent": "garbage"}, json=_batch([_valid_record()]))
-	assert response.status_code == 202
+HOSTILE_TRACEPARENTS = [
+	("garbage", "garbage"),
+	("forbidden version ff", "ff-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"),
+	("all-zero trace id", "00-00000000000000000000000000000000-00f067aa0ba902b7-01"),
+	("all-zero parent id", "00-4bf92f3577b34da6a3ce929d0e0e4736-0000000000000000-01"),
+	("uppercase hex", "00-4BF92F3577B34DA6A3CE929D0E0E4736-00F067AA0BA902B7-01"),
+	("trailing dash", "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01-"),
+	("version 00 with an extra field", "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01-extra"),
+	("100 kB of hex", "00-" + "a" * 100_000),
+	("script in the trace id", "00-<script>alert(1)</script>-00f067aa0ba902b7-01"),
+]
+TRACEPARENT_SHAPE = re.compile(r"^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$")
+
+
+@pytest.mark.parametrize(("label", "value"), HOSTILE_TRACEPARENTS, ids=[label for label, _ in HOSTILE_TRACEPARENTS])
+def test_a_hostile_traceparent_never_reaches_the_event(
+	client: TestClient, aws: FakeAws, label: str, value: str
+) -> None:
+	response = client.post("/ingest", headers={**AUTH, "traceparent": value}, json=_batch([_valid_record()]))
+	assert response.status_code == 202, label
 	[detail] = _emitted_events(aws)
-	assert detail["traceparent"] != "garbage"
+	assert detail["traceparent"] != value, label
+	assert TRACEPARENT_SHAPE.match(detail["traceparent"]), label
 
 
 def test_shutdown_flushes_telemetry(aws: FakeAws, monkeypatch: pytest.MonkeyPatch) -> None:
