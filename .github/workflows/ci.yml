@@ -276,15 +276,8 @@ jobs:
         run: |
           bash scripts/k8s-validate.sh
           pnpm exec nx run scripts:test
-      - name: Bundle the Node images
-        run: pnpm exec nx run-many -t bundle -p actor rotator
       - name: Build the five images
-        run: |
-          docker build -f apps/ingest/Dockerfile -t proxyloom-ingest:local .
-          docker build -f apps/normalizer/Dockerfile -t proxyloom-normalizer:local .
-          docker build -f apps/actor/fixtures/Dockerfile -t proxyloom-fixture:local .
-          docker build -f apps/rotator/Dockerfile -t proxyloom-rotator:local tmp/rotator-bundle
-          docker build -f apps/actor/.actor/Dockerfile -t proxyloom-actor:local tmp/actor-bundle
+        run: CONTAINER_ENGINE=docker bash scripts/build-images.sh
       - name: The normalizer image ships its migrations and runs as non-root
         run: |
           docker run --rm proxyloom-normalizer:local python -c "from importlib import resources; names = sorted(e.name for e in (resources.files('proxyloom_normalizer') / 'migrations').iterdir()); assert names[0] == '0001_init.sql', names"

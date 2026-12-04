@@ -6,7 +6,10 @@
 #   KIND_EXPERIMENTAL_PROVIDER=podman scripts/k8s-smoke.sh # Podman
 #
 # CLUSTER_NAME defaults to a name unique to this run; the cluster is deleted on every exit. The five images
-# proxyloom-{ingest,normalizer,rotator,actor,fixture}:local must exist (docs/runbooks/kubernetes.md builds them).
+# proxyloom-{ingest,normalizer,rotator,actor,fixture}:local must exist (scripts/build-images.sh builds them).
+#
+# Runs are isolated from each other and from the operator's current context: each has its own kubeconfig file, every
+# helm and kubectl call names its context, and the port-forward takes a free port. Two smokes can run at once.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -24,6 +27,7 @@ chart=deploy/helm/proxyloom
 images=(ingest normalizer rotator actor fixture)
 
 work=$(mktemp -d)
+export KUBECONFIG="${work}/kubeconfig"
 port_forward_pid=""
 cleanup() {
 	local status=$?
@@ -40,8 +44,9 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT TERM
 
-kind create cluster --name "$cluster" --image "$node_image" --wait 120s
-kubectl="kubectl --context kind-${cluster}"
+kind create cluster --name "$cluster" --image "$node_image" --kubeconfig "$KUBECONFIG" --wait 120s
+context="kind-${cluster}"
+kubectl="kubectl --kubeconfig ${KUBECONFIG} --context ${context}"
 
 for image in "${images[@]}"; do
 	if [[ ${KIND_EXPERIMENTAL_PROVIDER:-} == podman ]]; then
@@ -54,11 +59,11 @@ for image in "${images[@]}"; do
 	fi
 done
 
-helm install proxyloom "$chart" --namespace "$namespace" --create-namespace \
+helm install proxyloom "$chart" --kubeconfig "$KUBECONFIG" --kube-context "$context" --namespace "$namespace" --create-namespace \
 	--values "${chart}/values.yaml" --values "${chart}/values-local.yaml" --values "${chart}/values-smoke.yaml" \
 	--wait --wait-for-jobs --timeout 8m
-for deployment in ingest normalizer rotator tinyproxy fixture valkey floci; do
-	$kubectl -n "$namespace" rollout status "deployment/${deployment}" --timeout=3m
+for workload in deployment/ingest deployment/normalizer deployment/rotator deployment/tinyproxy deployment/fixture deployment/valkey statefulset/floci; do
+	$kubectl -n "$namespace" rollout status "$workload" --timeout=3m
 done
 
 # Enforcement, live: a pod is admitted exactly where the matrix of ADR 8 says. The probe pods carry a component label,
@@ -74,18 +79,29 @@ probe() {
 		--labels "app.kubernetes.io/name=proxyloom,app.kubernetes.io/instance=proxyloom,app.kubernetes.io/component=${component}" \
 		--env "ALLOW=${allow}" --env "DENY=${deny}" --command -- sh -c '
 			fail=0
+			# Connect, and tell a denied flow (timeout or refusal) from a name that does not resolve: only the first
+			# counts as a deny. Returns 0 connected, 1 not connected, 2 unresolvable.
+			probe_target() {
+				# A lookup can fail transiently while CoreDNS is busy: retry it before calling the name unresolvable.
+				for attempt in 1 2 3 4 5; do
+					out=$(nc -z -w 3 "${1%:*}" "${1#*:}" 2>&1) && return 0
+					case "$out" in *"bad address"*) sleep 2 ;; *) return 1 ;; esac
+				done
+				return 2
+			}
 			# A new pod can start before the CNI has programmed its policies: wait for the first allowed target.
 			first=${ALLOW%% *}
-			if [ -n "$first" ]; then
-				for _ in $(seq 1 20); do nc -z -w 2 "${first%:*}" "${first#*:}" && break; sleep 1; done
-			else
-				sleep 5
-			fi
+			for _ in $(seq 1 20); do probe_target "$first" && break; sleep 1; done
 			for target in $ALLOW; do
-				if nc -z -w 3 "${target%:*}" "${target#*:}"; then echo "ok: allowed ${target}"; else echo "FAIL: ${target} should be reachable"; fail=1; fi
+				probe_target "$target" && echo "ok: allowed ${target}" || { echo "FAIL: ${target} should be reachable"; fail=1; }
 			done
 			for target in $DENY; do
-				if nc -z -w 3 "${target%:*}" "${target#*:}"; then echo "FAIL: ${target} should be denied"; fail=1; else echo "ok: denied ${target}"; fi
+				probe_target "$target"
+				case $? in
+					0) echo "FAIL: ${target} should be denied"; fail=1 ;;
+					2) echo "FAIL: ${target} does not resolve, so a failed connect proves nothing"; fail=1 ;;
+					*) echo "ok: denied ${target}" ;;
+				esac
 			done
 			exit $fail
 		'
@@ -97,19 +113,22 @@ probe() {
 	$kubectl -n "$namespace" logs "$name"
 	$kubectl -n "$namespace" delete pod "$name" --wait=false >/dev/null
 }
-probe intruder "" "ingest:8080 rotator:8080 floci:4566 postgres:5432 valkey:6379 tinyproxy:8888 fixture:8080"
+# The intruder's positive control is DNS: egress to kube-dns is the one flow every pod is given.
+probe intruder "kube-dns.kube-system.svc.cluster.local:53" "ingest:8080 rotator:8080 floci:4566 postgres:5432 valkey:6379 tinyproxy:8888 fixture:8080"
 probe actor "ingest:8080 tinyproxy:8888" "floci:4566 postgres:5432 valkey:6379 rotator:8080"
 probe normalizer "floci:4566 postgres:5432" "ingest:8080 valkey:6379 tinyproxy:8888 fixture:8080"
 echo "ok: NetworkPolicy default-deny is enforced and the matrix pairs connect"
 
 # The standalone rotator forwards to the fixture site through tinyproxy, limited per host through Valkey.
-$kubectl -n "$namespace" port-forward service/rotator 18080:8080 >/dev/null &
+$kubectl -n "$namespace" port-forward service/rotator :8080 >"${work}/port-forward.log" &
 port_forward_pid=$!
+local_port=""
 for _ in $(seq 1 30); do
-	if curl -fsS http://127.0.0.1:18080/healthz >/dev/null 2>&1; then break; fi
+	local_port=$(sed -n 's|^Forwarding from 127.0.0.1:\([0-9]*\) ->.*|\1|p' "${work}/port-forward.log" | head -n 1)
+	if [[ -n $local_port ]] && curl -fsS "http://127.0.0.1:${local_port}/healthz" >/dev/null 2>&1; then break; fi
 	sleep 1
 done
-status=$(curl -sS -o /dev/null -w '%{http_code}' -x http://127.0.0.1:18080 http://fixture:8080/robots.txt)
+status=$(curl -sS -o /dev/null -w '%{http_code}' -x "http://127.0.0.1:${local_port}" http://fixture:8080/robots.txt)
 if [[ $status != 200 ]]; then
 	echo "FAIL: the rotator did not reach the fixture site through tinyproxy (HTTP ${status})" >&2
 	exit 1
@@ -132,27 +151,13 @@ if ! $kubectl -n "$namespace" wait --for=condition=complete job/actor-smoke --ti
 fi
 echo "ok: the Actor job completed"
 
-$kubectl -n "$namespace" exec -i deploy/normalizer -- python - <scripts/k8s_smoke_check.py
+$kubectl -n "$namespace" exec -i deploy/normalizer -- python - pipeline <scripts/k8s_smoke_check.py
 
-# floci keeps its state in memory: a restart loses the queues, and the bootstrap-keeper sidecar must restore them.
+# floci keeps its state on a volume: replacing the pod must not lose the bucket, the queues or the rules, and nothing
+# re-creates them, because the bootstrap is a one-time hook.
 $kubectl -n "$namespace" delete pod -l app.kubernetes.io/component=floci --wait=true
-$kubectl -n "$namespace" rollout status deployment/floci --timeout=3m
-restored=""
-for _ in $(seq 1 40); do
-	if $kubectl -n "$namespace" exec deploy/normalizer -- python -c "
-import boto3, os, sys
-urls = boto3.client('sqs', endpoint_url=os.environ['AWS_ENDPOINT_URL'], region_name=os.environ['AWS_REGION']).list_queues().get('QueueUrls', [])
-sys.exit(0 if len(urls) == 3 else 1)" >/dev/null 2>&1; then
-		restored=yes
-		break
-	fi
-	sleep 3
-done
-if [[ -z $restored ]]; then
-	echo "FAIL: the queues did not come back after a floci restart" >&2
-	exit 1
-fi
-echo "ok: the bootstrap restored the queues after a floci restart"
+$kubectl -n "$namespace" rollout status statefulset/floci --timeout=3m
+$kubectl -n "$namespace" exec -i deploy/normalizer -- python - resources <scripts/k8s_smoke_check.py
 $kubectl -n "$namespace" create job actor-smoke-2 --from=cronjob/actor
 $kubectl -n "$namespace" wait --for=condition=complete job/actor-smoke-2 --timeout=5m
 echo "ok: a second Actor run completed after the restart"
