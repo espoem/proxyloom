@@ -1,0 +1,72 @@
+import { Tags } from 'aws-cdk-lib';
+import * as ec2 from 'aws-cdk-lib/aws-ec2';
+import { Construct } from 'constructs';
+
+/** Where the Lambda functions that need the database run, and the groups that let them reach it and AWS (ADR 0009). */
+export interface FunctionNetwork {
+	vpc: ec2.IVpc;
+	vpcSubnets: ec2.SubnetSelection;
+	securityGroups: ec2.ISecurityGroup[];
+}
+
+/**
+ * Two isolated subnets (the database needs two zones) and nothing else: no internet gateway, no NAT gateway, no public
+ * address. An isolated subnet has no route to the internet at all, which is why the database cannot be reached from
+ * outside. The two Lambda functions that use the database (the normalizer and the migration step) run in one of the
+ * subnets and reach AWS through two interface endpoints in that same subnet, one availability zone each (ADR 0009):
+ * SSM for the database password and EventBridge for `PutEvents`. The ingest function does not touch the database and
+ * runs outside any VPC, so it needs neither.
+ */
+export class Network extends Construct {
+	readonly vpc: ec2.Vpc;
+	/** The one subnet the functions and the two interface endpoints share, so the endpoints bill for one zone. */
+	readonly functionSubnet: ec2.ISubnet;
+	readonly functionSecurityGroup: ec2.SecurityGroup;
+
+	constructor(scope: Construct, id: string) {
+		super(scope, id);
+		this.vpc = new ec2.Vpc(this, 'Vpc', {
+			maxAzs: 2,
+			natGateways: 0,
+			subnetConfiguration: [{ name: 'isolated', subnetType: ec2.SubnetType.PRIVATE_ISOLATED, cidrMask: 24 }],
+			restrictDefaultSecurityGroup: true,
+		});
+		Tags.of(this.vpc).add('Name', 'proxyloom');
+		const [functionSubnet] = this.vpc.isolatedSubnets;
+		if (!functionSubnet) throw new Error('The VPC has no isolated subnet');
+		this.functionSubnet = functionSubnet;
+
+		this.functionSecurityGroup = new ec2.SecurityGroup(this, 'FunctionSecurityGroup', {
+			vpc: this.vpc,
+			description: 'proxyloom VPC Lambda functions: outbound to the database and the two endpoints only',
+			allowAllOutbound: false,
+		});
+		const endpointSecurityGroup = new ec2.SecurityGroup(this, 'EndpointSecurityGroup', {
+			vpc: this.vpc,
+			description: 'proxyloom interface endpoints: 443 from the VPC Lambda functions',
+			allowAllOutbound: false,
+		});
+		endpointSecurityGroup.addIngressRule(this.functionSecurityGroup, ec2.Port.tcp(443), 'Lambda to the endpoints');
+		this.functionSecurityGroup.addEgressRule(endpointSecurityGroup, ec2.Port.tcp(443), 'the two endpoints');
+		for (const [name, service] of [
+			['Ssm', ec2.InterfaceVpcEndpointAwsService.SSM],
+			['Events', ec2.InterfaceVpcEndpointAwsService.EVENTBRIDGE],
+		] as const) {
+			this.vpc.addInterfaceEndpoint(`${name}Endpoint`, {
+				service,
+				subnets: { subnets: [this.functionSubnet] },
+				securityGroups: [endpointSecurityGroup],
+				privateDnsEnabled: true,
+			});
+		}
+	}
+
+	/** Passed to a `lambda.Function` that reads the database. */
+	get functionNetwork(): FunctionNetwork {
+		return {
+			vpc: this.vpc,
+			vpcSubnets: { subnets: [this.functionSubnet] },
+			securityGroups: [this.functionSecurityGroup],
+		};
+	}
+}

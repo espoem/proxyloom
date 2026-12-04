@@ -1,0 +1,13 @@
+{
+	"extends": "../tsconfig.base.json",
+	"compilerOptions": {
+		"composite": false,
+		"declaration": false,
+		"declarationMap": false,
+		"noEmit": true,
+		"allowImportingTsExtensions": true,
+		"customConditions": [],
+		"types": ["node", "vitest/globals"]
+	},
+	"include": ["*.ts", "*.mts"]
+}

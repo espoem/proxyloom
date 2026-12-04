@@ -1,0 +1,2395 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`synth snapshot > keeps the template of the stack and of the registry stable > registry 1`] = `
+{
+  "Parameters": {
+    "BootstrapVersion": {
+      "Default": "/cdk-bootstrap/pxloom/version",
+      "Description": "Version of the CDK Bootstrap resources in this environment, automatically retrieved from SSM Parameter Store. [cdk:skip]",
+      "Type": "AWS::SSM::Parameter::Value<String>",
+    },
+  },
+  "Resources": {
+    "Repositoryingest2C547FF9": {
+      "DeletionPolicy": "Delete",
+      "Properties": {
+        "EmptyOnDelete": true,
+        "ImageScanningConfiguration": {
+          "ScanOnPush": true,
+        },
+        "ImageTagMutability": "IMMUTABLE",
+        "LifecyclePolicy": {
+          "LifecyclePolicyText": "{"rules":[{"rulePriority":1,"selection":{"tagStatus":"any","countType":"imageCountMoreThan","countNumber":5},"action":{"type":"expire"}}]}",
+        },
+        "RepositoryName": "proxyloom/ingest",
+        "RepositoryPolicyText": {
+          "Statement": [
+            {
+              "Action": [
+                "ecr:BatchGetImage",
+                "ecr:GetDownloadUrlForLayer",
+              ],
+              "Condition": {
+                "StringLike": {
+                  "aws:sourceArn": {
+                    "Fn::Join": [
+                      "",
+                      [
+                        "arn:",
+                        {
+                          "Ref": "AWS::Partition",
+                        },
+                        ":lambda:eu-north-1:",
+                        {
+                          "Ref": "AWS::AccountId",
+                        },
+                        ":function:proxyloom-*",
+                      ],
+                    ],
+                  },
+                },
+              },
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "lambda.amazonaws.com",
+              },
+              "Sid": "LambdaOfThisProjectMayPull",
+            },
+          ],
+          "Version": "2012-10-17",
+        },
+        "Tags": [
+          {
+            "Key": "expires-at",
+            "Value": "2026-12-04T11:00:00Z",
+          },
+          {
+            "Key": "project",
+            "Value": "proxyloom",
+          },
+          {
+            "Key": "stage",
+            "Value": "demo",
+          },
+        ],
+      },
+      "Type": "AWS::ECR::Repository",
+      "UpdateReplacePolicy": "Delete",
+    },
+    "Repositorynormalizer716D0781": {
+      "DeletionPolicy": "Delete",
+      "Properties": {
+        "EmptyOnDelete": true,
+        "ImageScanningConfiguration": {
+          "ScanOnPush": true,
+        },
+        "ImageTagMutability": "IMMUTABLE",
+        "LifecyclePolicy": {
+          "LifecyclePolicyText": "{"rules":[{"rulePriority":1,"selection":{"tagStatus":"any","countType":"imageCountMoreThan","countNumber":5},"action":{"type":"expire"}}]}",
+        },
+        "RepositoryName": "proxyloom/normalizer",
+        "RepositoryPolicyText": {
+          "Statement": [
+            {
+              "Action": [
+                "ecr:BatchGetImage",
+                "ecr:GetDownloadUrlForLayer",
+              ],
+              "Condition": {
+                "StringLike": {
+                  "aws:sourceArn": {
+                    "Fn::Join": [
+                      "",
+                      [
+                        "arn:",
+                        {
+                          "Ref": "AWS::Partition",
+                        },
+                        ":lambda:eu-north-1:",
+                        {
+                          "Ref": "AWS::AccountId",
+                        },
+                        ":function:proxyloom-*",
+                      ],
+                    ],
+                  },
+                },
+              },
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "lambda.amazonaws.com",
+              },
+              "Sid": "LambdaOfThisProjectMayPull",
+            },
+          ],
+          "Version": "2012-10-17",
+        },
+        "Tags": [
+          {
+            "Key": "expires-at",
+            "Value": "2026-12-04T11:00:00Z",
+          },
+          {
+            "Key": "project",
+            "Value": "proxyloom",
+          },
+          {
+            "Key": "stage",
+            "Value": "demo",
+          },
+        ],
+      },
+      "Type": "AWS::ECR::Repository",
+      "UpdateReplacePolicy": "Delete",
+    },
+  },
+  "Rules": {
+    "CheckBootstrapVersion": {
+      "Assertions": [
+        {
+          "Assert": {
+            "Fn::Not": [
+              {
+                "Fn::Contains": [
+                  [
+                    "1",
+                    "2",
+                    "3",
+                    "4",
+                    "5",
+                  ],
+                  {
+                    "Ref": "BootstrapVersion",
+                  },
+                ],
+              },
+            ],
+          },
+          "AssertDescription": "CDK bootstrap stack version 6 required. Please run 'cdk bootstrap' with a recent version of the CDK CLI.",
+        },
+      ],
+    },
+  },
+}
+`;
+
+exports[`synth snapshot > keeps the template of the stack and of the registry stable > stack 1`] = `
+{
+  "Outputs": {
+    "DatabaseInstanceIdentifier": {
+      "Value": {
+        "Ref": "DatabaseInstanceAA8A5FDE",
+      },
+    },
+    "DeadLetterQueueUrl": {
+      "Value": {
+        "Ref": "NormalizerDeadLetterQueueD0FAF6F0",
+      },
+    },
+    "EventBusName": {
+      "Value": {
+        "Ref": "BusEA82B648",
+      },
+    },
+    "IngestUrl": {
+      "Value": {
+        "Fn::GetAtt": [
+          "IngestApiFunctionFunctionUrl0A9BE3A8",
+          "FunctionUrl",
+        ],
+      },
+    },
+    "MigrateFunctionName": {
+      "Value": {
+        "Ref": "NormalizerMigrateFunction4B282D98",
+      },
+    },
+    "NormalizerLogGroup": {
+      "Value": {
+        "Ref": "NormalizerLogs38E04532",
+      },
+    },
+    "RawBucketName": {
+      "Value": {
+        "Ref": "RawBucket0C3EE094",
+      },
+    },
+    "UpsertedProbeQueueUrl": {
+      "Value": {
+        "Ref": "UpsertedProbeQueue28A0912D",
+      },
+    },
+  },
+  "Parameters": {
+    "BootstrapVersion": {
+      "Default": "/cdk-bootstrap/pxloom/version",
+      "Description": "Version of the CDK Bootstrap resources in this environment, automatically retrieved from SSM Parameter Store. [cdk:skip]",
+      "Type": "AWS::SSM::Parameter::Value<String>",
+    },
+  },
+  "Resources": {
+    "BusEA82B648": {
+      "Properties": {
+        "Name": "proxyloom-demo",
+        "Tags": [
+          {
+            "Key": "expires-at",
+            "Value": "2026-12-04T11:00:00Z",
+          },
+          {
+            "Key": "project",
+            "Value": "proxyloom",
+          },
+          {
+            "Key": "stage",
+            "Value": "demo",
+          },
+        ],
+      },
+      "Type": "AWS::Events::EventBus",
+    },
+    "CustomS3AutoDeleteObjectsCustomResourceProviderHandler9D90184F": {
+      "DependsOn": [
+        "CustomS3AutoDeleteObjectsCustomResourceProviderRole3B1BD092",
+      ],
+      "Properties": {
+        "Code": {
+          "S3Bucket": {
+            "Fn::Sub": "cdk-pxloom-assets-\${AWS::AccountId}-eu-north-1",
+          },
+          "S3Key": "HASH.zip",
+        },
+        "Description": {
+          "Fn::Join": [
+            "",
+            [
+              "Lambda function for auto-deleting objects in ",
+              {
+                "Ref": "RawBucket0C3EE094",
+              },
+              " S3 bucket.",
+            ],
+          ],
+        },
+        "Handler": "index.handler",
+        "MemorySize": 128,
+        "Role": {
+          "Fn::GetAtt": [
+            "CustomS3AutoDeleteObjectsCustomResourceProviderRole3B1BD092",
+            "Arn",
+          ],
+        },
+        "Runtime": "nodejs24.x",
+        "Timeout": 900,
+      },
+      "Type": "AWS::Lambda::Function",
+    },
+    "CustomS3AutoDeleteObjectsCustomResourceProviderRole3B1BD092": {
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Statement": [
+            {
+              "Action": "sts:AssumeRole",
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "lambda.amazonaws.com",
+              },
+            },
+          ],
+          "Version": "2012-10-17",
+        },
+        "ManagedPolicyArns": [
+          {
+            "Fn::Sub": "arn:\${AWS::Partition}:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole",
+          },
+        ],
+        "PermissionsBoundary": {
+          "Fn::Join": [
+            "",
+            [
+              "arn:",
+              {
+                "Ref": "AWS::Partition",
+              },
+              ":iam::",
+              {
+                "Ref": "AWS::AccountId",
+              },
+              ":policy/proxyloom-boundary",
+            ],
+          ],
+        },
+      },
+      "Type": "AWS::IAM::Role",
+    },
+    "CustomVpcRestrictDefaultSGCustomResourceProviderHandlerDC833E5E": {
+      "DependsOn": [
+        "CustomVpcRestrictDefaultSGCustomResourceProviderRole26592FE0",
+      ],
+      "Properties": {
+        "Code": {
+          "S3Bucket": {
+            "Fn::Sub": "cdk-pxloom-assets-\${AWS::AccountId}-eu-north-1",
+          },
+          "S3Key": "HASH.zip",
+        },
+        "Description": "Lambda function for removing all inbound/outbound rules from the VPC default security group",
+        "Handler": "__entrypoint__.handler",
+        "MemorySize": 128,
+        "Role": {
+          "Fn::GetAtt": [
+            "CustomVpcRestrictDefaultSGCustomResourceProviderRole26592FE0",
+            "Arn",
+          ],
+        },
+        "Runtime": "nodejs24.x",
+        "Timeout": 900,
+      },
+      "Type": "AWS::Lambda::Function",
+    },
+    "CustomVpcRestrictDefaultSGCustomResourceProviderRole26592FE0": {
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Statement": [
+            {
+              "Action": "sts:AssumeRole",
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "lambda.amazonaws.com",
+              },
+            },
+          ],
+          "Version": "2012-10-17",
+        },
+        "ManagedPolicyArns": [
+          {
+            "Fn::Sub": "arn:\${AWS::Partition}:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole",
+          },
+        ],
+        "PermissionsBoundary": {
+          "Fn::Join": [
+            "",
+            [
+              "arn:",
+              {
+                "Ref": "AWS::Partition",
+              },
+              ":iam::",
+              {
+                "Ref": "AWS::AccountId",
+              },
+              ":policy/proxyloom-boundary",
+            ],
+          ],
+        },
+        "Policies": [
+          {
+            "PolicyDocument": {
+              "Statement": [
+                {
+                  "Action": [
+                    "ec2:AuthorizeSecurityGroupIngress",
+                    "ec2:AuthorizeSecurityGroupEgress",
+                    "ec2:RevokeSecurityGroupIngress",
+                    "ec2:RevokeSecurityGroupEgress",
+                  ],
+                  "Effect": "Allow",
+                  "Resource": [
+                    {
+                      "Fn::Join": [
+                        "",
+                        [
+                          "arn:",
+                          {
+                            "Ref": "AWS::Partition",
+                          },
+                          ":ec2:eu-north-1:",
+                          {
+                            "Ref": "AWS::AccountId",
+                          },
+                          ":security-group/",
+                          {
+                            "Fn::GetAtt": [
+                              "NetworkVpc7FB7348F",
+                              "DefaultSecurityGroup",
+                            ],
+                          },
+                        ],
+                      ],
+                    },
+                  ],
+                },
+              ],
+              "Version": "2012-10-17",
+            },
+            "PolicyName": "Inline",
+          },
+        ],
+      },
+      "Type": "AWS::IAM::Role",
+    },
+    "DatabaseInstanceAA8A5FDE": {
+      "DeletionPolicy": "Delete",
+      "Properties": {
+        "AllocatedStorage": "20",
+        "AutoMinorVersionUpgrade": false,
+        "BackupRetentionPeriod": 0,
+        "CopyTagsToSnapshot": true,
+        "DBInstanceClass": "db.t4g.micro",
+        "DBInstanceIdentifier": "proxyloom-demo-db",
+        "DBName": "proxyloom",
+        "DBSubnetGroupName": {
+          "Ref": "DatabaseInstanceSubnetGroupDE121BB6",
+        },
+        "DeleteAutomatedBackups": true,
+        "DeletionProtection": false,
+        "EnableCloudwatchLogsExports": [],
+        "EnablePerformanceInsights": false,
+        "Engine": "postgres",
+        "EngineVersion": "18.7",
+        "MasterUserPassword": "{{resolve:ssm-secure:/proxyloom/database-password}}",
+        "MasterUsername": "proxyloom",
+        "MultiAZ": false,
+        "PubliclyAccessible": false,
+        "StorageEncrypted": true,
+        "StorageType": "gp3",
+        "Tags": [
+          {
+            "Key": "expires-at",
+            "Value": "2026-12-04T11:00:00Z",
+          },
+          {
+            "Key": "project",
+            "Value": "proxyloom",
+          },
+          {
+            "Key": "stage",
+            "Value": "demo",
+          },
+        ],
+        "VPCSecurityGroups": [
+          {
+            "Fn::GetAtt": [
+              "DatabaseSecurityGroup5C91FDCB",
+              "GroupId",
+            ],
+          },
+        ],
+      },
+      "Type": "AWS::RDS::DBInstance",
+      "UpdateReplacePolicy": "Delete",
+    },
+    "DatabaseInstanceSubnetGroupDE121BB6": {
+      "Properties": {
+        "DBSubnetGroupDescription": "Subnet group for Instance database",
+        "SubnetIds": [
+          {
+            "Ref": "NetworkVpcisolatedSubnet1Subnet188D06DD",
+          },
+          {
+            "Ref": "NetworkVpcisolatedSubnet2Subnet811E27B8",
+          },
+        ],
+        "Tags": [
+          {
+            "Key": "expires-at",
+            "Value": "2026-12-04T11:00:00Z",
+          },
+          {
+            "Key": "project",
+            "Value": "proxyloom",
+          },
+          {
+            "Key": "stage",
+            "Value": "demo",
+          },
+        ],
+      },
+      "Type": "AWS::RDS::DBSubnetGroup",
+    },
+    "DatabaseSecurityGroup5C91FDCB": {
+      "Properties": {
+        "GroupDescription": "proxyloom PostgreSQL: 5432 from the VPC Lambda functions only",
+        "SecurityGroupEgress": [
+          {
+            "CidrIp": "255.255.255.255/32",
+            "Description": "Disallow all traffic",
+            "FromPort": 252,
+            "IpProtocol": "icmp",
+            "ToPort": 86,
+          },
+        ],
+        "Tags": [
+          {
+            "Key": "expires-at",
+            "Value": "2026-12-04T11:00:00Z",
+          },
+          {
+            "Key": "project",
+            "Value": "proxyloom",
+          },
+          {
+            "Key": "stage",
+            "Value": "demo",
+          },
+        ],
+        "VpcId": {
+          "Ref": "NetworkVpc7FB7348F",
+        },
+      },
+      "Type": "AWS::EC2::SecurityGroup",
+    },
+    "DatabaseSecurityGroupfromproxyloomdemoNetworkFunctionSecurityGroupB5707166543238DD25F0": {
+      "Properties": {
+        "Description": "PostgreSQL from the Lambda functions",
+        "FromPort": 5432,
+        "GroupId": {
+          "Fn::GetAtt": [
+            "DatabaseSecurityGroup5C91FDCB",
+            "GroupId",
+          ],
+        },
+        "IpProtocol": "tcp",
+        "SourceSecurityGroupId": {
+          "Fn::GetAtt": [
+            "NetworkFunctionSecurityGroup04BC7CB9",
+            "GroupId",
+          ],
+        },
+        "ToPort": 5432,
+      },
+      "Type": "AWS::EC2::SecurityGroupIngress",
+    },
+    "IngestApiFunction995B3B52": {
+      "DependsOn": [
+        "IngestApiFunctionServiceRoleDefaultPolicy40A15922",
+        "IngestApiFunctionServiceRole1A107A5F",
+      ],
+      "Properties": {
+        "Code": {
+          "ImageUri": {
+            "Fn::Join": [
+              "",
+              [
+                {
+                  "Ref": "AWS::AccountId",
+                },
+                ".dkr.ecr.eu-north-1.",
+                {
+                  "Ref": "AWS::URLSuffix",
+                },
+                "/proxyloom/ingest:0123456789abcdef0123456789abcdef01234567",
+              ],
+            ],
+          },
+        },
+        "Environment": {
+          "Variables": {
+            "EVENT_BUS_NAME": {
+              "Ref": "BusEA82B648",
+            },
+            "S3_BUCKET": {
+              "Ref": "RawBucket0C3EE094",
+            },
+            "SSM_PARAMETER_NAME": "/proxyloom/ingest-token",
+            "TRUSTED_PROXY_HOPS": "1",
+          },
+        },
+        "FunctionName": "proxyloom-demo-ingest",
+        "LoggingConfig": {
+          "LogGroup": {
+            "Ref": "IngestApiLogsBE9EF41D",
+          },
+        },
+        "MemorySize": 512,
+        "PackageType": "Image",
+        "Role": {
+          "Fn::GetAtt": [
+            "IngestApiFunctionServiceRole1A107A5F",
+            "Arn",
+          ],
+        },
+        "Tags": [
+          {
+            "Key": "expires-at",
+            "Value": "2026-12-04T11:00:00Z",
+          },
+          {
+            "Key": "project",
+            "Value": "proxyloom",
+          },
+          {
+            "Key": "stage",
+            "Value": "demo",
+          },
+        ],
+        "Timeout": 30,
+      },
+      "Type": "AWS::Lambda::Function",
+    },
+    "IngestApiFunctionFunctionUrl0A9BE3A8": {
+      "Properties": {
+        "AuthType": "NONE",
+        "TargetFunctionArn": {
+          "Fn::GetAtt": [
+            "IngestApiFunction995B3B52",
+            "Arn",
+          ],
+        },
+      },
+      "Type": "AWS::Lambda::Url",
+    },
+    "IngestApiFunctionServiceRole1A107A5F": {
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Statement": [
+            {
+              "Action": "sts:AssumeRole",
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "lambda.amazonaws.com",
+              },
+            },
+          ],
+          "Version": "2012-10-17",
+        },
+        "ManagedPolicyArns": [
+          {
+            "Fn::Join": [
+              "",
+              [
+                "arn:",
+                {
+                  "Ref": "AWS::Partition",
+                },
+                ":iam::aws:policy/service-role/AWSLambdaBasicExecutionRole",
+              ],
+            ],
+          },
+        ],
+        "PermissionsBoundary": {
+          "Fn::Join": [
+            "",
+            [
+              "arn:",
+              {
+                "Ref": "AWS::Partition",
+              },
+              ":iam::",
+              {
+                "Ref": "AWS::AccountId",
+              },
+              ":policy/proxyloom-boundary",
+            ],
+          ],
+        },
+        "Tags": [
+          {
+            "Key": "expires-at",
+            "Value": "2026-12-04T11:00:00Z",
+          },
+          {
+            "Key": "project",
+            "Value": "proxyloom",
+          },
+          {
+            "Key": "stage",
+            "Value": "demo",
+          },
+        ],
+      },
+      "Type": "AWS::IAM::Role",
+    },
+    "IngestApiFunctionServiceRoleDefaultPolicy40A15922": {
+      "Properties": {
+        "PolicyDocument": {
+          "Statement": [
+            {
+              "Action": [
+                "s3:PutObject",
+                "s3:PutObjectLegalHold",
+                "s3:PutObjectRetention",
+                "s3:PutObjectTagging",
+                "s3:PutObjectVersionTagging",
+                "s3:Abort*",
+              ],
+              "Effect": "Allow",
+              "Resource": {
+                "Fn::Join": [
+                  "",
+                  [
+                    {
+                      "Fn::GetAtt": [
+                        "RawBucket0C3EE094",
+                        "Arn",
+                      ],
+                    },
+                    "/raw/*",
+                  ],
+                ],
+              },
+            },
+            {
+              "Action": "events:PutEvents",
+              "Effect": "Allow",
+              "Resource": {
+                "Fn::GetAtt": [
+                  "BusEA82B648",
+                  "Arn",
+                ],
+              },
+            },
+            {
+              "Action": "ssm:GetParameter",
+              "Effect": "Allow",
+              "Resource": {
+                "Fn::Join": [
+                  "",
+                  [
+                    "arn:",
+                    {
+                      "Ref": "AWS::Partition",
+                    },
+                    ":ssm:eu-north-1:",
+                    {
+                      "Ref": "AWS::AccountId",
+                    },
+                    ":parameter/proxyloom/ingest-token",
+                  ],
+                ],
+              },
+            },
+          ],
+          "Version": "2012-10-17",
+        },
+        "PolicyName": "IngestApiFunctionServiceRoleDefaultPolicy40A15922",
+        "Roles": [
+          {
+            "Ref": "IngestApiFunctionServiceRole1A107A5F",
+          },
+        ],
+      },
+      "Type": "AWS::IAM::Policy",
+    },
+    "IngestApiFunctioninvokefunction2AB6C2AC": {
+      "Properties": {
+        "Action": "lambda:InvokeFunction",
+        "FunctionName": {
+          "Fn::GetAtt": [
+            "IngestApiFunction995B3B52",
+            "Arn",
+          ],
+        },
+        "InvokedViaFunctionUrl": true,
+        "Principal": "*",
+      },
+      "Type": "AWS::Lambda::Permission",
+    },
+    "IngestApiFunctioninvokefunctionurlBFE890E9": {
+      "Properties": {
+        "Action": "lambda:InvokeFunctionUrl",
+        "FunctionName": {
+          "Fn::GetAtt": [
+            "IngestApiFunction995B3B52",
+            "Arn",
+          ],
+        },
+        "FunctionUrlAuthType": "NONE",
+        "Principal": "*",
+      },
+      "Type": "AWS::Lambda::Permission",
+    },
+    "IngestApiLogsBE9EF41D": {
+      "DeletionPolicy": "Delete",
+      "Properties": {
+        "LogGroupName": "/proxyloom/proxyloom-demo/ingest",
+        "RetentionInDays": 1,
+        "Tags": [
+          {
+            "Key": "expires-at",
+            "Value": "2026-12-04T11:00:00Z",
+          },
+          {
+            "Key": "project",
+            "Value": "proxyloom",
+          },
+          {
+            "Key": "stage",
+            "Value": "demo",
+          },
+        ],
+      },
+      "Type": "AWS::Logs::LogGroup",
+      "UpdateReplacePolicy": "Delete",
+    },
+    "NetworkEndpointSecurityGroup6DEF6240": {
+      "Properties": {
+        "GroupDescription": "proxyloom interface endpoints: 443 from the VPC Lambda functions",
+        "SecurityGroupEgress": [
+          {
+            "CidrIp": "255.255.255.255/32",
+            "Description": "Disallow all traffic",
+            "FromPort": 252,
+            "IpProtocol": "icmp",
+            "ToPort": 86,
+          },
+        ],
+        "SecurityGroupIngress": [
+          {
+            "CidrIp": {
+              "Fn::GetAtt": [
+                "NetworkVpc7FB7348F",
+                "CidrBlock",
+              ],
+            },
+            "Description": {
+              "Fn::Join": [
+                "",
+                [
+                  "from ",
+                  {
+                    "Fn::GetAtt": [
+                      "NetworkVpc7FB7348F",
+                      "CidrBlock",
+                    ],
+                  },
+                  ":443",
+                ],
+              ],
+            },
+            "FromPort": 443,
+            "IpProtocol": "tcp",
+            "ToPort": 443,
+          },
+        ],
+        "Tags": [
+          {
+            "Key": "expires-at",
+            "Value": "2026-12-04T11:00:00Z",
+          },
+          {
+            "Key": "project",
+            "Value": "proxyloom",
+          },
+          {
+            "Key": "stage",
+            "Value": "demo",
+          },
+        ],
+        "VpcId": {
+          "Ref": "NetworkVpc7FB7348F",
+        },
+      },
+      "Type": "AWS::EC2::SecurityGroup",
+    },
+    "NetworkEndpointSecurityGroupfromproxyloomdemoNetworkFunctionSecurityGroupB5707166443AE773B9D": {
+      "Properties": {
+        "Description": "Lambda to the endpoints",
+        "FromPort": 443,
+        "GroupId": {
+          "Fn::GetAtt": [
+            "NetworkEndpointSecurityGroup6DEF6240",
+            "GroupId",
+          ],
+        },
+        "IpProtocol": "tcp",
+        "SourceSecurityGroupId": {
+          "Fn::GetAtt": [
+            "NetworkFunctionSecurityGroup04BC7CB9",
+            "GroupId",
+          ],
+        },
+        "ToPort": 443,
+      },
+      "Type": "AWS::EC2::SecurityGroupIngress",
+    },
+    "NetworkFunctionSecurityGroup04BC7CB9": {
+      "Properties": {
+        "GroupDescription": "proxyloom VPC Lambda functions: outbound to the database and the two endpoints only",
+        "Tags": [
+          {
+            "Key": "expires-at",
+            "Value": "2026-12-04T11:00:00Z",
+          },
+          {
+            "Key": "project",
+            "Value": "proxyloom",
+          },
+          {
+            "Key": "stage",
+            "Value": "demo",
+          },
+        ],
+        "VpcId": {
+          "Ref": "NetworkVpc7FB7348F",
+        },
+      },
+      "Type": "AWS::EC2::SecurityGroup",
+    },
+    "NetworkFunctionSecurityGrouptoproxyloomdemoDatabaseSecurityGroupFAF946125432237540B2": {
+      "Properties": {
+        "Description": "PostgreSQL",
+        "DestinationSecurityGroupId": {
+          "Fn::GetAtt": [
+            "DatabaseSecurityGroup5C91FDCB",
+            "GroupId",
+          ],
+        },
+        "FromPort": 5432,
+        "GroupId": {
+          "Fn::GetAtt": [
+            "NetworkFunctionSecurityGroup04BC7CB9",
+            "GroupId",
+          ],
+        },
+        "IpProtocol": "tcp",
+        "ToPort": 5432,
+      },
+      "Type": "AWS::EC2::SecurityGroupEgress",
+    },
+    "NetworkFunctionSecurityGrouptoproxyloomdemoNetworkEndpointSecurityGroup6822266B44364ED4581": {
+      "Properties": {
+        "Description": "the two endpoints",
+        "DestinationSecurityGroupId": {
+          "Fn::GetAtt": [
+            "NetworkEndpointSecurityGroup6DEF6240",
+            "GroupId",
+          ],
+        },
+        "FromPort": 443,
+        "GroupId": {
+          "Fn::GetAtt": [
+            "NetworkFunctionSecurityGroup04BC7CB9",
+            "GroupId",
+          ],
+        },
+        "IpProtocol": "tcp",
+        "ToPort": 443,
+      },
+      "Type": "AWS::EC2::SecurityGroupEgress",
+    },
+    "NetworkVpc7FB7348F": {
+      "Properties": {
+        "CidrBlock": "10.0.0.0/16",
+        "EnableDnsHostnames": true,
+        "EnableDnsSupport": true,
+        "InstanceTenancy": "default",
+        "Tags": [
+          {
+            "Key": "expires-at",
+            "Value": "2026-12-04T11:00:00Z",
+          },
+          {
+            "Key": "Name",
+            "Value": "proxyloom",
+          },
+          {
+            "Key": "project",
+            "Value": "proxyloom",
+          },
+          {
+            "Key": "stage",
+            "Value": "demo",
+          },
+        ],
+      },
+      "Type": "AWS::EC2::VPC",
+    },
+    "NetworkVpcEventsEndpoint4C61A836": {
+      "Properties": {
+        "PrivateDnsEnabled": true,
+        "SecurityGroupIds": [
+          {
+            "Fn::GetAtt": [
+              "NetworkEndpointSecurityGroup6DEF6240",
+              "GroupId",
+            ],
+          },
+        ],
+        "ServiceName": "com.amazonaws.eu-north-1.events",
+        "SubnetIds": [
+          {
+            "Ref": "NetworkVpcisolatedSubnet1Subnet188D06DD",
+          },
+        ],
+        "Tags": [
+          {
+            "Key": "expires-at",
+            "Value": "2026-12-04T11:00:00Z",
+          },
+          {
+            "Key": "Name",
+            "Value": "proxyloom",
+          },
+          {
+            "Key": "project",
+            "Value": "proxyloom",
+          },
+          {
+            "Key": "stage",
+            "Value": "demo",
+          },
+        ],
+        "VpcEndpointType": "Interface",
+        "VpcId": {
+          "Ref": "NetworkVpc7FB7348F",
+        },
+      },
+      "Type": "AWS::EC2::VPCEndpoint",
+    },
+    "NetworkVpcRestrictDefaultSecurityGroupCustomResource491E144D": {
+      "DeletionPolicy": "Delete",
+      "Properties": {
+        "Account": {
+          "Ref": "AWS::AccountId",
+        },
+        "DefaultSecurityGroupId": {
+          "Fn::GetAtt": [
+            "NetworkVpc7FB7348F",
+            "DefaultSecurityGroup",
+          ],
+        },
+        "ServiceToken": {
+          "Fn::GetAtt": [
+            "CustomVpcRestrictDefaultSGCustomResourceProviderHandlerDC833E5E",
+            "Arn",
+          ],
+        },
+      },
+      "Type": "Custom::VpcRestrictDefaultSG",
+      "UpdateReplacePolicy": "Delete",
+    },
+    "NetworkVpcSsmEndpointB5FBDFB0": {
+      "Properties": {
+        "PrivateDnsEnabled": true,
+        "SecurityGroupIds": [
+          {
+            "Fn::GetAtt": [
+              "NetworkEndpointSecurityGroup6DEF6240",
+              "GroupId",
+            ],
+          },
+        ],
+        "ServiceName": "com.amazonaws.eu-north-1.ssm",
+        "SubnetIds": [
+          {
+            "Ref": "NetworkVpcisolatedSubnet1Subnet188D06DD",
+          },
+        ],
+        "Tags": [
+          {
+            "Key": "expires-at",
+            "Value": "2026-12-04T11:00:00Z",
+          },
+          {
+            "Key": "Name",
+            "Value": "proxyloom",
+          },
+          {
+            "Key": "project",
+            "Value": "proxyloom",
+          },
+          {
+            "Key": "stage",
+            "Value": "demo",
+          },
+        ],
+        "VpcEndpointType": "Interface",
+        "VpcId": {
+          "Ref": "NetworkVpc7FB7348F",
+        },
+      },
+      "Type": "AWS::EC2::VPCEndpoint",
+    },
+    "NetworkVpcisolatedSubnet1RouteTable412ED87A": {
+      "Properties": {
+        "Tags": [
+          {
+            "Key": "expires-at",
+            "Value": "2026-12-04T11:00:00Z",
+          },
+          {
+            "Key": "Name",
+            "Value": "proxyloom-demo/Network/Vpc/isolatedSubnet1",
+          },
+          {
+            "Key": "project",
+            "Value": "proxyloom",
+          },
+          {
+            "Key": "stage",
+            "Value": "demo",
+          },
+        ],
+        "VpcId": {
+          "Ref": "NetworkVpc7FB7348F",
+        },
+      },
+      "Type": "AWS::EC2::RouteTable",
+    },
+    "NetworkVpcisolatedSubnet1RouteTableAssociation2AF38785": {
+      "Properties": {
+        "RouteTableId": {
+          "Ref": "NetworkVpcisolatedSubnet1RouteTable412ED87A",
+        },
+        "SubnetId": {
+          "Ref": "NetworkVpcisolatedSubnet1Subnet188D06DD",
+        },
+      },
+      "Type": "AWS::EC2::SubnetRouteTableAssociation",
+    },
+    "NetworkVpcisolatedSubnet1Subnet188D06DD": {
+      "Properties": {
+        "AvailabilityZone": {
+          "Fn::Select": [
+            0,
+            {
+              "Fn::GetAZs": "",
+            },
+          ],
+        },
+        "CidrBlock": "10.0.0.0/24",
+        "MapPublicIpOnLaunch": false,
+        "Tags": [
+          {
+            "Key": "aws-cdk:subnet-name",
+            "Value": "isolated",
+          },
+          {
+            "Key": "aws-cdk:subnet-type",
+            "Value": "Isolated",
+          },
+          {
+            "Key": "expires-at",
+            "Value": "2026-12-04T11:00:00Z",
+          },
+          {
+            "Key": "Name",
+            "Value": "proxyloom-demo/Network/Vpc/isolatedSubnet1",
+          },
+          {
+            "Key": "project",
+            "Value": "proxyloom",
+          },
+          {
+            "Key": "stage",
+            "Value": "demo",
+          },
+        ],
+        "VpcId": {
+          "Ref": "NetworkVpc7FB7348F",
+        },
+      },
+      "Type": "AWS::EC2::Subnet",
+    },
+    "NetworkVpcisolatedSubnet2RouteTableAssociationD39A14F4": {
+      "Properties": {
+        "RouteTableId": {
+          "Ref": "NetworkVpcisolatedSubnet2RouteTableDF72DDF9",
+        },
+        "SubnetId": {
+          "Ref": "NetworkVpcisolatedSubnet2Subnet811E27B8",
+        },
+      },
+      "Type": "AWS::EC2::SubnetRouteTableAssociation",
+    },
+    "NetworkVpcisolatedSubnet2RouteTableDF72DDF9": {
+      "Properties": {
+        "Tags": [
+          {
+            "Key": "expires-at",
+            "Value": "2026-12-04T11:00:00Z",
+          },
+          {
+            "Key": "Name",
+            "Value": "proxyloom-demo/Network/Vpc/isolatedSubnet2",
+          },
+          {
+            "Key": "project",
+            "Value": "proxyloom",
+          },
+          {
+            "Key": "stage",
+            "Value": "demo",
+          },
+        ],
+        "VpcId": {
+          "Ref": "NetworkVpc7FB7348F",
+        },
+      },
+      "Type": "AWS::EC2::RouteTable",
+    },
+    "NetworkVpcisolatedSubnet2Subnet811E27B8": {
+      "Properties": {
+        "AvailabilityZone": {
+          "Fn::Select": [
+            1,
+            {
+              "Fn::GetAZs": "",
+            },
+          ],
+        },
+        "CidrBlock": "10.0.1.0/24",
+        "MapPublicIpOnLaunch": false,
+        "Tags": [
+          {
+            "Key": "aws-cdk:subnet-name",
+            "Value": "isolated",
+          },
+          {
+            "Key": "aws-cdk:subnet-type",
+            "Value": "Isolated",
+          },
+          {
+            "Key": "expires-at",
+            "Value": "2026-12-04T11:00:00Z",
+          },
+          {
+            "Key": "Name",
+            "Value": "proxyloom-demo/Network/Vpc/isolatedSubnet2",
+          },
+          {
+            "Key": "project",
+            "Value": "proxyloom",
+          },
+          {
+            "Key": "stage",
+            "Value": "demo",
+          },
+        ],
+        "VpcId": {
+          "Ref": "NetworkVpc7FB7348F",
+        },
+      },
+      "Type": "AWS::EC2::Subnet",
+    },
+    "NormalizerDeadLetterQueueD0FAF6F0": {
+      "DeletionPolicy": "Delete",
+      "Properties": {
+        "MessageRetentionPeriod": 1209600,
+        "QueueName": "proxyloom-demo-ingested-dlq",
+        "Tags": [
+          {
+            "Key": "expires-at",
+            "Value": "2026-12-04T11:00:00Z",
+          },
+          {
+            "Key": "project",
+            "Value": "proxyloom",
+          },
+          {
+            "Key": "stage",
+            "Value": "demo",
+          },
+        ],
+      },
+      "Type": "AWS::SQS::Queue",
+      "UpdateReplacePolicy": "Delete",
+    },
+    "NormalizerDeadLetterQueuePolicy39FD4157": {
+      "Properties": {
+        "PolicyDocument": {
+          "Statement": [
+            {
+              "Action": "sqs:*",
+              "Condition": {
+                "Bool": {
+                  "aws:SecureTransport": "false",
+                },
+              },
+              "Effect": "Deny",
+              "Principal": {
+                "AWS": "*",
+              },
+              "Resource": {
+                "Fn::GetAtt": [
+                  "NormalizerDeadLetterQueueD0FAF6F0",
+                  "Arn",
+                ],
+              },
+            },
+          ],
+          "Version": "2012-10-17",
+        },
+        "Queues": [
+          {
+            "Ref": "NormalizerDeadLetterQueueD0FAF6F0",
+          },
+        ],
+      },
+      "Type": "AWS::SQS::QueuePolicy",
+    },
+    "NormalizerFunction229BE1BC": {
+      "DependsOn": [
+        "NetworkVpcisolatedSubnet1RouteTableAssociation2AF38785",
+        "NormalizerFunctionServiceRoleDefaultPolicyC1C26B14",
+        "NormalizerFunctionServiceRoleD293D4FC",
+      ],
+      "Properties": {
+        "Code": {
+          "ImageUri": {
+            "Fn::Join": [
+              "",
+              [
+                {
+                  "Ref": "AWS::AccountId",
+                },
+                ".dkr.ecr.eu-north-1.",
+                {
+                  "Ref": "AWS::URLSuffix",
+                },
+                "/proxyloom/normalizer:0123456789abcdef0123456789abcdef01234567",
+              ],
+            ],
+          },
+        },
+        "Environment": {
+          "Variables": {
+            "DATABASE_PASSWORD_PARAMETER": "/proxyloom/database-password",
+            "DATABASE_URL": {
+              "Fn::Join": [
+                "",
+                [
+                  "postgresql://proxyloom@",
+                  {
+                    "Fn::GetAtt": [
+                      "DatabaseInstanceAA8A5FDE",
+                      "Endpoint.Address",
+                    ],
+                  },
+                  ":",
+                  {
+                    "Fn::GetAtt": [
+                      "DatabaseInstanceAA8A5FDE",
+                      "Endpoint.Port",
+                    ],
+                  },
+                  "/proxyloom?sslmode=verify-full&sslrootcert=/opt/rds-global-bundle.pem",
+                ],
+              ],
+            },
+            "EVENT_BUS_NAME": {
+              "Ref": "BusEA82B648",
+            },
+          },
+        },
+        "FunctionName": "proxyloom-demo-normalizer",
+        "LoggingConfig": {
+          "LogGroup": {
+            "Ref": "NormalizerLogs38E04532",
+          },
+        },
+        "MemorySize": 512,
+        "PackageType": "Image",
+        "Role": {
+          "Fn::GetAtt": [
+            "NormalizerFunctionServiceRoleD293D4FC",
+            "Arn",
+          ],
+        },
+        "Tags": [
+          {
+            "Key": "expires-at",
+            "Value": "2026-12-04T11:00:00Z",
+          },
+          {
+            "Key": "project",
+            "Value": "proxyloom",
+          },
+          {
+            "Key": "stage",
+            "Value": "demo",
+          },
+        ],
+        "Timeout": 60,
+        "VpcConfig": {
+          "SecurityGroupIds": [
+            {
+              "Fn::GetAtt": [
+                "NetworkFunctionSecurityGroup04BC7CB9",
+                "GroupId",
+              ],
+            },
+          ],
+          "SubnetIds": [
+            {
+              "Ref": "NetworkVpcisolatedSubnet1Subnet188D06DD",
+            },
+          ],
+        },
+      },
+      "Type": "AWS::Lambda::Function",
+    },
+    "NormalizerFunctionServiceRoleD293D4FC": {
+      "DependsOn": [
+        "NetworkVpcisolatedSubnet1RouteTableAssociation2AF38785",
+      ],
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Statement": [
+            {
+              "Action": "sts:AssumeRole",
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "lambda.amazonaws.com",
+              },
+            },
+          ],
+          "Version": "2012-10-17",
+        },
+        "ManagedPolicyArns": [
+          {
+            "Fn::Join": [
+              "",
+              [
+                "arn:",
+                {
+                  "Ref": "AWS::Partition",
+                },
+                ":iam::aws:policy/service-role/AWSLambdaBasicExecutionRole",
+              ],
+            ],
+          },
+          {
+            "Fn::Join": [
+              "",
+              [
+                "arn:",
+                {
+                  "Ref": "AWS::Partition",
+                },
+                ":iam::aws:policy/service-role/AWSLambdaVPCAccessExecutionRole",
+              ],
+            ],
+          },
+        ],
+        "PermissionsBoundary": {
+          "Fn::Join": [
+            "",
+            [
+              "arn:",
+              {
+                "Ref": "AWS::Partition",
+              },
+              ":iam::",
+              {
+                "Ref": "AWS::AccountId",
+              },
+              ":policy/proxyloom-boundary",
+            ],
+          ],
+        },
+        "Tags": [
+          {
+            "Key": "expires-at",
+            "Value": "2026-12-04T11:00:00Z",
+          },
+          {
+            "Key": "project",
+            "Value": "proxyloom",
+          },
+          {
+            "Key": "stage",
+            "Value": "demo",
+          },
+        ],
+      },
+      "Type": "AWS::IAM::Role",
+    },
+    "NormalizerFunctionServiceRoleDefaultPolicyC1C26B14": {
+      "DependsOn": [
+        "NetworkVpcisolatedSubnet1RouteTableAssociation2AF38785",
+      ],
+      "Properties": {
+        "PolicyDocument": {
+          "Statement": [
+            {
+              "Action": "ssm:GetParameter",
+              "Effect": "Allow",
+              "Resource": {
+                "Fn::Join": [
+                  "",
+                  [
+                    "arn:",
+                    {
+                      "Ref": "AWS::Partition",
+                    },
+                    ":ssm:eu-north-1:",
+                    {
+                      "Ref": "AWS::AccountId",
+                    },
+                    ":parameter/proxyloom/database-password",
+                  ],
+                ],
+              },
+            },
+            {
+              "Action": "events:PutEvents",
+              "Effect": "Allow",
+              "Resource": {
+                "Fn::GetAtt": [
+                  "BusEA82B648",
+                  "Arn",
+                ],
+              },
+            },
+            {
+              "Action": [
+                "sqs:ReceiveMessage",
+                "sqs:ChangeMessageVisibility",
+                "sqs:GetQueueUrl",
+                "sqs:DeleteMessage",
+                "sqs:GetQueueAttributes",
+              ],
+              "Effect": "Allow",
+              "Resource": {
+                "Fn::GetAtt": [
+                  "NormalizerQueue3D2577C9",
+                  "Arn",
+                ],
+              },
+            },
+          ],
+          "Version": "2012-10-17",
+        },
+        "PolicyName": "NormalizerFunctionServiceRoleDefaultPolicyC1C26B14",
+        "Roles": [
+          {
+            "Ref": "NormalizerFunctionServiceRoleD293D4FC",
+          },
+        ],
+      },
+      "Type": "AWS::IAM::Policy",
+    },
+    "NormalizerFunctionSqsEventSourceproxyloomdemoNormalizerQueue97103E7B22182E19": {
+      "DependsOn": [
+        "NetworkVpcisolatedSubnet1RouteTableAssociation2AF38785",
+      ],
+      "Properties": {
+        "BatchSize": 10,
+        "EventSourceArn": {
+          "Fn::GetAtt": [
+            "NormalizerQueue3D2577C9",
+            "Arn",
+          ],
+        },
+        "FunctionName": {
+          "Ref": "NormalizerFunction229BE1BC",
+        },
+        "FunctionResponseTypes": [
+          "ReportBatchItemFailures",
+        ],
+        "MaximumBatchingWindowInSeconds": 5,
+        "Tags": [
+          {
+            "Key": "expires-at",
+            "Value": "2026-12-04T11:00:00Z",
+          },
+          {
+            "Key": "project",
+            "Value": "proxyloom",
+          },
+          {
+            "Key": "stage",
+            "Value": "demo",
+          },
+        ],
+      },
+      "Type": "AWS::Lambda::EventSourceMapping",
+    },
+    "NormalizerIngestedRule1B426155": {
+      "Properties": {
+        "EventBusName": {
+          "Ref": "BusEA82B648",
+        },
+        "EventPattern": {
+          "source": [
+            "cz.espoem.proxyloom.ingest",
+          ],
+        },
+        "Name": "proxyloom-demo-ingested-to-queue",
+        "State": "ENABLED",
+        "Tags": [
+          {
+            "Key": "expires-at",
+            "Value": "2026-12-04T11:00:00Z",
+          },
+          {
+            "Key": "project",
+            "Value": "proxyloom",
+          },
+          {
+            "Key": "stage",
+            "Value": "demo",
+          },
+        ],
+        "Targets": [
+          {
+            "Arn": {
+              "Fn::GetAtt": [
+                "NormalizerQueue3D2577C9",
+                "Arn",
+              ],
+            },
+            "Id": "Target0",
+          },
+        ],
+      },
+      "Type": "AWS::Events::Rule",
+    },
+    "NormalizerLogs38E04532": {
+      "DeletionPolicy": "Delete",
+      "Properties": {
+        "LogGroupName": "/proxyloom/proxyloom-demo/normalizer",
+        "RetentionInDays": 1,
+        "Tags": [
+          {
+            "Key": "expires-at",
+            "Value": "2026-12-04T11:00:00Z",
+          },
+          {
+            "Key": "project",
+            "Value": "proxyloom",
+          },
+          {
+            "Key": "stage",
+            "Value": "demo",
+          },
+        ],
+      },
+      "Type": "AWS::Logs::LogGroup",
+      "UpdateReplacePolicy": "Delete",
+    },
+    "NormalizerMigrateFunction4B282D98": {
+      "DependsOn": [
+        "NetworkVpcisolatedSubnet1RouteTableAssociation2AF38785",
+        "NormalizerMigrateFunctionServiceRoleDefaultPolicy51A22645",
+        "NormalizerMigrateFunctionServiceRole6CD37E75",
+      ],
+      "Properties": {
+        "Code": {
+          "ImageUri": {
+            "Fn::Join": [
+              "",
+              [
+                {
+                  "Ref": "AWS::AccountId",
+                },
+                ".dkr.ecr.eu-north-1.",
+                {
+                  "Ref": "AWS::URLSuffix",
+                },
+                "/proxyloom/normalizer:0123456789abcdef0123456789abcdef01234567",
+              ],
+            ],
+          },
+        },
+        "Environment": {
+          "Variables": {
+            "DATABASE_PASSWORD_PARAMETER": "/proxyloom/database-password",
+            "DATABASE_URL": {
+              "Fn::Join": [
+                "",
+                [
+                  "postgresql://proxyloom@",
+                  {
+                    "Fn::GetAtt": [
+                      "DatabaseInstanceAA8A5FDE",
+                      "Endpoint.Address",
+                    ],
+                  },
+                  ":",
+                  {
+                    "Fn::GetAtt": [
+                      "DatabaseInstanceAA8A5FDE",
+                      "Endpoint.Port",
+                    ],
+                  },
+                  "/proxyloom?sslmode=verify-full&sslrootcert=/opt/rds-global-bundle.pem",
+                ],
+              ],
+            },
+          },
+        },
+        "FunctionName": "proxyloom-demo-migrate",
+        "ImageConfig": {
+          "Command": [
+            "proxyloom_normalizer.migrate.lambda_handler",
+          ],
+        },
+        "LoggingConfig": {
+          "LogGroup": {
+            "Ref": "NormalizerMigrateLogsAA76F9E5",
+          },
+        },
+        "MemorySize": 512,
+        "PackageType": "Image",
+        "Role": {
+          "Fn::GetAtt": [
+            "NormalizerMigrateFunctionServiceRole6CD37E75",
+            "Arn",
+          ],
+        },
+        "Tags": [
+          {
+            "Key": "expires-at",
+            "Value": "2026-12-04T11:00:00Z",
+          },
+          {
+            "Key": "project",
+            "Value": "proxyloom",
+          },
+          {
+            "Key": "stage",
+            "Value": "demo",
+          },
+        ],
+        "Timeout": 300,
+        "VpcConfig": {
+          "SecurityGroupIds": [
+            {
+              "Fn::GetAtt": [
+                "NetworkFunctionSecurityGroup04BC7CB9",
+                "GroupId",
+              ],
+            },
+          ],
+          "SubnetIds": [
+            {
+              "Ref": "NetworkVpcisolatedSubnet1Subnet188D06DD",
+            },
+          ],
+        },
+      },
+      "Type": "AWS::Lambda::Function",
+    },
+    "NormalizerMigrateFunctionServiceRole6CD37E75": {
+      "DependsOn": [
+        "NetworkVpcisolatedSubnet1RouteTableAssociation2AF38785",
+      ],
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Statement": [
+            {
+              "Action": "sts:AssumeRole",
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "lambda.amazonaws.com",
+              },
+            },
+          ],
+          "Version": "2012-10-17",
+        },
+        "ManagedPolicyArns": [
+          {
+            "Fn::Join": [
+              "",
+              [
+                "arn:",
+                {
+                  "Ref": "AWS::Partition",
+                },
+                ":iam::aws:policy/service-role/AWSLambdaBasicExecutionRole",
+              ],
+            ],
+          },
+          {
+            "Fn::Join": [
+              "",
+              [
+                "arn:",
+                {
+                  "Ref": "AWS::Partition",
+                },
+                ":iam::aws:policy/service-role/AWSLambdaVPCAccessExecutionRole",
+              ],
+            ],
+          },
+        ],
+        "PermissionsBoundary": {
+          "Fn::Join": [
+            "",
+            [
+              "arn:",
+              {
+                "Ref": "AWS::Partition",
+              },
+              ":iam::",
+              {
+                "Ref": "AWS::AccountId",
+              },
+              ":policy/proxyloom-boundary",
+            ],
+          ],
+        },
+        "Tags": [
+          {
+            "Key": "expires-at",
+            "Value": "2026-12-04T11:00:00Z",
+          },
+          {
+            "Key": "project",
+            "Value": "proxyloom",
+          },
+          {
+            "Key": "stage",
+            "Value": "demo",
+          },
+        ],
+      },
+      "Type": "AWS::IAM::Role",
+    },
+    "NormalizerMigrateFunctionServiceRoleDefaultPolicy51A22645": {
+      "DependsOn": [
+        "NetworkVpcisolatedSubnet1RouteTableAssociation2AF38785",
+      ],
+      "Properties": {
+        "PolicyDocument": {
+          "Statement": [
+            {
+              "Action": "ssm:GetParameter",
+              "Effect": "Allow",
+              "Resource": {
+                "Fn::Join": [
+                  "",
+                  [
+                    "arn:",
+                    {
+                      "Ref": "AWS::Partition",
+                    },
+                    ":ssm:eu-north-1:",
+                    {
+                      "Ref": "AWS::AccountId",
+                    },
+                    ":parameter/proxyloom/database-password",
+                  ],
+                ],
+              },
+            },
+          ],
+          "Version": "2012-10-17",
+        },
+        "PolicyName": "NormalizerMigrateFunctionServiceRoleDefaultPolicy51A22645",
+        "Roles": [
+          {
+            "Ref": "NormalizerMigrateFunctionServiceRole6CD37E75",
+          },
+        ],
+      },
+      "Type": "AWS::IAM::Policy",
+    },
+    "NormalizerMigrateLogsAA76F9E5": {
+      "DeletionPolicy": "Delete",
+      "Properties": {
+        "LogGroupName": "/proxyloom/proxyloom-demo/migrate",
+        "RetentionInDays": 1,
+        "Tags": [
+          {
+            "Key": "expires-at",
+            "Value": "2026-12-04T11:00:00Z",
+          },
+          {
+            "Key": "project",
+            "Value": "proxyloom",
+          },
+          {
+            "Key": "stage",
+            "Value": "demo",
+          },
+        ],
+      },
+      "Type": "AWS::Logs::LogGroup",
+      "UpdateReplacePolicy": "Delete",
+    },
+    "NormalizerQueue3D2577C9": {
+      "DeletionPolicy": "Delete",
+      "Properties": {
+        "QueueName": "proxyloom-demo-ingested",
+        "RedrivePolicy": {
+          "deadLetterTargetArn": {
+            "Fn::GetAtt": [
+              "NormalizerDeadLetterQueueD0FAF6F0",
+              "Arn",
+            ],
+          },
+          "maxReceiveCount": 3,
+        },
+        "Tags": [
+          {
+            "Key": "expires-at",
+            "Value": "2026-12-04T11:00:00Z",
+          },
+          {
+            "Key": "project",
+            "Value": "proxyloom",
+          },
+          {
+            "Key": "stage",
+            "Value": "demo",
+          },
+        ],
+        "VisibilityTimeout": 360,
+      },
+      "Type": "AWS::SQS::Queue",
+      "UpdateReplacePolicy": "Delete",
+    },
+    "NormalizerQueuePolicy61C786DA": {
+      "Properties": {
+        "PolicyDocument": {
+          "Statement": [
+            {
+              "Action": "sqs:*",
+              "Condition": {
+                "Bool": {
+                  "aws:SecureTransport": "false",
+                },
+              },
+              "Effect": "Deny",
+              "Principal": {
+                "AWS": "*",
+              },
+              "Resource": {
+                "Fn::GetAtt": [
+                  "NormalizerQueue3D2577C9",
+                  "Arn",
+                ],
+              },
+            },
+            {
+              "Action": [
+                "sqs:SendMessage",
+                "sqs:GetQueueAttributes",
+                "sqs:GetQueueUrl",
+              ],
+              "Condition": {
+                "ArnEquals": {
+                  "aws:SourceArn": {
+                    "Fn::GetAtt": [
+                      "NormalizerIngestedRule1B426155",
+                      "Arn",
+                    ],
+                  },
+                },
+              },
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "events.amazonaws.com",
+              },
+              "Resource": {
+                "Fn::GetAtt": [
+                  "NormalizerQueue3D2577C9",
+                  "Arn",
+                ],
+              },
+            },
+          ],
+          "Version": "2012-10-17",
+        },
+        "Queues": [
+          {
+            "Ref": "NormalizerQueue3D2577C9",
+          },
+        ],
+      },
+      "Type": "AWS::SQS::QueuePolicy",
+    },
+    "RawBucket0C3EE094": {
+      "DeletionPolicy": "Delete",
+      "Properties": {
+        "BucketEncryption": {
+          "ServerSideEncryptionConfiguration": [
+            {
+              "ServerSideEncryptionByDefault": {
+                "SSEAlgorithm": "AES256",
+              },
+            },
+          ],
+        },
+        "BucketName": {
+          "Fn::Join": [
+            "",
+            [
+              "proxyloom-demo-raw-",
+              {
+                "Ref": "AWS::AccountId",
+              },
+            ],
+          ],
+        },
+        "LifecycleConfiguration": {
+          "Rules": [
+            {
+              "AbortIncompleteMultipartUpload": {
+                "DaysAfterInitiation": 1,
+              },
+              "ExpirationInDays": 30,
+              "Prefix": "raw/",
+              "Status": "Enabled",
+            },
+          ],
+        },
+        "PublicAccessBlockConfiguration": {
+          "BlockPublicAcls": true,
+          "BlockPublicPolicy": true,
+          "IgnorePublicAcls": true,
+          "RestrictPublicBuckets": true,
+        },
+        "Tags": [
+          {
+            "Key": "aws-cdk:auto-delete-objects",
+            "Value": "true",
+          },
+          {
+            "Key": "expires-at",
+            "Value": "2026-12-04T11:00:00Z",
+          },
+          {
+            "Key": "project",
+            "Value": "proxyloom",
+          },
+          {
+            "Key": "stage",
+            "Value": "demo",
+          },
+        ],
+      },
+      "Type": "AWS::S3::Bucket",
+      "UpdateReplacePolicy": "Delete",
+    },
+    "RawBucketAutoDeleteObjectsCustomResource4CB74628": {
+      "DeletionPolicy": "Delete",
+      "DependsOn": [
+        "RawBucketPolicy61C50A52",
+      ],
+      "Properties": {
+        "BucketName": {
+          "Ref": "RawBucket0C3EE094",
+        },
+        "ServiceToken": {
+          "Fn::GetAtt": [
+            "CustomS3AutoDeleteObjectsCustomResourceProviderHandler9D90184F",
+            "Arn",
+          ],
+        },
+      },
+      "Type": "Custom::S3AutoDeleteObjects",
+      "UpdateReplacePolicy": "Delete",
+    },
+    "RawBucketPolicy61C50A52": {
+      "Properties": {
+        "Bucket": {
+          "Ref": "RawBucket0C3EE094",
+        },
+        "PolicyDocument": {
+          "Statement": [
+            {
+              "Action": "s3:*",
+              "Condition": {
+                "Bool": {
+                  "aws:SecureTransport": "false",
+                },
+              },
+              "Effect": "Deny",
+              "Principal": {
+                "AWS": "*",
+              },
+              "Resource": [
+                {
+                  "Fn::GetAtt": [
+                    "RawBucket0C3EE094",
+                    "Arn",
+                  ],
+                },
+                {
+                  "Fn::Join": [
+                    "",
+                    [
+                      {
+                        "Fn::GetAtt": [
+                          "RawBucket0C3EE094",
+                          "Arn",
+                        ],
+                      },
+                      "/*",
+                    ],
+                  ],
+                },
+              ],
+            },
+            {
+              "Action": [
+                "s3:PutBucketPolicy",
+                "s3:GetBucket*",
+                "s3:List*",
+                "s3:DeleteObject*",
+              ],
+              "Effect": "Allow",
+              "Principal": {
+                "AWS": {
+                  "Fn::GetAtt": [
+                    "CustomS3AutoDeleteObjectsCustomResourceProviderRole3B1BD092",
+                    "Arn",
+                  ],
+                },
+              },
+              "Resource": [
+                {
+                  "Fn::GetAtt": [
+                    "RawBucket0C3EE094",
+                    "Arn",
+                  ],
+                },
+                {
+                  "Fn::Join": [
+                    "",
+                    [
+                      {
+                        "Fn::GetAtt": [
+                          "RawBucket0C3EE094",
+                          "Arn",
+                        ],
+                      },
+                      "/*",
+                    ],
+                  ],
+                },
+              ],
+            },
+          ],
+          "Version": "2012-10-17",
+        },
+      },
+      "Type": "AWS::S3::BucketPolicy",
+    },
+    "UpsertedProbeQueue28A0912D": {
+      "DeletionPolicy": "Delete",
+      "Properties": {
+        "MessageRetentionPeriod": 86400,
+        "QueueName": "proxyloom-demo-upserted-probe",
+        "Tags": [
+          {
+            "Key": "expires-at",
+            "Value": "2026-12-04T11:00:00Z",
+          },
+          {
+            "Key": "project",
+            "Value": "proxyloom",
+          },
+          {
+            "Key": "stage",
+            "Value": "demo",
+          },
+        ],
+      },
+      "Type": "AWS::SQS::Queue",
+      "UpdateReplacePolicy": "Delete",
+    },
+    "UpsertedProbeQueuePolicyD723F1BF": {
+      "Properties": {
+        "PolicyDocument": {
+          "Statement": [
+            {
+              "Action": "sqs:*",
+              "Condition": {
+                "Bool": {
+                  "aws:SecureTransport": "false",
+                },
+              },
+              "Effect": "Deny",
+              "Principal": {
+                "AWS": "*",
+              },
+              "Resource": {
+                "Fn::GetAtt": [
+                  "UpsertedProbeQueue28A0912D",
+                  "Arn",
+                ],
+              },
+            },
+            {
+              "Action": [
+                "sqs:SendMessage",
+                "sqs:GetQueueAttributes",
+                "sqs:GetQueueUrl",
+              ],
+              "Condition": {
+                "ArnEquals": {
+                  "aws:SourceArn": {
+                    "Fn::GetAtt": [
+                      "UpsertedRuleD34CAA0F",
+                      "Arn",
+                    ],
+                  },
+                },
+              },
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "events.amazonaws.com",
+              },
+              "Resource": {
+                "Fn::GetAtt": [
+                  "UpsertedProbeQueue28A0912D",
+                  "Arn",
+                ],
+              },
+            },
+          ],
+          "Version": "2012-10-17",
+        },
+        "Queues": [
+          {
+            "Ref": "UpsertedProbeQueue28A0912D",
+          },
+        ],
+      },
+      "Type": "AWS::SQS::QueuePolicy",
+    },
+    "UpsertedRuleD34CAA0F": {
+      "Properties": {
+        "EventBusName": {
+          "Ref": "BusEA82B648",
+        },
+        "EventPattern": {
+          "detail-type": [
+            "cz.espoem.proxyloom.provider.upserted.v1",
+          ],
+        },
+        "Name": "proxyloom-demo-upserted",
+        "State": "ENABLED",
+        "Tags": [
+          {
+            "Key": "expires-at",
+            "Value": "2026-12-04T11:00:00Z",
+          },
+          {
+            "Key": "project",
+            "Value": "proxyloom",
+          },
+          {
+            "Key": "stage",
+            "Value": "demo",
+          },
+        ],
+        "Targets": [
+          {
+            "Arn": {
+              "Fn::GetAtt": [
+                "UpsertedProbeQueue28A0912D",
+                "Arn",
+              ],
+            },
+            "Id": "Target0",
+            "InputPath": "$.detail",
+          },
+          {
+            "Arn": "arn:aws:events:eu-north-1:111111111111:event-bus/teleward-demo",
+            "Id": "Target1",
+            "RoleArn": {
+              "Fn::GetAtt": [
+                "UpsertedRuleEventsRole44C298FA",
+                "Arn",
+              ],
+            },
+          },
+        ],
+      },
+      "Type": "AWS::Events::Rule",
+    },
+    "UpsertedRuleEventsRole44C298FA": {
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Statement": [
+            {
+              "Action": "sts:AssumeRole",
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "events.amazonaws.com",
+              },
+            },
+          ],
+          "Version": "2012-10-17",
+        },
+        "PermissionsBoundary": {
+          "Fn::Join": [
+            "",
+            [
+              "arn:",
+              {
+                "Ref": "AWS::Partition",
+              },
+              ":iam::",
+              {
+                "Ref": "AWS::AccountId",
+              },
+              ":policy/proxyloom-boundary",
+            ],
+          ],
+        },
+        "Tags": [
+          {
+            "Key": "expires-at",
+            "Value": "2026-12-04T11:00:00Z",
+          },
+          {
+            "Key": "project",
+            "Value": "proxyloom",
+          },
+          {
+            "Key": "stage",
+            "Value": "demo",
+          },
+        ],
+      },
+      "Type": "AWS::IAM::Role",
+    },
+    "UpsertedRuleEventsRoleDefaultPolicy6FC77E0D": {
+      "Properties": {
+        "PolicyDocument": {
+          "Statement": [
+            {
+              "Action": "events:PutEvents",
+              "Effect": "Allow",
+              "Resource": "arn:aws:events:eu-north-1:111111111111:event-bus/teleward-demo",
+            },
+          ],
+          "Version": "2012-10-17",
+        },
+        "PolicyName": "UpsertedRuleEventsRoleDefaultPolicy6FC77E0D",
+        "Roles": [
+          {
+            "Ref": "UpsertedRuleEventsRole44C298FA",
+          },
+        ],
+      },
+      "Type": "AWS::IAM::Policy",
+    },
+  },
+  "Rules": {
+    "CheckBootstrapVersion": {
+      "Assertions": [
+        {
+          "Assert": {
+            "Fn::Not": [
+              {
+                "Fn::Contains": [
+                  [
+                    "1",
+                    "2",
+                    "3",
+                    "4",
+                    "5",
+                  ],
+                  {
+                    "Ref": "BootstrapVersion",
+                  },
+                ],
+              },
+            ],
+          },
+          "AssertDescription": "CDK bootstrap stack version 6 required. Please run 'cdk bootstrap' with a recent version of the CDK CLI.",
+        },
+      ],
+    },
+  },
+}
+`;
