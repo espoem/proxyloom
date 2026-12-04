@@ -29,6 +29,9 @@ RUN uv sync --frozen --no-dev --no-editable --package proxyloom-normalizer
 FROM ${LAMBDA_PYTHON_IMAGE} AS runtime
 # Amazon RDS signs its server certificates with its own CA, which no public trust store holds. The bundle is pinned by
 # digest, so a changed file fails the build instead of changing what the connection trusts (refresh: docs/runbooks/production.md).
-ADD --checksum=sha256:90a6f1a7978a1b1b096dca6c57511ca48d3b8cf052f8e704baf358f34ea2f21b https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem /opt/rds-global-bundle.pem
+ADD --chmod=0644 --checksum=sha256:90a6f1a7978a1b1b096dca6c57511ca48d3b8cf052f8e704baf358f34ea2f21b https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem /opt/rds-global-bundle.pem
 COPY --from=build /opt/venv/lib/python3.15/site-packages ${LAMBDA_TASK_ROOT}
+RUN chmod -R a+rX "${LAMBDA_TASK_ROOT}"
+# Lambda runs the function as its own unprivileged user whatever USER says; the files above are world-readable for it.
+USER 1000
 CMD ["proxyloom_normalizer.handler.handler"]
