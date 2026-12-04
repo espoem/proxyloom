@@ -1,0 +1,55 @@
+# One migration Job per install or upgrade, not a step of every normalizer replica: the same advisory-locked
+# `python -m proxyloom_normalizer.migrate` the runbook runs. A pre-install hook, so `helm install --wait --wait-for-jobs`
+# blocks the rollout on it. It polls the database first: hooks are ordered, but a hook Deployment or StatefulSet is not
+# waited for.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "proxyloom.fullname" . }}-migrations
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "proxyloom.labels" . | nindent 4 }}
+    app.kubernetes.io/component: migrations
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "-5"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 3
+  template:
+    metadata:
+      labels:
+        {{- include "proxyloom.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: migrations
+    spec:
+      restartPolicy: OnFailure
+      # A pre-install hook runs before the chart's ServiceAccount exists.
+      serviceAccountName: default
+      automountServiceAccountToken: false
+      securityContext:
+        {{- include "proxyloom.podSecurityContext" (dict "uid" 10001) | nindent 8 }}
+      containers:
+        - name: migrations
+          image: {{ .Values.images.normalizer }}
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          securityContext:
+            {{- include "proxyloom.containerSecurityContext" . | nindent 12 }}
+          command:
+            - python
+            - -c
+            - |
+              import time
+              from proxyloom_normalizer.db import connect
+              from proxyloom_normalizer.migrate import main
+              from proxyloom_normalizer.settings import get_settings
+              for _ in range(60):
+                  try:
+                      connect(get_settings()).close()
+                      break
+                  except Exception:
+                      time.sleep(1)
+              main()
+          env:
+            {{- include "proxyloom.databaseUrlEnv" . | nindent 12 }}
+          resources:
+            {{- toYaml .Values.resources.job | nindent 12 }}

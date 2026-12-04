@@ -1,0 +1,553 @@
+{{- if .Values.local.enabled }}
+# Dev-only Secrets. They exist only when the local profile is selected; their values are committed fakes.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ .Values.secretRefs.databaseUrl.name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "proxyloom.labels" . | nindent 4 }}
+  annotations:
+    {{- include "proxyloom.localHookAnnotations" . | nindent 4 }}
+type: Opaque
+stringData:
+  {{ .Values.secretRefs.databaseUrl.key }}: {{ required "local.devSecrets.databaseUrl is required" .Values.local.devSecrets.databaseUrl | quote }}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: proxyloom-postgres
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "proxyloom.labels" . | nindent 4 }}
+  annotations:
+    {{- include "proxyloom.localHookAnnotations" . | nindent 4 }}
+type: Opaque
+stringData:
+  POSTGRES_PASSWORD: {{ required "local.devSecrets.postgresPassword is required" .Values.local.devSecrets.postgresPassword | quote }}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ .Values.secretRefs.ingestToken.name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "proxyloom.labels" . | nindent 4 }}
+  annotations:
+    {{- include "proxyloom.localHookAnnotations" . | nindent 4 }}
+type: Opaque
+stringData:
+  {{ .Values.secretRefs.ingestToken.key }}: {{ required "local.devSecrets.ingestToken is required" .Values.local.devSecrets.ingestToken | quote }}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ .Values.secretRefs.aws.name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "proxyloom.labels" . | nindent 4 }}
+  annotations:
+    {{- include "proxyloom.localHookAnnotations" . | nindent 4 }}
+type: Opaque
+stringData:
+  {{ .Values.secretRefs.aws.accessKeyIdKey }}: {{ required "local.devSecrets.awsAccessKeyId is required" .Values.local.devSecrets.awsAccessKeyId | quote }}
+  {{ .Values.secretRefs.aws.secretAccessKeyKey }}: {{ required "local.devSecrets.awsSecretAccessKey is required" .Values.local.devSecrets.awsSecretAccessKey | quote }}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgres
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "proxyloom.labels" . | nindent 4 }}
+    app.kubernetes.io/component: postgres
+  annotations:
+    {{- include "proxyloom.localHookAnnotations" . | nindent 4 }}
+spec:
+  serviceName: postgres
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: postgres
+  template:
+    metadata:
+      labels:
+        {{- include "proxyloom.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: postgres
+    spec:
+      # Hook resources run before the chart's ServiceAccount is created.
+      serviceAccountName: default
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 70
+        runAsGroup: 70
+        fsGroup: 70
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: postgres
+          image: {{ .Values.images.postgres }}
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: false
+            capabilities:
+              drop:
+                - ALL
+          ports:
+            - name: postgres
+              containerPort: 5432
+              protocol: TCP
+          env:
+            - name: POSTGRES_DB
+              value: {{ .Values.local.postgres.database | quote }}
+            - name: POSTGRES_USER
+              value: {{ .Values.local.postgres.user | quote }}
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: proxyloom-postgres
+                  key: POSTGRES_PASSWORD
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          livenessProbe:
+            exec:
+              command: [pg_isready, -U, {{ .Values.local.postgres.user | quote }}, -d, {{ .Values.local.postgres.database | quote }}]
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 5
+          readinessProbe:
+            exec:
+              command: [pg_isready, -U, {{ .Values.local.postgres.user | quote }}, -d, {{ .Values.local.postgres.database | quote }}]
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 10
+          resources:
+            {{- toYaml .Values.resources.postgres | nindent 12 }}
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 1Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "proxyloom.labels" . | nindent 4 }}
+    app.kubernetes.io/component: postgres
+  annotations:
+    {{- include "proxyloom.localHookAnnotations" . | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/component: postgres
+  ports:
+    - name: postgres
+      port: 5432
+      targetPort: postgres
+      protocol: TCP
+---
+# floci emulates S3, SQS, EventBridge and SSM. proxyloom uses no Lambda emulation, so unlike teleward's chart this pod
+# needs neither the container engine socket nor a privileged container.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: floci
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "proxyloom.labels" . | nindent 4 }}
+    app.kubernetes.io/component: floci
+  annotations:
+    {{- include "proxyloom.localHookAnnotations" . | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "proxyloom.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: floci
+  template:
+    metadata:
+      labels:
+        {{- include "proxyloom.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: floci
+    spec:
+      serviceAccountName: default
+      automountServiceAccountToken: false
+      # Kubernetes otherwise injects FLOCI_PORT=tcp://..., which Quarkus reads as a numeric port.
+      enableServiceLinks: false
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: floci
+          image: {{ .Values.images.floci }}
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: false
+            capabilities:
+              drop:
+                - ALL
+          ports:
+            - name: aws
+              containerPort: 4566
+              protocol: TCP
+          env:
+            - name: AWS_DEFAULT_REGION
+              value: {{ .Values.config.awsRegion | quote }}
+          readinessProbe:
+            tcpSocket:
+              port: aws
+            initialDelaySeconds: 3
+            periodSeconds: 5
+            failureThreshold: 20
+          resources:
+            {{- toYaml .Values.resources.floci | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: floci
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "proxyloom.labels" . | nindent 4 }}
+    app.kubernetes.io/component: floci
+  annotations:
+    {{- include "proxyloom.localHookAnnotations" . | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/component: floci
+  ports:
+    - name: aws
+      port: 4566
+      targetPort: aws
+      protocol: TCP
+---
+# The AWS resources of the pipeline, created in floci once: the raw bucket, the ingest queue with its dead-letter queue,
+# the queue that stands in for teleward's provider.upserted consumer, and the two EventBridge rules. It refuses any
+# endpoint but the in-cluster floci, so it cannot touch real AWS.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: aws-bootstrap
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "proxyloom.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/hook: pre-install
+    helm.sh/hook-weight: "-8"
+    helm.sh/hook-delete-policy: before-hook-creation
+data:
+  bootstrap.sh: |
+    set -eu
+    case "${AWS_ENDPOINT_URL}" in
+      http://floci:4566) ;;
+      *) echo "refusing endpoint other than the in-cluster floci" >&2; exit 2 ;;
+    esac
+    # Never reuse real credentials: floci accepts any.
+    unset AWS_PROFILE AWS_SESSION_TOKEN
+    awsl() { aws --endpoint-url "${AWS_ENDPOINT_URL}" "$@"; }
+    n=0
+    until awsl sqs list-queues >/dev/null 2>&1; do
+      n=$((n + 1)); [ "$n" -lt 90 ] || { echo "floci did not become ready" >&2; exit 1; }
+      sleep 2
+    done
+    awsl s3api head-bucket --bucket "${S3_BUCKET}" >/dev/null 2>&1 || awsl s3api create-bucket --bucket "${S3_BUCKET}" \
+      --create-bucket-configuration "LocationConstraint=${AWS_DEFAULT_REGION}" >/dev/null
+    queue() { awsl sqs create-queue --queue-name "$1" "${@:2}" --query QueueUrl --output text; }
+    arn() { awsl sqs get-queue-attributes --queue-url "$1" --attribute-names QueueArn --query Attributes.QueueArn --output text; }
+    dlq_url=$(queue "${INGEST_QUEUE}-dlq")
+    redrive=$(printf '{"deadLetterTargetArn":"%s","maxReceiveCount":"3"}' "$(arn "${dlq_url}")")
+    ingest_url=$(queue "${INGEST_QUEUE}" --attributes "RedrivePolicy='${redrive}',VisibilityTimeout=30")
+    upserted_url=$(queue "${UPSERTED_QUEUE}")
+    route() {
+      name=$1; source=$2; target=$3
+      policy=$(printf '{"Version":"2012-10-17","Statement":[{"Sid":"allow-events","Effect":"Allow","Principal":{"Service":"events.amazonaws.com"},"Action":"sqs:SendMessage","Resource":"%s"}]}' "$(arn "${target}")")
+      awsl sqs set-queue-attributes --queue-url "${target}" --attributes "Policy='${policy}'" >/dev/null
+      awsl events put-rule --name "${name}" --event-bus-name "${EVENT_BUS}" --event-pattern "{\"source\":[\"${source}\"]}" >/dev/null
+      awsl events put-targets --rule "${name}" --event-bus-name "${EVENT_BUS}" --targets "[{\"Id\":\"1\",\"Arn\":\"$(arn "${target}")\"}]" >/dev/null
+    }
+    route proxyloom-ingest-to-sqs cz.espoem.proxyloom.ingest "${ingest_url}"
+    route proxyloom-upserted-to-sqs cz.espoem.proxyloom.normalizer "${upserted_url}"
+    echo "bootstrap complete"
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "proxyloom.fullname" . }}-aws-bootstrap
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "proxyloom.labels" . | nindent 4 }}
+    app.kubernetes.io/component: bootstrap
+  annotations:
+    helm.sh/hook: pre-install
+    helm.sh/hook-weight: "-5"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 3
+  template:
+    metadata:
+      labels:
+        {{- include "proxyloom.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: bootstrap
+    spec:
+      restartPolicy: OnFailure
+      serviceAccountName: default
+      automountServiceAccountToken: false
+      securityContext:
+        {{- include "proxyloom.podSecurityContext" (dict "uid" 10001) | nindent 8 }}
+      containers:
+        - name: bootstrap
+          image: {{ .Values.images.awsCli }}
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          securityContext:
+            {{- include "proxyloom.containerSecurityContext" . | nindent 12 }}
+          command: ["/bin/bash", "/scripts/bootstrap.sh"]
+          env:
+            - name: HOME
+              value: /tmp
+            - name: AWS_PAGER
+              value: ""
+            - name: S3_BUCKET
+              value: {{ .Values.config.s3Bucket | quote }}
+            - name: INGEST_QUEUE
+              value: {{ .Values.config.ingestQueueName | quote }}
+            - name: UPSERTED_QUEUE
+              value: {{ .Values.config.upsertedQueueName | quote }}
+            - name: EVENT_BUS
+              value: {{ .Values.config.eventBusName | quote }}
+            {{- include "proxyloom.awsEnv" . | nindent 12 }}
+          resources:
+            {{- toYaml .Values.resources.job | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: script
+              mountPath: /scripts
+              readOnly: true
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: script
+          configMap:
+            name: aws-bootstrap
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: valkey
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "proxyloom.labels" . | nindent 4 }}
+    app.kubernetes.io/component: valkey
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "proxyloom.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: valkey
+  template:
+    metadata:
+      labels:
+        {{- include "proxyloom.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: valkey
+    spec:
+      serviceAccountName: {{ include "proxyloom.serviceAccountName" . }}
+      securityContext:
+        {{- include "proxyloom.podSecurityContext" (dict "uid" 999) | nindent 8 }}
+      containers:
+        - name: valkey
+          image: {{ .Values.images.valkey }}
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          # The rate-limit state is rebuilt from traffic, so nothing is persisted.
+          args: ["--save", "", "--appendonly", "no"]
+          securityContext:
+            {{- include "proxyloom.containerSecurityContext" . | nindent 12 }}
+          ports:
+            - name: valkey
+              containerPort: 6379
+              protocol: TCP
+          readinessProbe:
+            tcpSocket:
+              port: valkey
+            periodSeconds: 5
+          resources:
+            {{- toYaml .Values.resources.valkey | nindent 12 }}
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: data
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: valkey
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "proxyloom.labels" . | nindent 4 }}
+    app.kubernetes.io/component: valkey
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/component: valkey
+  ports:
+    - name: valkey
+      port: 6379
+      targetPort: valkey
+      protocol: TCP
+---
+# The local upstream pool: one tinyproxy, as in compose.yaml. It resolves the fixture site by name.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: tinyproxy
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "proxyloom.labels" . | nindent 4 }}
+    app.kubernetes.io/component: tinyproxy
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "proxyloom.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: tinyproxy
+  template:
+    metadata:
+      labels:
+        {{- include "proxyloom.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: tinyproxy
+    spec:
+      serviceAccountName: {{ include "proxyloom.serviceAccountName" . }}
+      securityContext:
+        {{- include "proxyloom.podSecurityContext" (dict "uid" 57981) | nindent 8 }}
+      containers:
+        - name: tinyproxy
+          image: {{ .Values.images.tinyproxy }}
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            # tinyproxy writes its generated configuration under /etc/tinyproxy at start.
+            readOnlyRootFilesystem: false
+            capabilities:
+              drop:
+                - ALL
+          env:
+            - name: PORT
+              value: "8888"
+            - name: LOG_LEVEL
+              value: Info
+          ports:
+            - name: proxy
+              containerPort: 8888
+              protocol: TCP
+          readinessProbe:
+            tcpSocket:
+              port: proxy
+            periodSeconds: 5
+          resources:
+            {{- toYaml .Values.resources.tinyproxy | nindent 12 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: tinyproxy
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "proxyloom.labels" . | nindent 4 }}
+    app.kubernetes.io/component: tinyproxy
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/component: tinyproxy
+  ports:
+    - name: proxy
+      port: 8888
+      targetPort: proxy
+      protocol: TCP
+---
+# A static look-alike of NRPZS and EMA (apps/actor/fixtures): a crawl needs no outside network.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fixture
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "proxyloom.labels" . | nindent 4 }}
+    app.kubernetes.io/component: fixture
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "proxyloom.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: fixture
+  template:
+    metadata:
+      labels:
+        {{- include "proxyloom.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: fixture
+    spec:
+      serviceAccountName: {{ include "proxyloom.serviceAccountName" . }}
+      securityContext:
+        {{- include "proxyloom.podSecurityContext" (dict "uid" 1000) | nindent 8 }}
+      containers:
+        - name: fixture
+          image: {{ .Values.images.fixture }}
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          securityContext:
+            {{- include "proxyloom.containerSecurityContext" . | nindent 12 }}
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          readinessProbe:
+            httpGet:
+              path: /robots.txt
+              port: http
+            periodSeconds: 5
+          resources:
+            {{- toYaml .Values.resources.fixture | nindent 12 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: fixture
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "proxyloom.labels" . | nindent 4 }}
+    app.kubernetes.io/component: fixture
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/component: fixture
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+      protocol: TCP
+{{- end }}

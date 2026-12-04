@@ -1,0 +1,83 @@
+# The standalone rotator: a forward proxy with a GCRA limit per host, shared across Actor runs through Valkey.
+# On Apify the rotator runs inside the Actor process instead (ADR 4); this Deployment is the Kubernetes shape.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rotator
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "proxyloom.labels" . | nindent 4 }}
+    app.kubernetes.io/component: rotator
+spec:
+  replicas: {{ .Values.services.rotator.replicas }}
+  selector:
+    matchLabels:
+      {{- include "proxyloom.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: rotator
+  template:
+    metadata:
+      labels:
+        {{- include "proxyloom.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: rotator
+    spec:
+      serviceAccountName: {{ include "proxyloom.serviceAccountName" . }}
+      securityContext:
+        {{- include "proxyloom.podSecurityContext" (dict "uid" 1000) | nindent 8 }}
+      containers:
+        - name: rotator
+          image: {{ .Values.images.rotator }}
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          securityContext:
+            {{- include "proxyloom.containerSecurityContext" . | nindent 12 }}
+          ports:
+            - name: proxy
+              containerPort: {{ .Values.services.rotator.port }}
+              protocol: TCP
+          env:
+            - name: ROTATOR_HOST
+              value: 0.0.0.0
+            - name: ROTATOR_PORT
+              value: {{ .Values.services.rotator.port | quote }}
+            {{- if .Values.local.enabled }}
+            # The local pool and the fixture site live inside the cluster: tinyproxy resolves the names, so private
+            # targets are allowed. Never set this where the pool is public proxies.
+            - name: ROTATOR_UPSTREAMS
+              value: http://tinyproxy:8888
+            - name: ROTATOR_ALLOW_PRIVATE_TARGETS
+              value: "true"
+            - name: ROTATOR_VALKEY_URL
+              value: redis://valkey:6379
+            - name: ROTATOR_RATE
+              value: {{ .Values.actor.hostRates | quote }}
+            {{- end }}
+            {{- if .Values.config.otlpEndpoint }}
+            {{- include "proxyloom.otelEnv" (dict "root" . "service" "proxyloom-rotator") | nindent 12 }}
+            {{- else }}
+            # startNodeSdk would export to localhost:4318 by default; with no collector, export nothing.
+            - name: OTEL_SDK_DISABLED
+              value: "true"
+            {{- end }}
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: proxy
+            initialDelaySeconds: 5
+            periodSeconds: 15
+            timeoutSeconds: 5
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: proxy
+            initialDelaySeconds: 2
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 3
+          resources:
+            {{- toYaml .Values.resources.rotator | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}

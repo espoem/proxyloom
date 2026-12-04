@@ -2,6 +2,7 @@ packages:
   - apps/*
   - packages/*
   - packages/contracts/ts
+  - scripts
 
 # pnpm 12 runs no dependency build scripts unless listed here.
 allowBuilds:

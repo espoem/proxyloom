@@ -1,0 +1,48 @@
+# The normalizer as an SQS worker: the Lambda handler wrapped in a poll loop (apps/normalizer worker.py).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: normalizer
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "proxyloom.labels" . | nindent 4 }}
+    app.kubernetes.io/component: normalizer
+spec:
+  replicas: {{ .Values.services.normalizer.replicas }}
+  selector:
+    matchLabels:
+      {{- include "proxyloom.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: normalizer
+  template:
+    metadata:
+      labels:
+        {{- include "proxyloom.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: normalizer
+    spec:
+      serviceAccountName: {{ include "proxyloom.serviceAccountName" . }}
+      # The worker finishes its batch on SIGTERM and flushes its spans; the poll wait is 5 s.
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        {{- include "proxyloom.podSecurityContext" (dict "uid" 10001) | nindent 8 }}
+      containers:
+        - name: normalizer
+          image: {{ .Values.images.normalizer }}
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          securityContext:
+            {{- include "proxyloom.containerSecurityContext" . | nindent 12 }}
+          env:
+            - name: QUEUE_URL
+              value: {{ printf "%s/000000000000/%s" (.Values.config.awsEndpointUrl | trimSuffix "/") .Values.config.ingestQueueName | quote }}
+            - name: EVENT_BUS_NAME
+              value: {{ .Values.config.eventBusName | quote }}
+            {{- include "proxyloom.databaseUrlEnv" . | nindent 12 }}
+            {{- include "proxyloom.awsEnv" . | nindent 12 }}
+            {{- include "proxyloom.otelEnv" (dict "root" . "service" "proxyloom-normalizer") | nindent 12 }}
+          resources:
+            {{- toYaml .Values.resources.normalizer | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
