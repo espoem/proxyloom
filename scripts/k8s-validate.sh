@@ -38,14 +38,15 @@ for name in base local smoke; do
 	kubeconform -strict -summary -kubernetes-version 1.37.0 -schema-location "$schema_location" "${work}/${name}.yaml"
 done
 
-# Every image is :local or pinned by digest, and nothing is privileged or mounts a host path or the container socket.
+# Every image is :local or pinned by digest. Nothing is privileged, runs as root, adds a capability, has a writable
+# root filesystem, or mounts a host path or the container socket.
 for name in local smoke; do
 	if grep -E '^\s+image: ' "${work}/${name}.yaml" | grep -vE ':local$|@sha256:[0-9a-f]{64}$' | grep -q .; then
 		echo "FAIL: the ${name} render has an image that is neither :local nor pinned by digest:" >&2
 		grep -E '^\s+image: ' "${work}/${name}.yaml" | grep -vE ':local$|@sha256:[0-9a-f]{64}$' >&2
 		exit 1
 	fi
-	for needle in 'privileged: true' 'hostPath' 'hostNetwork: true' 'docker.sock'; do
+	for needle in 'privileged: true' 'hostPath' 'hostNetwork: true' 'docker.sock' 'runAsUser: 0' 'readOnlyRootFilesystem: false' 'add:'; do
 		if grep -qF "$needle" "${work}/${name}.yaml"; then
 			echo "FAIL: the ${name} render contains '${needle}'" >&2
 			exit 1

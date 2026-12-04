@@ -93,7 +93,7 @@ spec:
           imagePullPolicy: {{ .Values.imagePullPolicy }}
           securityContext:
             allowPrivilegeEscalation: false
-            readOnlyRootFilesystem: false
+            readOnlyRootFilesystem: true
             capabilities:
               drop:
                 - ALL
@@ -134,8 +134,13 @@ spec:
               mountPath: /var/lib/postgresql/data
             - name: tmp
               mountPath: /tmp
+            # The unix socket and the lock file of the server.
+            - name: run
+              mountPath: /var/run/postgresql
       volumes:
         - name: tmp
+          emptyDir: {}
+        - name: run
           emptyDir: {}
   volumeClaimTemplates:
     - metadata:
@@ -201,19 +206,18 @@ spec:
         - name: floci
           image: {{ .Values.images.floci }}
           imagePullPolicy: {{ .Values.imagePullPolicy }}
-          # The entrypoint chroots and switches groups before it starts the emulator, so it needs root and exactly the
-          # three capabilities for that. Nothing is privileged and nothing is mounted from the host.
+          # The image's entrypoint chroots only when it runs as root; any other uid starts the emulator directly. So the
+          # pod runs as uid 1001 in group 0 with every capability dropped and a read-only root filesystem. Nothing is
+          # privileged and nothing is mounted from the host.
           securityContext:
-            runAsUser: 0
+            runAsNonRoot: true
+            runAsUser: 1001
+            runAsGroup: 0
             allowPrivilegeEscalation: false
-            readOnlyRootFilesystem: false
+            readOnlyRootFilesystem: true
             capabilities:
               drop:
                 - ALL
-              add:
-                - SYS_CHROOT
-                - SETUID
-                - SETGID
           ports:
             - name: aws
               containerPort: 4566
@@ -232,9 +236,62 @@ spec:
           volumeMounts:
             - name: tmp
               mountPath: /tmp
+        # floci keeps its state in memory, so a restart of the emulator (an OOM kill, a node restart) loses the bucket,
+        # the queues and the rules. This sidecar re-runs the idempotent bootstrap against the emulator in the same pod
+        # (loopback, so no NetworkPolicy is involved), which restores them within one period.
+        - name: bootstrap-keeper
+          image: {{ .Values.images.awsCli }}
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          command:
+            - /bin/bash
+            - -c
+            - |
+              /bin/bash /scripts/bootstrap.sh
+              while true; do
+                sleep 15
+                /bin/bash /scripts/bootstrap.sh >/dev/null || echo "bootstrap re-run failed" >&2
+              done
+          env:
+            - name: HOME
+              value: /tmp
+            - name: AWS_PAGER
+              value: ""
+            - name: S3_BUCKET
+              value: {{ .Values.config.s3Bucket | quote }}
+            - name: INGEST_QUEUE
+              value: {{ .Values.config.ingestQueueName | quote }}
+            - name: UPSERTED_QUEUE
+              value: {{ .Values.config.upsertedQueueName | quote }}
+            - name: EVENT_BUS
+              value: {{ .Values.config.eventBusName | quote }}
+            - name: AWS_ENDPOINT_URL
+              value: http://127.0.0.1:4566
+            {{- include "proxyloom.awsCredentialsEnv" . | nindent 12 }}
+          resources:
+            {{- toYaml .Values.resources.job | nindent 12 }}
+          volumeMounts:
+            - name: bootstrap-tmp
+              mountPath: /tmp
+            - name: script
+              mountPath: /scripts
+              readOnly: true
       volumes:
         - name: tmp
           emptyDir: {}
+        - name: bootstrap-tmp
+          emptyDir: {}
+        - name: script
+          configMap:
+            name: aws-bootstrap
 ---
 apiVersion: v1
 kind: Service
@@ -274,7 +331,7 @@ data:
   bootstrap.sh: |
     set -eu
     case "${AWS_ENDPOINT_URL}" in
-      http://floci:4566) ;;
+      http://floci:4566 | http://127.0.0.1:4566) ;;
       *) echo "refusing endpoint other than the in-cluster floci" >&2; exit 2 ;;
     esac
     # Never reuse real credentials: floci accepts any.
@@ -461,14 +518,32 @@ spec:
       serviceAccountName: {{ include "proxyloom.serviceAccountName" . }}
       securityContext:
         {{- include "proxyloom.podSecurityContext" (dict "uid" 57981) | nindent 8 }}
+      initContainers:
+        # Kubernetes does not copy an image directory into an emptyDir the way a container engine does, and tinyproxy
+        # needs the default configuration the image keeps in /etc/tinyproxy and writes its generated one there. The
+        # image seeds the writable directory once.
+        - name: seed-config
+          image: {{ .Values.images.tinyproxy }}
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          command: ["sh", "-c", "cp -R /etc/tinyproxy/. /seed/"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          resources:
+            {{- toYaml .Values.resources.tinyproxy | nindent 12 }}
+          volumeMounts:
+            - name: config
+              mountPath: /seed
       containers:
         - name: tinyproxy
           image: {{ .Values.images.tinyproxy }}
           imagePullPolicy: {{ .Values.imagePullPolicy }}
           securityContext:
             allowPrivilegeEscalation: false
-            # tinyproxy writes its generated configuration under /etc/tinyproxy at start.
-            readOnlyRootFilesystem: false
+            readOnlyRootFilesystem: true
             capabilities:
               drop:
                 - ALL
@@ -487,6 +562,17 @@ spec:
             periodSeconds: 5
           resources:
             {{- toYaml .Values.resources.tinyproxy | nindent 12 }}
+          volumeMounts:
+            # tinyproxy writes its generated configuration here at start.
+            - name: config
+              mountPath: /etc/tinyproxy
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: config
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}
 ---
 apiVersion: v1
 kind: Service

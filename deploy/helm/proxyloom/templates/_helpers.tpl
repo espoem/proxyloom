@@ -61,15 +61,11 @@ capabilities:
 {{- end -}}
 
 {{/* Credentials and endpoint for the AWS SDK. The local profile points them at floci, which accepts any pair. */}}
-{{- define "proxyloom.awsEnv" -}}
+{{- define "proxyloom.awsCredentialsEnv" -}}
 - name: AWS_REGION
   value: {{ .Values.config.awsRegion | quote }}
 - name: AWS_DEFAULT_REGION
   value: {{ .Values.config.awsRegion | quote }}
-{{- if .Values.config.awsEndpointUrl }}
-- name: AWS_ENDPOINT_URL
-  value: {{ .Values.config.awsEndpointUrl | quote }}
-{{- end }}
 - name: AWS_ACCESS_KEY_ID
   valueFrom:
     secretKeyRef:
@@ -80,6 +76,14 @@ capabilities:
     secretKeyRef:
       name: {{ .Values.secretRefs.aws.name }}
       key: {{ .Values.secretRefs.aws.secretAccessKeyKey }}
+{{- end -}}
+
+{{- define "proxyloom.awsEnv" -}}
+{{- if .Values.config.awsEndpointUrl }}
+- name: AWS_ENDPOINT_URL
+  value: {{ .Values.config.awsEndpointUrl | quote }}
+{{- end }}
+{{ include "proxyloom.awsCredentialsEnv" . }}
 {{- end -}}
 
 {{/* OTLP export only when a collector is configured; without one nothing is exported (ADR 8). */}}
