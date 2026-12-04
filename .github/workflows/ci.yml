@@ -184,6 +184,38 @@ jobs:
         if: failure()
         run: docker logs floci
 
+  teardown-floci:
+    name: teardown script against floci (Docker)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        with:
+          cache: true
+      - name: Cache pnpm store
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.local/share/pnpm/store
+          key: pnpm-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: pnpm-${{ runner.os }}-
+      - name: Install the script dependencies
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          pnpm_config__auth: '{"https://npm.pkg.github.com":{"@espoem":{"authToken":"${NODE_AUTH_TOKEN}"}}}'
+        run: pnpm install --frozen-lockfile --filter @proxyloom/scripts...
+      - name: Start floci
+        run: docker run -d --name floci -p 127.0.0.1:4566:4566 -p 127.0.0.1:7001-7010:7001-7010 -u root --security-opt label=disable -v /var/run/docker.sock:/var/run/docker.sock docker.io/floci/floci:2.5.0
+      - name: Teardown dry, real, concurrent, orphan and remote-refused (docs/adr/0009)
+        run: scripts/aws-teardown-floci.sh
+      - name: floci logs
+        if: failure()
+        run: docker logs floci
+
   actor-integration:
     name: actor integration (Docker)
     runs-on: ubuntu-latest
@@ -245,3 +277,7 @@ jobs:
           curl --retry 10 --retry-connrefused --retry-all-errors --retry-delay 1 -fsS http://127.0.0.1:18080/health
           test "$(docker exec ingest-smoke id -u)" != 0
           docker rm -f ingest-smoke
+      - name: Normalizer Lambda image holds the migrations, the handlers and the RDS CA bundle
+        run: |
+          docker build -f apps/normalizer/Dockerfile -t proxyloom-normalizer:ci .
+          scripts/image-layout-check.sh proxyloom-normalizer:ci

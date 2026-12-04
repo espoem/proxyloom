@@ -21,3 +21,6 @@ __pycache__/
 !mise.local.toml.example
 test-output/
 .mypy_cache/
+cdk.out/
+iam-documents/
+.build/

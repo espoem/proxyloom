@@ -102,6 +102,19 @@ describe('ingest-api', () => {
 		template.resourceCountIs('AWS::ApiGatewayV2::Api', 0);
 	});
 
+	it('lets the public invoke the URL: both permissions Lambda now requires for AuthType NONE', () => {
+		template.hasResourceProperties('AWS::Lambda::Permission', {
+			Action: 'lambda:InvokeFunctionUrl',
+			FunctionUrlAuthType: 'NONE',
+			Principal: '*',
+		});
+		template.hasResourceProperties('AWS::Lambda::Permission', {
+			Action: 'lambda:InvokeFunction',
+			InvokedViaFunctionUrl: true,
+			Principal: '*',
+		});
+	});
+
 	it('may write only raw/ in the bucket and read only its token parameter', () => {
 		const statements = JSON.stringify(
 			Object.entries(template.findResources('AWS::IAM::Policy'))
