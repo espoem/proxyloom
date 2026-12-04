@@ -91,3 +91,62 @@ def test_the_queue_url_is_validated(queue_url: str) -> None:
 def test_the_wait_is_bounded_by_sqs(wait: int) -> None:
 	with pytest.raises(ValidationError):
 		worker.WorkerSettings(queue_url="http://q/1", worker_wait_seconds=wait)
+
+
+def test_a_failed_delete_is_logged_and_counted(monkeypatch: pytest.MonkeyPatch) -> None:
+	from opentelemetry.sdk.metrics.export import InMemoryMetricReader
+
+	from proxyloom_runtime.telemetry import build_meter_provider
+
+	reader = InMemoryMetricReader()
+	provider = build_meter_provider("test", reader)
+	counter = provider.get_meter("test").create_counter("proxyloom.worker.delete_failures")
+	sqs = MagicMock()
+	sqs.receive_message.return_value = {"Messages": [_message("a"), _message("b")]}
+	sqs.delete_message_batch.return_value = {"Failed": [{"Id": "1", "Code": "InternalError"}]}
+	monkeypatch.setattr(handler, "process_event", lambda *_: {"batchItemFailures": []})
+	assert worker.poll_once(Settings(), "http://q/1", sqs, MagicMock(), 0, counter) == 2
+	metrics = reader.get_metrics_data()
+	assert metrics is not None
+	points = [
+		point.value  # type: ignore[union-attr]
+		for resource in metrics.resource_metrics
+		for scope in resource.scope_metrics
+		for metric in scope.metrics
+		for point in metric.data.data_points
+	]
+	assert points == [1]
+
+
+def test_sigterm_ends_the_worker_while_the_endpoint_black_holes_the_receive() -> None:
+	"""A socket that accepts connections and never answers: the bounded client must give the loop back."""
+	import socket
+	import time
+
+	import boto3  # type: ignore[import-untyped]
+
+	listener = socket.socket()
+	listener.bind(("127.0.0.1", 0))
+	listener.listen(16)
+	try:
+		url = f"http://127.0.0.1:{listener.getsockname()[1]}/000000000000/q"
+		settings = worker.WorkerSettings(queue_url=url, worker_wait_seconds=0)
+		sqs = boto3.client(
+			"sqs",
+			region_name="eu-north-1",
+			endpoint_url=f"http://127.0.0.1:{listener.getsockname()[1]}",
+			aws_access_key_id="test",
+			aws_secret_access_key="test",
+			config=settings.client_config(),
+		)
+		stop = threading.Event()
+		thread = threading.Thread(target=worker.run, args=(Settings(), settings, sqs, MagicMock(), stop), daemon=True)
+		thread.start()
+		time.sleep(0.5)  # the receive is now stalled on the silent socket
+		stop.set()
+		started = time.monotonic()
+		thread.join(timeout=10)
+		assert not thread.is_alive(), "the worker did not stop with a stalled receive"
+		assert time.monotonic() - started < 8
+	finally:
+		listener.close()
