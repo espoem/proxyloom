@@ -1,0 +1,257 @@
+name: deploy
+
+# Deploys a disposable copy of proxyloom to AWS (eu-north-1) for 1 to 4 hours, proves it with the post-deploy smoke
+# steps, and leaves it to the hourly teardown (teardown.yml), which removes it within an hour after `expires-at`, or to
+# an explicit teardown run. GitHub cannot start a run at a chosen time, so the hourly schedule is the delayed trigger.
+# The `armed` job refuses to start anything unless the teardown is in place (variable, role, enabled workflow, and a
+# successful teardown run in the last three hours). The session lasts an hour, so it is renewed before every long phase.
+# Runs from `main` only, and needs owner approval of the `production` environment. Runbook: docs/runbooks/production.md. Decision: docs/adr/0009-aws-and-apify-deploy.md.
+on:
+  workflow_dispatch:
+    inputs:
+      ttl_hours:
+        description: "Hours the deployment may live (written as the expires-at tag; the hourly teardown removes it within an hour after)"
+        type: choice
+        options: ["1", "2", "3", "4"]
+        default: "1"
+
+permissions: {}
+
+concurrency:
+  # One deployment of the one stack at a time; a second run waits instead of racing the first.
+  group: deploy-production
+  cancel-in-progress: false
+
+env:
+  DO_NOT_TRACK: "1"
+  DISABLE_TELEMETRY: "1"
+  NX_NO_CLOUD: "true"
+  # The account has one region. The credentials step, the CDK app and the scripts each refuse another.
+  AWS_REGION: eu-north-1
+  AWS_DEFAULT_REGION: eu-north-1
+  STAGE: demo
+  STACK: proxyloom-demo
+  # Optional: a teleward event bus that gets a copy of provider.upserted (docs/adr/0009). Empty: nothing is forwarded.
+  FORWARD_BUS_ARN: ${{ vars.TELEWARD_EVENT_BUS_ARN }}
+
+jobs:
+  armed:
+    name: the teardown is armed
+    # Nothing is created before this passes: a deployment nobody tears down costs about 0.04 USD an hour until someone looks.
+    if: ${{ github.repository == 'espoem/proxyloom' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read # the state of teardown.yml and its latest runs
+    steps:
+      - name: Check the teardown variable, the workflow and its heartbeat
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TEARDOWN_ROLE_ARN: ${{ vars.AWS_TEARDOWN_ROLE_ARN }}
+        run: |
+          if [[ ! "${TEARDOWN_ROLE_ARN}" =~ ^arn:aws:iam::[0-9]{12}:role/proxyloom-github-teardown$ ]]; then
+            echo "The repository variable AWS_TEARDOWN_ROLE_ARN is not set to the teardown role: nothing would remove this deployment (runbook step 5)." >&2
+            exit 1
+          fi
+          state="$(gh api "repos/${REPO}/actions/workflows/teardown.yml" --jq .state)"
+          if [[ "${state}" != "active" ]]; then
+            echo "teardown.yml is '${state}' on ${REPO}: enable it, or GitHub never starts the hourly run." >&2
+            exit 1
+          fi
+          # A run counts only when its `teardown` job itself succeeded: that job runs in the production-teardown environment and
+          # assumes the teardown role, so it proves the environment, the role and its trust. A run whose job was skipped (no
+          # variable, a deploy in progress) is not a heartbeat.
+          proven=""
+          while read -r id created; do
+            if (( $(date +%s) - $(date -d "${created}" +%s) > 10800 )); then break; fi
+            conclusion="$(gh api "repos/${REPO}/actions/runs/${id}/jobs" --jq '[.jobs[] | select(.name == "teardown") | .conclusion] | first // ""')"
+            if [[ "${conclusion}" == "success" ]]; then proven="${created}"; break; fi
+          done < <(gh run list --repo "${REPO}" --workflow teardown.yml --branch main --status success --limit 5 --json databaseId,createdAt --jq '.[] | "\(.databaseId) \(.createdAt)"')
+          if [[ -z "${proven}" ]]; then
+            echo "No teardown run in the last 3 hours whose teardown job succeeded (it assumes the teardown role in the production-teardown environment). If the first run cannot assume the role, check the role's trust conditions (sub, ref, job_workflow_ref); nothing has been created yet. Run it once by hand:" >&2
+            echo "  gh workflow run teardown.yml --ref main -f dry_run=true" >&2
+            exit 1
+          fi
+          echo "The teardown is armed (last proof ${proven})."
+
+  deploy:
+    needs: armed
+    name: deploy and smoke
+    # A fork has no role and no environment; the check keeps a copy of this workflow from even starting. Only `main` may
+    # deploy: a branch could carry a changed workflow, script or CDK app (the environment's branch policy says the same).
+    if: ${{ github.repository == 'espoem/proxyloom' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    environment: production
+    permissions:
+      contents: read # checkout
+      packages: read # fetch @espoem packages
+      id-token: write # the OIDC token the role is assumed with
+    steps:
+      - name: Validate ttl_hours
+        env:
+          TTL_HOURS: ${{ inputs.ttl_hours }}
+        run: |
+          if [[ ! "${TTL_HOURS}" =~ ^[1-4]$ ]]; then
+            echo "ttl_hours must be 1, 2, 3 or 4, got '${TTL_HOURS}'" >&2
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        with:
+          cache: true
+      - name: Cache pnpm store
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.local/share/pnpm/store
+          key: pnpm-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: pnpm-${{ runner.os }}-
+      - name: Install dependencies
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          pnpm_config__auth: '{"https://npm.pkg.github.com":{"@espoem":{"authToken":"${NODE_AUTH_TOKEN}"}}}'
+        run: pnpm install --frozen-lockfile
+      - name: Assume the deploy role (GitHub OIDC)
+        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: eu-north-1
+          role-duration-seconds: 3600
+          role-session-name: proxyloom-deploy
+      - name: Show who and where, and that the teardown role exists
+        run: |
+          aws sts get-caller-identity --query Arn --output text
+          [[ "$(aws configure get region || echo "${AWS_REGION}")" == "eu-north-1" ]]
+          aws iam get-role --role-name proxyloom-github-teardown --query Role.Arn --output text
+      - name: Check the secret parameters exist (names only, never values)
+        run: |
+          have="$(aws ssm describe-parameters --parameter-filters 'Key=Name,Option=BeginsWith,Values=/proxyloom/' --query 'Parameters[].Name' --output text)"
+          for name in database-password ingest-token; do
+            if [[ ! " ${have//$'\t'/ } " == *" /proxyloom/${name} "* ]]; then
+              echo "SSM parameter /proxyloom/${name} is missing: create it with the host-side command in docs/runbooks/production.md" >&2
+              exit 1
+            fi
+          done
+      # The Actor is built first: a build that fails costs nothing in AWS, and nothing has been created yet.
+      - name: Build the Actor bundle (the platform never uploads node_modules)
+        run: scripts/actor-platform-bundle.sh
+      - name: Push the Actor to Apify and build it
+        id: actor
+        uses: apify/push-actor-action@5cc259c1492e59394a1e3db984b966e16a3d026c # v1.1.4
+        with:
+          token: ${{ secrets.APIFY_TOKEN }}
+          working-directory: tmp/actor-platform
+      - name: The Actor build succeeded
+        env:
+          BUILD_STATUS: ${{ steps.actor.outputs.build-status }}
+        run: |
+          [[ "${BUILD_STATUS}" == "SUCCEEDED" ]] || { echo "The Actor build ended as '${BUILD_STATUS}'" >&2; exit 1; }
+      - name: Deploy the registry stack
+        env:
+          TTL_HOURS: ${{ inputs.ttl_hours }}
+        run: pnpm -C infra/cdk exec cdk deploy "${STACK}-registry" --require-approval never --no-version-reporting --no-notices -c stage="${STAGE}" -c ttlHours="${TTL_HOURS}" -c graceHours=2
+      - name: Renew the AWS session (before the images)
+        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: eu-north-1
+          role-duration-seconds: 3600
+          role-session-name: proxyloom-deploy
+      - name: Build and push the images
+        run: |
+          account="$(aws sts get-caller-identity --query Account --output text)"
+          registry="${account}.dkr.ecr.${AWS_REGION}.amazonaws.com"
+          aws ecr get-login-password | docker login --username AWS --password-stdin "${registry}"
+          for service in ingest normalizer; do
+            image="${registry}/proxyloom/${service}:${GITHUB_SHA}"
+            # Tags are immutable: a rerun of the same commit reuses the image it already pushed.
+            if aws ecr describe-images --repository-name "proxyloom/${service}" --image-ids "imageTag=${GITHUB_SHA}" >/dev/null 2>&1; then
+              echo "${service}: ${GITHUB_SHA} is already in the registry"
+              continue
+            fi
+            # Lambda cannot run an image index: no provenance or SBOM attestation next to the image.
+            docker buildx build --platform linux/amd64 --provenance=false --sbom=false --load -f "apps/${service}/Dockerfile" -t "${image}" .
+            docker push "${image}"
+          done
+      - name: Renew the AWS session (before the deploy)
+        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: eu-north-1
+          role-duration-seconds: 3600
+          role-session-name: proxyloom-deploy
+      # `graceHours=2` keeps expires-at ahead of the deploy itself; the last pass drops it, so the ttl counts from completion.
+      - name: Deploy the stack
+        env:
+          TTL_HOURS: ${{ inputs.ttl_hours }}
+        run: |
+          pnpm -C infra/cdk exec cdk deploy "${STACK}" --require-approval never --no-version-reporting --no-notices \
+            -c stage="${STAGE}" -c ttlHours="${TTL_HOURS}" -c graceHours=2 -c imageTag="${GITHUB_SHA}" ${FORWARD_BUS_ARN:+-c forwardBusArn="${FORWARD_BUS_ARN}"}
+      - name: Renew the AWS session (before the migrations)
+        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: eu-north-1
+          role-duration-seconds: 3600
+          role-session-name: proxyloom-deploy
+      - name: Migrate the database (a Lambda in the VPC runs the migrations)
+        run: node scripts/aws-smoke.ts migrate --stack "${STACK}"
+      - name: Renew the AWS session (before the smoke)
+        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: eu-north-1
+          role-duration-seconds: 3600
+          role-session-name: proxyloom-deploy
+      - name: Smoke - ingest, raw payload in S3, provider.upserted from the normalizer
+        run: node scripts/aws-smoke.ts ingest --stack "${STACK}"
+      - name: Run the Actor once on the platform, on a tiny allowlist
+        env:
+          APIFY_TOKEN: ${{ secrets.APIFY_TOKEN }}
+          ACTOR_START_URL: ${{ vars.ACTOR_START_URL }}
+        run: |
+          out() { aws cloudformation describe-stacks --stack-name "${STACK}" --query "Stacks[0].Outputs[?OutputKey=='$1'].OutputValue" --output text; }
+          INGEST_URL="$(out IngestUrl)"
+          INGEST_TOKEN="$(aws ssm get-parameter --name /proxyloom/ingest-token --with-decryption --query Parameter.Value --output text)"
+          echo "::add-mask::${INGEST_TOKEN}"
+          export INGEST_URL INGEST_TOKEN
+          node scripts/apify-run.ts
+      - name: Renew the AWS session (before the last pass)
+        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: eu-north-1
+          role-duration-seconds: 3600
+          role-session-name: proxyloom-deploy
+      # The clock starts here: a deployment that got this far lives `ttl_hours` from now, not from the first pass.
+      - name: Start the clock (last pass, no grace)
+        env:
+          TTL_HOURS: ${{ inputs.ttl_hours }}
+        run: |
+          # Both stacks, so the registry and the application expire together.
+          pnpm -C infra/cdk exec cdk deploy "${STACK}-registry" "${STACK}" --require-approval never --no-version-reporting --no-notices \
+            -c stage="${STAGE}" -c ttlHours="${TTL_HOURS}" -c imageTag="${GITHUB_SHA}" ${FORWARD_BUS_ARN:+-c forwardBusArn="${FORWARD_BUS_ARN}"}
+      - name: Job summary
+        if: ${{ always() }}
+        env:
+          TTL_HOURS: ${{ inputs.ttl_hours }}
+        run: |
+          {
+            echo "## proxyloom on AWS (eu-north-1)"
+            echo
+            echo "Stack \`${STACK}\`, commit \`${GITHUB_SHA}\`, expires ${TTL_HOURS} h after this run ended; the hourly teardown removes it within an hour after that, plus the delay of a scheduled run. A run that failed keeps the longer expiry of its last pass (up to $((TTL_HOURS + 2)) h): tear it down by hand with the teardown workflow."
+            echo
+            echo "| Output | Value |"
+            echo "| --- | --- |"
+            aws cloudformation describe-stacks --stack-name "${STACK}" \
+              --query "Stacks[0].Outputs[?starts_with(OutputKey, 'Managed')==\`false\`].[OutputKey,OutputValue]" --output text \
+              | awk -F'\t' '{ printf "| %s | %s |\n", $1, $2 }'
+          } >> "${GITHUB_STEP_SUMMARY}" || true
+      - name: Stack events on failure
+        if: ${{ failure() }}
+        run: |
+          aws cloudformation describe-stack-events --stack-name "${STACK}" \
+            --query "StackEvents[?contains(ResourceStatus, 'FAILED')].[LogicalResourceId,ResourceStatusReason]" --output text | head -40 || true

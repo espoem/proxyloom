@@ -1,6 +1,8 @@
 """Apply the SQL migrations once, serialized by an advisory lock.
 
-Run it as a deploy step (`python -m proxyloom_normalizer.migrate`); the Lambda handler never issues DDL.
+Run it as a deploy step (`python -m proxyloom_normalizer.migrate`) or, where the database has no route from the
+deploy runner (RDS in an isolated subnet), through the `lambda_handler` below, which the deploy invokes. The SQS handler
+never issues DDL.
 """
 
 from importlib import resources
@@ -52,12 +54,22 @@ def apply_migrations(conn: Any) -> list[str]:
 	return applied_now
 
 
-def main() -> None:
+def run_migrations() -> list[str]:
+	"""Connect with the configured settings, apply what is pending and close the connection."""
 	conn = connect(get_settings())
 	try:
-		applied = apply_migrations(conn)
+		return apply_migrations(conn)
 	finally:
 		conn.close()
+
+
+def lambda_handler(event: dict[str, Any], context: Any = None) -> dict[str, list[str]]:
+	"""The migration step as a Lambda function: the event is ignored, the result names the versions applied."""
+	return {"applied": run_migrations()}
+
+
+def main() -> None:
+	applied = run_migrations()
 	print("applied:", ", ".join(applied) if applied else "none (up to date)")
 
 

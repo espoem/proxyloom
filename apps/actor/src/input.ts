@@ -20,6 +20,30 @@ const httpUrlSchema = z.pipe(
 
 const DEFAULT_MAX_RECORDS = 1_000;
 
+/**
+ * The base URL of the ingest API: no credentials, query or fragment, and no path beyond a trailing slash, so the sink
+ * alone chooses the route (`/ingest`, `/ingest/medicines`). The token never travels in the URL.
+ */
+const ingestUrlSchema = z.pipe(
+	httpUrlSchema,
+	z.string().check(
+		z.refine(
+			(value) => {
+				const url = new URL(value);
+				return (
+					url.username === '' && url.password === '' && url.search === '' && url.hash === '' && url.pathname === '/'
+				);
+			},
+			{ error: 'must be the base URL of the ingest API: no credentials, path, query or fragment' },
+		),
+	),
+);
+
+/** A bearer token: printable ASCII with no whitespace, so it cannot split a header. */
+const ingestTokenSchema = z
+	.string()
+	.check(z.regex(/^[\x21-\x7e]{16,512}$/, 'must be 16 to 512 visible ASCII characters'));
+
 /** The rotator's own parser decides what a valid rate list is, so there is one grammar. Its message never echoes the text. */
 function isValidHostRates(value: string): boolean {
 	try {
@@ -66,7 +90,15 @@ const inputSchema = z
 		emaStartUrl: z.optional(httpUrlSchema),
 		maxRecords: z.optional(z.int().check(z.gte(1), z.lte(100_000))),
 		hostRates: z.optional(hostRatesSchema),
+		ingestUrl: z.optional(ingestUrlSchema),
+		ingestToken: z.optional(ingestTokenSchema),
 	})
+	.check(
+		z.refine(({ ingestUrl, ingestToken }) => (ingestUrl === undefined) === (ingestToken === undefined), {
+			error: 'ingestUrl and ingestToken go together: set both or neither',
+			path: ['ingestToken'],
+		}),
+	)
 	.check(
 		z.refine(
 			({ emaStartUrl, hostRates }) =>
@@ -88,6 +120,8 @@ export interface ActorInput {
 	/** Applies to each Source on its own. */
 	readonly maxRecords: number;
 	readonly hostRates: string;
+	/** Where valid records are delivered, with the token that authorizes it. Both absent: the dataset only. */
+	readonly ingest?: { readonly baseUrl: string; readonly token: string };
 }
 
 /**
@@ -99,11 +133,14 @@ export function parseActorInput(raw: unknown): ActorInput {
 	if (!result.success) {
 		throw new RangeError(`Invalid Actor input: ${z.prettifyError(result.error)}`);
 	}
-	const { startUrl, emaStartUrl, maxRecords, hostRates } = result.data;
+	const { startUrl, emaStartUrl, maxRecords, hostRates, ingestUrl, ingestToken } = result.data;
 	return {
 		startUrl,
 		...(emaStartUrl === undefined ? {} : { emaStartUrl }),
 		maxRecords: maxRecords ?? DEFAULT_MAX_RECORDS,
 		hostRates: hostRates ?? DEFAULT_HOST_RATES,
+		...(ingestUrl === undefined || ingestToken === undefined
+			? {}
+			: { ingest: { baseUrl: new URL(ingestUrl).origin, token: ingestToken } }),
 	};
 }

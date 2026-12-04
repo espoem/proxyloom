@@ -9,4 +9,6 @@
 !apps/ingest/pyproject.toml
 !apps/ingest/proxyloom_ingest
 !apps/normalizer/pyproject.toml
+!apps/normalizer/proxyloom_normalizer
+!apps/accuracy_eval/pyproject.toml
 **/__pycache__

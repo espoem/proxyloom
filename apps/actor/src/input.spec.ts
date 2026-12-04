@@ -122,3 +122,51 @@ describe('parseActorInput', () => {
 		expect((error as Error).message).not.toContain('secret');
 	});
 });
+
+describe('ingest delivery input', () => {
+	const startUrl = 'https://nrpzs.uzis.cz/';
+	const ingestToken = 'a'.repeat(32);
+
+	it('takes the base URL and the token together', () => {
+		expect(
+			parseActorInput({ startUrl, ingestUrl: 'https://abc.lambda-url.eu-north-1.on.aws/', ingestToken }).ingest,
+		).toEqual({
+			baseUrl: 'https://abc.lambda-url.eu-north-1.on.aws',
+			token: ingestToken,
+		});
+	});
+
+	it('leaves ingest out when neither field is set', () => {
+		expect(parseActorInput({ startUrl })).not.toHaveProperty('ingest');
+	});
+
+	it.each([
+		['a URL without a token', { ingestUrl: 'https://ingest.example/' }],
+		['a token without a URL', { ingestToken }],
+		['a URL with credentials', { ingestUrl: 'https://user:pw@ingest.example/', ingestToken }],
+		['a URL with a path', { ingestUrl: 'https://ingest.example/ingest', ingestToken }],
+		['a URL with a query', { ingestUrl: 'https://ingest.example/?x=1', ingestToken }],
+		['a URL with a fragment', { ingestUrl: 'https://ingest.example/#x', ingestToken }],
+		['a URL with a trailing newline', { ingestUrl: 'https://ingest.example/\n', ingestToken }],
+		['a URL with a C1 control', { ingestUrl: 'https://ingest.example/\u0085', ingestToken }],
+		['a file: URL', { ingestUrl: 'file:///etc/passwd', ingestToken }],
+		['a token with a trailing newline', { ingestUrl: 'https://ingest.example/', ingestToken: `${ingestToken}\n` }],
+		['a token with a space', { ingestUrl: 'https://ingest.example/', ingestToken: `${ingestToken} x` }],
+		['a token with a C0 control', { ingestUrl: 'https://ingest.example/', ingestToken: `${ingestToken}\u0001` }],
+		['a token with a DEL', { ingestUrl: 'https://ingest.example/', ingestToken: `${ingestToken}\u007f` }],
+		['a token with a C1 control', { ingestUrl: 'https://ingest.example/', ingestToken: `${ingestToken}\u0085` }],
+		['a whitespace-only token', { ingestUrl: 'https://ingest.example/', ingestToken: ' '.repeat(20) }],
+		['a short token', { ingestUrl: 'https://ingest.example/', ingestToken: 'a'.repeat(15) }],
+		['an overlong token', { ingestUrl: 'https://ingest.example/', ingestToken: 'a'.repeat(513) }],
+		['a numeric token', { ingestUrl: 'https://ingest.example/', ingestToken: 1234567890123456 }],
+	])('rejects %s', (_name, extra) => {
+		expect(() => parseActorInput({ startUrl, ...extra })).toThrow(RangeError);
+	});
+
+	it('never puts the token in the error message', () => {
+		const secret = `${ingestToken}\u0001`;
+		const attempt = () => parseActorInput({ startUrl, ingestUrl: 'https://ingest.example/', ingestToken: secret });
+		expect(attempt).toThrow(RangeError);
+		expect(attempt).not.toThrow(ingestToken);
+	});
+});
