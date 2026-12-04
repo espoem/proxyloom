@@ -70,3 +70,12 @@ The domain language of proxyloom. Code, APIs, events, and docs use these terms w
 - **n/a**: an explicit JSON `null` for a metric whose denominator is zero; never `NaN`, never `0.0` and never an
   absent key (`completeness` and `within_run_window_share` are required, nullable fields in accuracy.evaluated.v1).
 - **Ground-truth key**: the natural key of a Ground-truth row: IČO plus place-of-care ID for NRPZS, EMA product number for EMA. A duplicate keeps its first row and is counted separately.
+
+- **Chart**: the Helm chart in `deploy/helm/proxyloom` that deploys ingest, the normalizer worker, the standalone rotator and the Actor CronJob to kind (ADR 8).
+- **Local profile**: the chart values that add PostgreSQL, floci, Valkey, a tinyproxy upstream and the fixture site, with throwaway dev Secrets; the **smoke profile** layers a short crawl and smaller resources on it.
+- **Smoke**: `scripts/k8s-smoke.sh`: a unique kind cluster, the chart, one Actor Job and a check of the `provider.upserted` events, deleted on exit.
+- **Policy matrix**: the list of client/server/port pairs the NetworkPolicies admit under default-deny; `scripts/k8s-policy-check.ts` fails on any missing or extra flow.
+- **SQS worker**: `python -m proxyloom_normalizer.worker`, the normalizer's Lambda handler run in a poll loop outside Lambda.
+- **Root span**: the `crawl run` span the Actor starts; its trace id is what every later hop continues and what the run's `OUTPUT` reports as `traceId`.
+- **Trace context**: the W3C `traceparent` carried on the ingest request header and, as a CloudEvents extension attribute, on `provider.record.ingested` and `provider.upserted`.
+- **Consumer span**: the `CONSUMER` span the normalizer opens for one SQS message, parented on the event's `traceparent`.

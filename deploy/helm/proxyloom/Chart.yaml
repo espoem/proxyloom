@@ -1,0 +1,9 @@
+apiVersion: v2
+name: proxyloom
+description: proxyloom services (rotator, ingest-api, normalizer), the Actor as a CronJob, and local dependencies for kind.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+keywords:
+  - proxyloom
+  - kind

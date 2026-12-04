@@ -27,7 +27,8 @@ local linters = new Mapping<String, Step> {
 	["shellcheck"] = (Builtins.shellcheck) { exclude = vendored }
 	["shfmt"] = (Builtins.shfmt) { exclude = vendored }
 	["taplo"] = (Builtins.taplo_format) { exclude = vendored }
-	["yamlfmt"] = (Builtins.yamlfmt) { exclude = vendored }
+	// Helm templates are Go templates, not plain YAML: yamlfmt cannot parse `{{ ... }}`.
+	["yamlfmt"] = (Builtins.yamlfmt) { exclude = vendored + List("deploy/helm/proxyloom/templates/**") }
 	["hadolint"] = (Builtins.hadolint) { exclude = vendored }
 	["zizmor"] = Builtins.zizmor
 }

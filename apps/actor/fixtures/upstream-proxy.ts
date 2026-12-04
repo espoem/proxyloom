@@ -1,5 +1,6 @@
 import { createServer, request as httpRequest, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { fileURLToPath } from 'node:url';
 
 const LOOPBACK_ADDRESS = '127.0.0.1';
 const LOOPBACK_HOSTNAMES = new Set(['127.0.0.1', 'localhost', '[::1]']);
@@ -82,4 +83,15 @@ export async function startTestUpstream(marker: string): Promise<TestUpstream> {
 			});
 		},
 	};
+}
+
+// `node fixtures/upstream-proxy.ts` runs one proxy as a process (the cross-language trace seam test starts it).
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+	const upstream = await startTestUpstream('standalone');
+	process.stdout.write(`upstream listening on ${upstream.url}\n`);
+	for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+		process.once(signal, () => {
+			void upstream.close().finally(() => process.exit(0));
+		});
+	}
 }
