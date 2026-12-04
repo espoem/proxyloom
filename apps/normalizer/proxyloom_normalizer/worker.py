@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import signal
 import threading
+from collections.abc import Callable
 from typing import Any
 
 import boto3  # type: ignore[import-untyped]
@@ -37,15 +38,17 @@ class WorkerSettings(BaseSettings):
 
 	def client_config(self) -> Config:
 		"""Bounded calls: a black-holed endpoint must not hold the loop past the SIGTERM grace period."""
-		return Config(
-			connect_timeout=2,
-			read_timeout=self.worker_wait_seconds + 2,
-			retries={"max_attempts": 1},
-		)
+		return handler.bounded_config(self.worker_wait_seconds + 2)
 
 
 def poll_once(
-	settings: Settings, queue_url: str, sqs: Any, events: Any, wait_seconds: int, delete_failures: Any = None
+	settings: Settings,
+	queue_url: str,
+	sqs: Any,
+	events: Any,
+	wait_seconds: int,
+	delete_failures: Any = None,
+	should_stop: Callable[[], bool] | None = None,
 ) -> int:
 	"""Receive one batch, process it and delete the successes. Returns the number of messages received.
 
@@ -59,7 +62,7 @@ def poll_once(
 		return 0
 	by_id = {message["MessageId"]: message for message in received}
 	event = {"Records": [{"messageId": message["MessageId"], "body": message["Body"]} for message in received]}
-	result = handler.process_event(settings, event, events)
+	result = handler.process_event(settings, event, events, should_stop)
 	failed = {item["itemIdentifier"] for item in result["batchItemFailures"]}
 	done = [
 		{"Id": str(index), "ReceiptHandle": message["ReceiptHandle"]}
@@ -68,7 +71,7 @@ def poll_once(
 	]
 	if done:
 		response = sqs.delete_message_batch(QueueUrl=queue_url, Entries=done)
-		failed_deletes = response.get("Failed", []) if isinstance(response, dict) else []
+		failed_deletes = response.get("Failed", [])
 		if failed_deletes:
 			logger.error(
 				"worker_delete_failed",
@@ -96,7 +99,7 @@ def run(
 	)
 	while not stop.is_set():
 		try:
-			poll_once(settings, worker.queue_url, sqs, events, worker.worker_wait_seconds, delete_failures)
+			poll_once(settings, worker.queue_url, sqs, events, worker.worker_wait_seconds, delete_failures, stop.is_set)
 		except Exception as exc:
 			# A failed receive (the queue is not there yet, a network blip) must not kill the worker.
 			logger.exception("worker_poll_failed", error_type=type(exc).__name__)

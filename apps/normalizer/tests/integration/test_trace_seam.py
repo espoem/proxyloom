@@ -59,10 +59,10 @@ def python_spans(monkeypatch: pytest.MonkeyPatch) -> InProcessSpans:
 	handler.tracer_provider.add_span_processor(SimpleSpanProcessor(seen.normalizer))
 	real = handler.process_event
 
-	def spy(settings: Settings, event: dict[str, Any], events: Any) -> dict[str, Any]:
+	def spy(settings: Settings, event: dict[str, Any], events: Any, should_stop: Any = None) -> dict[str, Any]:
 		for record in event["Records"]:
 			seen.ingested.append(json.loads(record["body"])["detail"])
-		return real(settings, event, events)
+		return real(settings, event, events, should_stop)
 
 	monkeypatch.setattr(handler, "process_event", spy)
 	return seen
