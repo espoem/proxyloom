@@ -18,12 +18,7 @@ mise exec -- pnpm nx run scripts:test
 ## 2. Build the five images
 
 ```sh
-mise exec -- pnpm nx run-many -t bundle -p actor rotator
-podman build -f apps/ingest/Dockerfile -t proxyloom-ingest:local .
-podman build -f apps/normalizer/Dockerfile -t proxyloom-normalizer:local .
-podman build -f apps/actor/fixtures/Dockerfile -t proxyloom-fixture:local .
-podman build -f apps/rotator/Dockerfile -t proxyloom-rotator:local tmp/rotator-bundle
-podman build -f apps/actor/.actor/Dockerfile -t proxyloom-actor:local tmp/actor-bundle
+mise exec -- bash scripts/build-images.sh
 ```
 
 The Actor and rotator images are built from the output of `nx run <project>:bundle` (`pnpm deploy --prod`), the same way the Apify image is. The normalizer image ships `migrations/*.sql`; CI checks that and the non-root user.
@@ -36,9 +31,13 @@ KIND_EXPERIMENTAL_PROVIDER=podman mise exec -- bash scripts/k8s-smoke.sh
 
 With Docker, leave out `KIND_EXPERIMENTAL_PROVIDER`. The script creates a cluster with a name unique to the run (`CLUSTER_NAME` overrides it), loads the five images (`podman save` and `kind load image-archive` on Podman), runs `helm install --wait --wait-for-jobs` with the local and smoke profiles, then:
 
-1. sends one request through the standalone rotator (`rotator` to `tinyproxy` to `fixture`) and expects 200;
-2. starts one Actor run with `kubectl create job actor-smoke --from=cronjob/actor` and waits for it to complete;
-3. runs `scripts/k8s_smoke_check.py` inside the normalizer pod, which reads the queue that stands in for teleward's consumer and expects five `provider.upserted` events that validate against the contract and carry a `traceparent`, an empty dead-letter queue and five rows in `providers`.
+1. runs three probe pods that prove NetworkPolicy enforcement: a pod labelled outside the matrix is denied every service (DNS to kube-dns is its positive control), an `actor`-labelled pod reaches only ingest and tinyproxy, and a `normalizer`-labelled pod only floci and PostgreSQL. A target that does not resolve fails the probe, so a failed connect always means a deny;
+2. sends one request through the standalone rotator (`rotator` to `tinyproxy` to `fixture`, through a port-forward on a free port) and expects 200 and rate-limit state in Valkey;
+3. starts one Actor run with `kubectl create job actor-smoke --from=cronjob/actor` and waits for it to complete;
+4. runs `scripts/k8s_smoke_check.py pipeline` inside the normalizer pod, which reads the queue that stands in for teleward's consumer and expects five `provider.upserted` events that validate against the contract and carry a `traceparent`, an empty dead-letter queue and five rows in `providers`;
+5. deletes the floci pod, waits for the replacement, checks with `scripts/k8s_smoke_check.py resources` that the bucket, the three queues and both rules with their targets survived (floci stores its state on a volume), and runs a second Actor Job.
+
+Every run has its own kubeconfig file and passes its context to every `helm` and `kubectl` call, so two smokes can run at once and a `kubectx` in another terminal cannot redirect the install.
 
 It prints `k8s-smoke: ok` and deletes the cluster on every exit, including a failure (the pods and their logs are printed first).
 
@@ -74,7 +73,7 @@ mise exec -- helm template proxyloom deploy/helm/proxyloom --namespace proxyloom
 KIND_EXPERIMENTAL_PROVIDER=podman mise exec -- kind delete cluster --name proxyloom-dev
 ```
 
-Helm does not delete hook resources (PostgreSQL, floci, the dev Secrets) on `helm uninstall`; deleting the cluster is the clean teardown. In a shared cluster run `kubectl -n proxyloom delete statefulset/postgres deployment/floci service/postgres service/floci secret/proxyloom-database secret/proxyloom-postgres secret/proxyloom-ingest secret/proxyloom-aws configmap/aws-bootstrap pvc/data-postgres-0`.
+Helm does not delete hook resources (PostgreSQL, floci, the dev Secrets) on `helm uninstall`; deleting the cluster is the clean teardown. In a shared cluster run `kubectl -n proxyloom delete statefulset/postgres statefulset/floci service/postgres service/floci secret/proxyloom-database secret/proxyloom-postgres secret/proxyloom-ingest secret/proxyloom-aws configmap/aws-bootstrap pvc/data-postgres-0 pvc/data-floci-0`.
 
 ## 6. Follow one trace
 

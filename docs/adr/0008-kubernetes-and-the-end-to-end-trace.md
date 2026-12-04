@@ -21,19 +21,20 @@ and says where proxyloom differs.
   and the fixture site (`apps/actor/fixtures`), so a crawl needs no outside network. On Apify the rotator runs inside the
   Actor process (ADR 4); the standalone Deployment is the Kubernetes shape and also proves the image and the Valkey path.
 - **Profiles.** `values-local.yaml` (every local dependency) and `values-smoke.yaml` (the same on a two-core CI runner,
-  with a 20-record crawl). `values.yaml` alone renders only the services and holds no credential; it has `networkPolicy.enabled: false` because
-  the pair matrix names the local profile's dependencies, so the two supported profiles switch the policies on. A profile
-  for real AWS and a real database writes its own pairs.
+  with a 20-record crawl). `values.yaml` alone renders only the services and holds no credential. NetworkPolicy fails closed: it is on in
+  the base values, which admit only actor to ingest (so ingest and the normalizer can reach nothing until a profile adds
+  its pairs), and the chart refuses to render with `networkPolicy.enabled=false` unless `networkPolicy.allowDisabled=true`
+  says so too. `k8s-validate.sh` renders the base values with the Actor on and checks that exact structure.
 - **Actor as a suspended CronJob.** A run is `kubectl create job --from=cronjob/actor <name>`. A CronJob that starts at
   install would race the services it posts to, so the schedule exists but `suspend: true` keeps it from firing locally.
 - **AWS resources by a hook Job.** `aws-bootstrap` (an `amazon/aws-cli` image, digest-pinned) creates the bucket, the
   ingest queue with its DLQ (`maxReceiveCount` 3), the queue that stands in for teleward's `provider.upserted` consumer,
-  and the two EventBridge rules. It refuses every endpoint but `http://floci:4566` (the Job) and `http://127.0.0.1:4566` (the
-  keeper below), so it cannot reach real AWS. floci keeps its state in memory, so a restart wipes all of it: a
-  `bootstrap-keeper` sidecar in the floci pod re-runs the same idempotent script every 15 seconds over loopback and
-  restores the resources after an OOM kill or a node restart. The smoke deletes the floci pod and checks that the queues
-  return and that a second Actor run completes. This is
-  the in-cluster counterpart of `scripts/bootstrap-ingest.sh`, which keeps its loopback-only guard.
+  and the two EventBridge rules. It refuses every endpoint but `http://floci:4566`, so it cannot reach real AWS. floci
+  runs as a StatefulSet in persistent storage mode (`FLOCI_STORAGE_MODE=persistent`, a 1 Gi volume at `/app/data`), so the
+  bucket, queues, rules and messages survive a restart of the container and a replacement of the pod, and the bootstrap
+  stays a single idempotent hook. The smoke deletes the floci pod and checks that every resource is still there. (An
+  earlier design re-ran the bootstrap from a sidecar. It was slow, throttled by its CPU limit, and masked a floci that had
+  lost its data, so it was removed.) The state is not production data: floci is a local stand-in for AWS.
 - **Migrations as a hook Job**, for the reasons of ADR 12: one gate per install, `helm install --wait --wait-for-jobs`
   blocks on it, and the advisory lock of `migrate.py` still serializes concurrent runs.
 - **Images.** Our five images are `proxyloom-<name>:local` in the local profiles (built from the same Dockerfiles CI
@@ -50,7 +51,9 @@ and says where proxyloom differs.
   root and saw `chroot: Operation not permitted` once capabilities were dropped, which hid that root was never needed), so
   the pod runs as uid 1001 in group 0, `runAsNonRoot`, every capability dropped, read-only root filesystem and an
   `emptyDir` on `/tmp`. Every other container of the local profile also has a read-only root filesystem (PostgreSQL gets an
-  `emptyDir` on `/var/run/postgresql`, tinyproxy on `/etc/tinyproxy`). `scripts/k8s-validate.sh` fails the render on a
+  `emptyDir` on `/var/run/postgresql`, tinyproxy one on `/etc/tinyproxy` seeded by an init container, because Kubernetes does
+  not copy image contents into an `emptyDir`; tinyproxy's readiness probe reads `/proc/net/tcp` because a connect-and-close
+  probe makes it log an error every 5 seconds). `scripts/k8s-validate.sh` fails the render on a
   privileged flag, `runAsUser: 0`, an added capability, a writable root filesystem, a host path or the socket.
 - **Fork gating.** teleward gates its kind job on same-repository events because its image builds read `@espoem` packages
   from GitHub Packages. proxyloom's installs and builds need no token (the contracts come from the workspace), so the job
@@ -128,9 +131,12 @@ old on 2026-12-04 (`sdk-node` 0.302.0 and the 1.45.3 / 0.66b3 Python releases ar
 
 **Fallback.** With no SDK, or no propagator, registered: the Actor sends no `traceparent` and the request still succeeds
 (`ingest.spec.ts`, `telemetry.spec.ts`); the Python helper `context_from_traceparent` returns `None` for an absent `traceparent`; a malformed one extracts
-to the current context, so the span starts a new trace (`test_runtime.py`, `test_ingest.py`). Ingest has a table of hostile `traceparent` headers (version `ff`, all-zero ids,
-uppercase, a trailing dash, an extra field, 100 kB, markup): each is answered with 202 and the emitted event carries a
-regenerated, well-formed value, never the hostile one. The seam test runs the whole pipeline without an endpoint
+to the current context, so the span starts a new trace (`test_runtime.py`, `test_ingest.py`). Ingest does not continue the trace of a caller that has not authenticated (a wrapper around the instrumented stack
+removes `traceparent` and `tracestate` until the token check passes), so an anonymous caller cannot pick a trace id or
+force sampling. Ingest has a table of `traceparent` headers with the exact expectation of each (version `ff`, all-zero ids,
+uppercase, a trailing dash, an extra field, 100 kB, markup start a new trace; a valid header, a future version with an
+extra field and unsampled flags continue it): each is answered with 202 and the emitted event carries a well-formed value
+whose trace id is the caller's or a new one, as the case says. The seam test runs the whole pipeline without an endpoint
 and asserts that it works and that the events still carry a valid `traceparent`.
 
 **teleward's side (not edited here).** `apps/functions/src/directory-consumer/handler.ts` validates and upserts and never
@@ -160,8 +166,9 @@ a flush before return, `OTEL_EXPORTER_OTLP_ENDPOINT` in the CDK environment and 
   not refresh the dev Secrets. The runbook removes them on teardown.
 - The normalizer worker is a second entry point for the same handler. A failure model difference: the Lambda event source
   mapping redrives by its own settings, the worker relies on the queue's `RedrivePolicy` and visibility timeout. Its SQS
-  client has bounded timeouts (connect 2 s, read wait plus 2 s, one attempt), so a black-holed endpoint cannot hold it
-  past SIGTERM, and a failed `delete_message_batch` entry is logged and counted in `proxyloom.worker.delete_failures`
+  and EventBridge clients are bounded (connect 2 s, read wait plus 2 s for SQS and 5 s for EventBridge, one call per
+  attempt: `total_max_attempts: 1`), and the batch stops starting records once SIGTERM arrived (the rest return to the
+  queue), so a black-holed endpoint cannot hold the worker past the grace period, and a failed `delete_message_batch` entry is logged and counted in `proxyloom.worker.delete_failures`
   (the message returns after its visibility timeout and the upsert is idempotent).
 - Until teleward's consumer continues the trace, a trace ends at the normalizer's `provider.upserted` span.
 - The policy check lives in an Nx project (`scripts`), so its spec runs in `nx run-many -t test` and the Helm CLI is a
