@@ -156,6 +156,29 @@ app = FastAPI(title="proxyloom-ingest", version="0.0.0", lifespan=lifespan)
 FastAPIInstrumentor.instrument_app(app, tracer_provider=tracer_provider, excluded_urls="health")
 
 
+class DropUnauthenticatedTraceContext:
+	"""Start a new trace for a caller that has not authenticated.
+
+	The instrumentation makes the server span a child of the incoming `traceparent` and honours its sampling flag, so
+	an anonymous caller could attach spans to a chosen trace or force sampling. The instrumentation wraps the whole
+	middleware stack, so this wraps the stack the instrumentation built (see below) and removes the trace headers
+	until the token check passes.
+	"""
+
+	def __init__(self, inner: Any) -> None:
+		self.inner = inner
+
+	async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+		if scope["type"] == "http" and scope["path"] in INGEST_PATHS and not _is_authenticated(Request(scope)):
+			scope["headers"] = [(name, value) for name, value in scope["headers"] if name not in TRACE_HEADERS]
+		await self.inner(scope, receive, send)
+
+
+TRACE_HEADERS = frozenset({b"traceparent", b"tracestate"})
+_instrumented_stack = app.build_middleware_stack
+app.build_middleware_stack = lambda: DropUnauthenticatedTraceContext(_instrumented_stack())  # type: ignore[method-assign]
+
+
 @app.middleware("http")
 async def rate_limit_middleware(request: Request, call_next: Callable[[Request], Any]) -> Any:
 	if request.url.path in INGEST_PATHS and not _check_rate_limit(request):

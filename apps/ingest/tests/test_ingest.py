@@ -12,6 +12,8 @@ from unittest.mock import MagicMock
 
 import pytest
 from fastapi.testclient import TestClient
+from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
 from proxyloom_contracts.cloudevent import CloudEvent
 from proxyloom_contracts.provider import ProviderRecord
@@ -304,29 +306,84 @@ def test_a_request_without_trace_context_starts_a_trace(client: TestClient, aws:
 	assert detail["traceparent"] is not None
 
 
-HOSTILE_TRACEPARENTS = [
-	("garbage", "garbage"),
-	("forbidden version ff", "ff-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"),
-	("all-zero trace id", "00-00000000000000000000000000000000-00f067aa0ba902b7-01"),
-	("all-zero parent id", "00-4bf92f3577b34da6a3ce929d0e0e4736-0000000000000000-01"),
-	("uppercase hex", "00-4BF92F3577B34DA6A3CE929D0E0E4736-00F067AA0BA902B7-01"),
-	("trailing dash", "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01-"),
-	("version 00 with an extra field", "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01-extra"),
-	("100 kB of hex", "00-" + "a" * 100_000),
-	("script in the trace id", "00-<script>alert(1)</script>-00f067aa0ba902b7-01"),
+TRACE_ID = "4bf92f3577b34da6a3ce929d0e0e4736"
+SPAN_ID = "00f067aa0ba902b7"
+# (label, traceparent header, whether the emitted event continues the caller's trace). The expectations are the W3C
+# Trace Context rules the propagator implements: anything it cannot parse starts a new trace.
+TRACEPARENT_CASES = [
+	("garbage", "garbage", False),
+	("forbidden version ff", f"ff-{TRACE_ID}-{SPAN_ID}-01", False),
+	("all-zero trace id", f"00-{'0' * 32}-{SPAN_ID}-01", False),
+	("all-zero parent id", f"00-{TRACE_ID}-{'0' * 16}-01", False),
+	("uppercase hex", f"00-{TRACE_ID.upper()}-{SPAN_ID.upper()}-01", False),
+	("trailing dash", f"00-{TRACE_ID}-{SPAN_ID}-01-", False),
+	("version 00 with an extra field", f"00-{TRACE_ID}-{SPAN_ID}-01-extra", False),
+	("100 kB of hex", "00-" + "a" * 100_000, False),
+	("script in the trace id", f"00-<script>alert(1)</script>-{SPAN_ID}-01", False),
+	("valid", f"00-{TRACE_ID}-{SPAN_ID}-01", True),
+	("future version with an extra field", f"01-{TRACE_ID}-{SPAN_ID}-01-extra", True),
+	("unsampled flags", f"00-{TRACE_ID}-{SPAN_ID}-00", True),
 ]
 TRACEPARENT_SHAPE = re.compile(r"^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$")
 
 
-@pytest.mark.parametrize(("label", "value"), HOSTILE_TRACEPARENTS, ids=[label for label, _ in HOSTILE_TRACEPARENTS])
-def test_a_hostile_traceparent_never_reaches_the_event(
-	client: TestClient, aws: FakeAws, label: str, value: str
+@pytest.mark.parametrize(
+	("label", "value", "continues"), TRACEPARENT_CASES, ids=[label for label, _, _ in TRACEPARENT_CASES]
+)
+def test_a_caller_traceparent_is_continued_or_replaced_exactly(
+	client: TestClient, aws: FakeAws, label: str, value: str, continues: bool
 ) -> None:
 	response = client.post("/ingest", headers={**AUTH, "traceparent": value}, json=_batch([_valid_record()]))
 	assert response.status_code == 202, label
 	[detail] = _emitted_events(aws)
-	assert detail["traceparent"] != value, label
 	assert TRACEPARENT_SHAPE.match(detail["traceparent"]), label
+	emitted_trace = detail["traceparent"].split("-")[1]
+	if continues:
+		assert emitted_trace == TRACE_ID, label
+	else:
+		assert emitted_trace != TRACE_ID, label
+	assert detail["traceparent"] != value, label
+
+
+@pytest.fixture
+def ingest_spans() -> Iterator[InMemorySpanExporter]:
+	exporter = InMemorySpanExporter()
+	processor = SimpleSpanProcessor(exporter)
+	main.tracer_provider.add_span_processor(processor)
+	yield exporter
+	# The processor list of a provider has no removal API; an exporter that is shut down simply stops recording.
+	exporter.shutdown()
+
+
+def _server_spans(exporter: InMemorySpanExporter) -> list[Any]:
+	return [span for span in exporter.get_finished_spans() if span.kind.name == "SERVER"]
+
+
+def test_an_unauthenticated_caller_does_not_pick_the_trace(
+	client: TestClient, aws: FakeAws, ingest_spans: InMemorySpanExporter
+) -> None:
+	for headers in ({}, {"x-ingest-token": "wrong"}):
+		response = client.post(
+			"/ingest", headers={**headers, "traceparent": f"00-{TRACE_ID}-{SPAN_ID}-01"}, json=_batch([_valid_record()])
+		)
+		assert response.status_code == 401
+	servers = _server_spans(ingest_spans)
+	assert len(servers) == 2
+	for span in servers:
+		assert span.parent is None
+		assert format(span.context.trace_id, "032x") != TRACE_ID
+
+
+def test_an_authenticated_caller_still_continues_its_trace(
+	client: TestClient, aws: FakeAws, ingest_spans: InMemorySpanExporter
+) -> None:
+	client.post(
+		"/ingest", headers={**AUTH, "traceparent": f"00-{TRACE_ID}-{SPAN_ID}-01"}, json=_batch([_valid_record()])
+	)
+	[span] = _server_spans(ingest_spans)
+	assert format(span.context.trace_id, "032x") == TRACE_ID
+	assert span.parent is not None
+	assert format(span.parent.span_id, "016x") == SPAN_ID
 
 
 def test_shutdown_flushes_telemetry(aws: FakeAws, monkeypatch: pytest.MonkeyPatch) -> None:
