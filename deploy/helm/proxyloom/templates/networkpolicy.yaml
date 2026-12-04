@@ -1,0 +1,107 @@
+{{- if .Values.networkPolicy.enabled }}
+{{- /*
+Default-deny ingress AND egress for every pod in the release namespace, then one explicit allow per client/server pair
+of the matrix in ADR 8. A pair needs two rules: egress on the client and ingress on the server. Enforcement needs a CNI
+that implements NetworkPolicy: kind's kindnet does. Kubelet probes come from the node and are not subject to these rules.
+Pairs are rendered by the `proxyloom.pair` template below; scripts/k8s-policy-check.ts holds the expected matrix.
+*/ -}}
+{{- $ns := .Release.Namespace }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-ingress
+  namespace: {{ $ns }}
+  labels:
+    {{- include "proxyloom.labels" . | nindent 4 }}
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-egress
+  namespace: {{ $ns }}
+  labels:
+    {{- include "proxyloom.labels" . | nindent 4 }}
+spec:
+  podSelector: {}
+  policyTypes:
+    - Egress
+---
+# Every pod resolves Service names through CoreDNS in kube-system.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-dns-egress
+  namespace: {{ $ns }}
+  labels:
+    {{- include "proxyloom.labels" . | nindent 4 }}
+spec:
+  podSelector: {}
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+{{- if .Values.actor.enabled }}
+---
+{{ include "proxyloom.pair" (dict "root" . "client" "actor" "server" "ingest" "port" .Values.services.ingest.port) }}
+{{- end }}
+{{- if .Values.local.enabled }}
+---
+{{ include "proxyloom.pair" (dict "root" . "client" "ingest" "server" "floci" "port" 4566) }}
+---
+{{ include "proxyloom.pair" (dict "root" . "client" "normalizer" "server" "floci" "port" 4566) }}
+---
+{{ include "proxyloom.pair" (dict "root" . "client" "bootstrap" "server" "floci" "port" 4566) }}
+---
+{{ include "proxyloom.pair" (dict "root" . "client" "normalizer" "server" "postgres" "port" 5432) }}
+---
+{{ include "proxyloom.pair" (dict "root" . "client" "migrations" "server" "postgres" "port" 5432) }}
+---
+{{ include "proxyloom.pair" (dict "root" . "client" "actor" "server" "tinyproxy" "port" 8888) }}
+---
+{{ include "proxyloom.pair" (dict "root" . "client" "rotator" "server" "tinyproxy" "port" 8888) }}
+---
+{{ include "proxyloom.pair" (dict "root" . "client" "rotator" "server" "valkey" "port" 6379) }}
+---
+{{ include "proxyloom.pair" (dict "root" . "client" "tinyproxy" "server" "fixture" "port" 8080) }}
+{{- end }}
+{{- if .Values.config.otlpEndpoint }}
+{{- range $client := list "ingest" "normalizer" "rotator" "actor" }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-{{ $client }}-to-collector
+  namespace: {{ $ns }}
+  labels:
+    {{- include "proxyloom.labels" $ | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: {{ $client }}
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - ipBlock:
+            cidr: {{ required "networkPolicy.egress.collectorCidr is required" $.Values.networkPolicy.egress.collectorCidr }}
+      ports:
+        - protocol: TCP
+          port: 4318
+{{- end }}
+{{- end }}
+{{- end }}

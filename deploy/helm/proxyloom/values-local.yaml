@@ -1,0 +1,22 @@
+# kind profile. Every value under local.devSecrets is a development-only fake credential:
+# it is safe to commit precisely because nothing outside this throwaway cluster accepts it.
+local:
+  enabled: true
+  postgres:
+    database: proxyloom
+    user: proxyloom
+  devSecrets:
+    # Matches the compose-style local password. Never reuse it outside a local cluster.
+    databaseUrl: postgresql://proxyloom:proxyloom_local_password@postgres:5432/proxyloom
+    postgresPassword: proxyloom_local_password
+    ingestToken: local-dev-ingest-token-0123456789abcd
+    # floci accepts any credentials.
+    awsAccessKeyId: test
+    awsSecretAccessKey: test
+
+config:
+  awsEndpointUrl: http://floci:4566
+
+actor:
+  enabled: true
+  upstreams: http://tinyproxy:8888

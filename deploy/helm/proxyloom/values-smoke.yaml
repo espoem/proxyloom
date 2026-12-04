@@ -1,0 +1,17 @@
+# CI smoke profile, applied after values-local.yaml: the same services on a two-core runner, and a short crawl.
+resources:
+  ingest:
+    requests: {cpu: 50m, memory: 96Mi}
+    limits: {cpu: 500m, memory: 384Mi}
+  normalizer:
+    requests: {cpu: 50m, memory: 96Mi}
+    limits: {cpu: 500m, memory: 384Mi}
+  floci:
+    requests: {cpu: 100m, memory: 192Mi}
+    limits: {cpu: "1", memory: 1Gi}
+  postgres:
+    requests: {cpu: 50m, memory: 96Mi}
+    limits: {cpu: 500m, memory: 384Mi}
+
+actor:
+  maxRecords: 20

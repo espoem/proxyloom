@@ -1,0 +1,69 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ingest
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "proxyloom.labels" . | nindent 4 }}
+    app.kubernetes.io/component: ingest
+spec:
+  replicas: {{ .Values.services.ingest.replicas }}
+  selector:
+    matchLabels:
+      {{- include "proxyloom.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: ingest
+  template:
+    metadata:
+      labels:
+        {{- include "proxyloom.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: ingest
+    spec:
+      # Service links would inject <SERVICE>_PORT=tcp://... variables that collide with ones the images read.
+      enableServiceLinks: false
+      serviceAccountName: {{ include "proxyloom.serviceAccountName" . }}
+      securityContext:
+        {{- include "proxyloom.podSecurityContext" (dict "uid" 10001) | nindent 8 }}
+      containers:
+        - name: ingest
+          image: {{ .Values.images.ingest }}
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          securityContext:
+            {{- include "proxyloom.containerSecurityContext" . | nindent 12 }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.services.ingest.port }}
+              protocol: TCP
+          env:
+            - name: S3_BUCKET
+              value: {{ .Values.config.s3Bucket | quote }}
+            - name: EVENT_BUS_NAME
+              value: {{ .Values.config.eventBusName | quote }}
+            - name: RATE_LIMIT_PER_MINUTE
+              value: {{ .Values.config.ingestRatePerMinute | quote }}
+            {{- include "proxyloom.ingestTokenEnv" . | nindent 12 }}
+            {{- include "proxyloom.awsEnv" . | nindent 12 }}
+            {{- include "proxyloom.otelEnv" (dict "root" . "service" "proxyloom-ingest") | nindent 12 }}
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 15
+            timeoutSeconds: 5
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 3
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 3
+          resources:
+            {{- toYaml .Values.resources.ingest | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}

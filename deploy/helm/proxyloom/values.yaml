@@ -1,0 +1,132 @@
+# Base values: no credentials and no environment-specific endpoints. Profiles override these.
+nameOverride: ""
+fullnameOverride: ""
+
+imagePullPolicy: IfNotPresent
+
+# Our own images are built by CI or by hand and loaded into kind under the `:local` tag (docs/runbooks/kubernetes.md).
+# A release profile must use `repo@sha256:<digest>`; templates/guards.yaml refuses any other tag. Every third-party
+# image is pinned by the digest of its multi-arch index.
+images:
+  ingest: proxyloom-ingest:local
+  normalizer: proxyloom-normalizer:local
+  rotator: proxyloom-rotator:local
+  actor: proxyloom-actor:local
+  fixture: proxyloom-fixture:local
+  # docker.io/library/postgres:18.7-alpine
+  postgres: docker.io/library/postgres@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71
+  # docker.io/floci/floci:2.5.0
+  floci: docker.io/floci/floci@sha256:a0fbf944d7f338cc0856f1ef83831ea749ff2be71956eb7a7fce08fc21458e19
+  # docker.io/valkey/valkey:9.2.1-alpine
+  valkey: docker.io/valkey/valkey@sha256:3ad5a213cb1bc2fd4a113c89b6248a88655a6bf1dda69519d04e03cd3e3d2742
+  # docker.io/amazon/aws-cli:2.42.5
+  awsCli: docker.io/amazon/aws-cli@sha256:4e569d37c0b93893f660946f9b00a442b1172b1c4ba86338a3a1af3937ed62b5
+  # docker.io/kalaksi/tinyproxy:1.7 (tinyproxy 1.11.3), the same digest as compose.yaml
+  tinyproxy: docker.io/kalaksi/tinyproxy@sha256:722837f29ee6b9f27405b2c10c14f38e84a9f1e1b2ce833b32cebc019329fc4f
+
+services:
+  ingest:
+    replicas: 1
+    port: 8080
+  rotator:
+    replicas: 1
+    port: 8080
+  normalizer:
+    replicas: 1
+
+resources:
+  ingest:
+    requests: {cpu: 100m, memory: 128Mi}
+    limits: {cpu: 500m, memory: 512Mi}
+  normalizer:
+    requests: {cpu: 100m, memory: 128Mi}
+    limits: {cpu: 500m, memory: 512Mi}
+  rotator:
+    requests: {cpu: 50m, memory: 96Mi}
+    limits: {cpu: 500m, memory: 384Mi}
+  actor:
+    requests: {cpu: 200m, memory: 256Mi}
+    limits: {cpu: "1", memory: 768Mi}
+  job:
+    requests: {cpu: 50m, memory: 64Mi}
+    limits: {cpu: 250m, memory: 256Mi}
+  postgres:
+    requests: {cpu: 100m, memory: 128Mi}
+    limits: {cpu: 500m, memory: 512Mi}
+  floci:
+    requests: {cpu: 200m, memory: 256Mi}
+    limits: {cpu: "1", memory: 1Gi}
+  valkey:
+    requests: {cpu: 50m, memory: 32Mi}
+    limits: {cpu: 250m, memory: 128Mi}
+  tinyproxy:
+    requests: {cpu: 20m, memory: 16Mi}
+    limits: {cpu: 100m, memory: 64Mi}
+  fixture:
+    requests: {cpu: 20m, memory: 48Mi}
+    limits: {cpu: 200m, memory: 128Mi}
+
+config:
+  awsRegion: eu-north-1
+  # Where the AWS SDK of ingest, the normalizer and the bootstrap Job connect. Empty means the real AWS endpoints, which
+  # no profile in this chart configures: the local profile points it at the in-cluster floci.
+  awsEndpointUrl: ""
+  s3Bucket: proxyloom-raw
+  eventBusName: default
+  ingestQueueName: proxyloom-ingest-events
+  upsertedQueueName: proxyloom-upserted
+  # Requests per client per minute on /ingest and /ingest/medicines.
+  ingestRatePerMinute: 600
+  # OTLP/HTTP base URL of a collector (for example grafana/otel-lgtm on port 4318) that the ingest service, the normalizer,
+  # the rotator and the Actor export to. Empty: every service runs with no export (the Actor with no SDK at all).
+  # When set, networkPolicy.egress.collectorCidr must name where the collector is.
+  otlpEndpoint: ""
+
+# Default-deny ingress and egress in the release namespace, then one explicit allow per client/server pair
+# (the matrix in ADR 8). Enforcement needs a CNI that implements NetworkPolicy (kindnet does).
+# On by default, and fail closed: with these values alone ingest and the normalizer can reach nothing (the pairs to
+# floci, PostgreSQL and the rest belong to the profile that deploys those dependencies; values-local.yaml and
+# values-smoke.yaml add them). A profile for real AWS writes its own pairs. Turning the policies off needs
+# `allowDisabled: true` as well, so it cannot happen by omission.
+networkPolicy:
+  enabled: true
+  allowDisabled: false
+  egress:
+    # CIDR of the OTLP collector (port 4318). Required when config.otlpEndpoint is set.
+    collectorCidr: ""
+
+# Secrets are referenced by name only. The chart never renders a credential from these entries, except for the
+# local profile's throwaway fakes (`local.devSecrets`).
+secretRefs:
+  databaseUrl:
+    name: proxyloom-database
+    key: DATABASE_URL
+  ingestToken:
+    name: proxyloom-ingest
+    key: INGEST_TOKEN
+  aws:
+    name: proxyloom-aws
+    accessKeyIdKey: AWS_ACCESS_KEY_ID
+    secretAccessKeyKey: AWS_SECRET_ACCESS_KEY
+
+# The Actor as a CronJob. Local profiles keep it suspended; a run is started with
+# `kubectl create job --from=cronjob/actor <name>` (docs/runbooks/kubernetes.md).
+actor:
+  enabled: false
+  schedule: "0 3 * * *"
+  suspend: true
+  startUrl: http://fixture:8080/poskytovatele/
+  emaStartUrl: ""
+  maxRecords: 100
+  hostRates: fixture=20/s
+  # Other tinyproxy-style upstreams, comma separated. The local profile uses the in-cluster tinyproxy.
+  upstreams: ""
+
+local:
+  # The local profile switches this on: PostgreSQL 18.7, floci, Valkey, a tinyproxy upstream and the fixture site.
+  enabled: false
+  postgres:
+    database: proxyloom
+    user: proxyloom
+  # Dev-only credentials belong in values-local.yaml, never in values.yaml.
+  devSecrets: {}
