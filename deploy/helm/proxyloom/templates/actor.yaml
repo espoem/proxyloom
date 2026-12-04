@@ -39,9 +39,28 @@ spec:
             app.kubernetes.io/component: actor
         spec:
           restartPolicy: Never
+          # Service links would inject <SERVICE>_PORT=tcp://... variables that collide with ones the images read.
+          enableServiceLinks: false
           serviceAccountName: {{ include "proxyloom.serviceAccountName" . }}
           securityContext:
             {{- include "proxyloom.podSecurityContext" (dict "uid" 100) | nindent 12 }}
+          initContainers:
+            # A ConfigMap subPath mount would make the kubelet create key_value_stores/ as root inside the emptyDir, and
+            # the Actor could not write its OUTPUT there. The Actor's own image (Alpine) copies the input instead.
+            - name: input
+              image: {{ .Values.images.actor }}
+              imagePullPolicy: {{ .Values.imagePullPolicy }}
+              command: ["sh", "-c", "mkdir -p /tmp/storage/key_value_stores/default && cp /input/INPUT.json /tmp/storage/key_value_stores/default/INPUT.json"]
+              securityContext:
+                {{- include "proxyloom.containerSecurityContext" . | nindent 16 }}
+              resources:
+                {{- toYaml .Values.resources.actor | nindent 16 }}
+              volumeMounts:
+                - name: storage
+                  mountPath: /tmp/storage
+                - name: input
+                  mountPath: /input
+                  readOnly: true
           containers:
             - name: actor
               image: {{ .Values.images.actor }}
@@ -73,10 +92,6 @@ spec:
               volumeMounts:
                 - name: storage
                   mountPath: /tmp/storage
-                - name: input
-                  mountPath: /tmp/storage/key_value_stores/default/INPUT.json
-                  subPath: INPUT.json
-                  readOnly: true
           volumes:
             - name: storage
               emptyDir: {}

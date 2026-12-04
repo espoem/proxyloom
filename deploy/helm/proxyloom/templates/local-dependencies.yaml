@@ -76,6 +76,8 @@ spec:
         app.kubernetes.io/component: postgres
     spec:
       # Hook resources run before the chart's ServiceAccount is created.
+      # Service links would inject <SERVICE>_PORT=tcp://... variables that collide with ones the images read.
+      enableServiceLinks: false
       serviceAccountName: default
       automountServiceAccountToken: false
       securityContext:
@@ -188,10 +190,10 @@ spec:
         {{- include "proxyloom.selectorLabels" . | nindent 8 }}
         app.kubernetes.io/component: floci
     spec:
-      serviceAccountName: default
-      automountServiceAccountToken: false
       # Kubernetes otherwise injects FLOCI_PORT=tcp://..., which Quarkus reads as a numeric port.
       enableServiceLinks: false
+      serviceAccountName: default
+      automountServiceAccountToken: false
       securityContext:
         seccompProfile:
           type: RuntimeDefault
@@ -323,6 +325,8 @@ spec:
         app.kubernetes.io/component: bootstrap
     spec:
       restartPolicy: OnFailure
+      # Service links would inject <SERVICE>_PORT=tcp://... variables that collide with ones the images read.
+      enableServiceLinks: false
       serviceAccountName: default
       automountServiceAccountToken: false
       securityContext:
@@ -383,6 +387,8 @@ spec:
         {{- include "proxyloom.selectorLabels" . | nindent 8 }}
         app.kubernetes.io/component: valkey
     spec:
+      # Service links would inject <SERVICE>_PORT=tcp://... variables that collide with ones the images read.
+      enableServiceLinks: false
       serviceAccountName: {{ include "proxyloom.serviceAccountName" . }}
       securityContext:
         {{- include "proxyloom.podSecurityContext" (dict "uid" 999) | nindent 8 }}
@@ -450,6 +456,8 @@ spec:
         {{- include "proxyloom.selectorLabels" . | nindent 8 }}
         app.kubernetes.io/component: tinyproxy
     spec:
+      # Service links would inject <SERVICE>_PORT=tcp://... variables that collide with ones the images read.
+      enableServiceLinks: false
       serviceAccountName: {{ include "proxyloom.serviceAccountName" . }}
       securityContext:
         {{- include "proxyloom.podSecurityContext" (dict "uid" 57981) | nindent 8 }}
@@ -519,6 +527,8 @@ spec:
         {{- include "proxyloom.selectorLabels" . | nindent 8 }}
         app.kubernetes.io/component: fixture
     spec:
+      # Service links would inject <SERVICE>_PORT=tcp://... variables that collide with ones the images read.
+      enableServiceLinks: false
       serviceAccountName: {{ include "proxyloom.serviceAccountName" . }}
       securityContext:
         {{- include "proxyloom.podSecurityContext" (dict "uid" 1000) | nindent 8 }}

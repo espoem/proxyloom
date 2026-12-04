@@ -74,6 +74,12 @@ if [[ $status != 200 ]]; then
 	exit 1
 fi
 echo "ok: rotator -> tinyproxy -> fixture answered 200"
+# The same request left its GCRA state in Valkey, so the shared limiter is wired (rotator -> valkey is an allowed pair).
+if [[ -z $($kubectl -n "$namespace" exec deploy/valkey -- valkey-cli --scan) ]]; then
+	echo "FAIL: the rotator wrote no rate-limit state to Valkey" >&2
+	exit 1
+fi
+echo "ok: the rotator's rate-limit state is in Valkey"
 kill "$port_forward_pid" && port_forward_pid=""
 
 # One Actor run: the CronJob is suspended, so a run is an explicit Job.

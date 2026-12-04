@@ -19,6 +19,8 @@ spec:
         {{- include "proxyloom.selectorLabels" . | nindent 8 }}
         app.kubernetes.io/component: normalizer
     spec:
+      # Service links would inject <SERVICE>_PORT=tcp://... variables that collide with ones the images read.
+      enableServiceLinks: false
       serviceAccountName: {{ include "proxyloom.serviceAccountName" . }}
       # The worker finishes its batch on SIGTERM and flushes its spans; the poll wait is 5 s.
       terminationGracePeriodSeconds: 30

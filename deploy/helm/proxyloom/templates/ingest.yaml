@@ -18,6 +18,8 @@ spec:
         {{- include "proxyloom.selectorLabels" . | nindent 8 }}
         app.kubernetes.io/component: ingest
     spec:
+      # Service links would inject <SERVICE>_PORT=tcp://... variables that collide with ones the images read.
+      enableServiceLinks: false
       serviceAccountName: {{ include "proxyloom.serviceAccountName" . }}
       securityContext:
         {{- include "proxyloom.podSecurityContext" (dict "uid" 10001) | nindent 8 }}

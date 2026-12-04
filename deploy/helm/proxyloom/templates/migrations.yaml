@@ -24,6 +24,8 @@ spec:
     spec:
       restartPolicy: OnFailure
       # A pre-install hook runs before the chart's ServiceAccount exists.
+      # Service links would inject <SERVICE>_PORT=tcp://... variables that collide with ones the images read.
+      enableServiceLinks: false
       serviceAccountName: default
       automountServiceAccountToken: false
       securityContext:
