@@ -39,8 +39,10 @@ and says where proxyloom differs.
   a controller and a LoadBalancer for nothing. The smoke reaches the services with `kubectl port-forward` and
   `kubectl exec`. A public ingest route is a deploy-slice decision.
 - **floci without the container socket.** teleward's floci mounts the host container socket and runs privileged because it
-  emulates Lambda. proxyloom uses S3, SQS, EventBridge and SSM only, so the pod has no `hostPath`, no privileged flag and no
-  added capability (`scripts/k8s-validate.sh` fails the render if one appears).
+  emulates Lambda. proxyloom uses S3, SQS, EventBridge and SSM only, so the pod has no `hostPath`, no privileged flag and
+  no socket. The image's entrypoint chroots before it starts, so the container runs as root with every capability dropped
+  except `SYS_CHROOT`, `SETUID` and `SETGID` (the first live smoke showed `chroot: Operation not permitted` without them).
+  `scripts/k8s-validate.sh` fails the render if a privileged flag, a host path or the socket appears.
 - **Fork gating.** teleward gates its kind job on same-repository events because its image builds read `@espoem` packages
   from GitHub Packages. proxyloom's installs and builds need no token (the contracts come from the workspace), so the job
   has `permissions: contents: read`, no secret, and runs for forks too.

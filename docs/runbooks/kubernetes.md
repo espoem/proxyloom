@@ -45,16 +45,21 @@ It prints `k8s-smoke: ok` and deletes the cluster on every exit, including a fai
 ## 4. Install by hand and run the Actor
 
 ```sh
-kind create cluster --name proxyloom-dev --image 'kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5'
-kind load docker-image proxyloom-ingest:local proxyloom-normalizer:local proxyloom-rotator:local proxyloom-actor:local proxyloom-fixture:local --name proxyloom-dev
-helm install proxyloom deploy/helm/proxyloom --namespace proxyloom --create-namespace \
-  --values deploy/helm/proxyloom/values.yaml --values deploy/helm/proxyloom/values-local.yaml --wait --wait-for-jobs --timeout 8m
-kubectl --context kind-proxyloom-dev -n proxyloom create job actor-run-1 --from=cronjob/actor
-kubectl --context kind-proxyloom-dev -n proxyloom wait --for=condition=complete job/actor-run-1 --timeout=5m
-kubectl --context kind-proxyloom-dev -n proxyloom logs job/actor-run-1 --tail=5
+export KIND_EXPERIMENTAL_PROVIDER=podman
+mise exec -- kind create cluster --name proxyloom-dev --image 'kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5'
+for name in ingest normalizer rotator actor fixture; do
+  podman tag "localhost/proxyloom-${name}:local" "docker.io/library/proxyloom-${name}:local"
+  podman save --format docker-archive -o "/tmp/proxyloom-${name}.tar" "docker.io/library/proxyloom-${name}:local"
+  mise exec -- kind load image-archive "/tmp/proxyloom-${name}.tar" --name proxyloom-dev
+  rm "/tmp/proxyloom-${name}.tar"
+done
+mise exec -- helm install proxyloom deploy/helm/proxyloom --namespace proxyloom --create-namespace   --values deploy/helm/proxyloom/values.yaml --values deploy/helm/proxyloom/values-local.yaml --wait --wait-for-jobs --timeout 8m
+mise exec -- kubectl --context kind-proxyloom-dev -n proxyloom create job actor-run-1 --from=cronjob/actor
+mise exec -- kubectl --context kind-proxyloom-dev -n proxyloom wait --for=condition=complete job/actor-run-1 --timeout=5m
+mise exec -- kubectl --context kind-proxyloom-dev -n proxyloom logs job/actor-run-1 --tail=5
 ```
 
-On Podman, `kind load docker-image` cannot see Podman images: use the loop in `scripts/k8s-smoke.sh` (`podman tag`, `podman save`, `kind load image-archive`) and `KIND_EXPERIMENTAL_PROVIDER=podman` for every `kind` command. The Actor CronJob stays suspended in these profiles, so only a Job you create runs it. Pointing the services at a collector is a render away; this prints the four egress policies and the endpoint variables:
+This is the Podman form. With Docker, leave out `KIND_EXPERIMENTAL_PROVIDER` and replace the loop by `mise exec -- kind load docker-image proxyloom-ingest:local proxyloom-normalizer:local proxyloom-rotator:local proxyloom-actor:local proxyloom-fixture:local --name proxyloom-dev`. The Actor CronJob stays suspended in these profiles, so only a Job you create runs it. Pointing the services at a collector is a render away; this prints the four egress policies and the endpoint variables:
 
 ```sh
 mise exec -- helm template proxyloom deploy/helm/proxyloom --namespace proxyloom \
@@ -66,7 +71,7 @@ mise exec -- helm template proxyloom deploy/helm/proxyloom --namespace proxyloom
 ## 5. Teardown
 
 ```sh
-kind delete cluster --name proxyloom-dev
+KIND_EXPERIMENTAL_PROVIDER=podman mise exec -- kind delete cluster --name proxyloom-dev
 ```
 
 Helm does not delete hook resources (PostgreSQL, floci, the dev Secrets) on `helm uninstall`; deleting the cluster is the clean teardown. In a shared cluster run `kubectl -n proxyloom delete statefulset/postgres deployment/floci service/postgres service/floci secret/proxyloom-database secret/proxyloom-postgres secret/proxyloom-ingest secret/proxyloom-aws configmap/aws-bootstrap pvc/data-postgres-0`.
