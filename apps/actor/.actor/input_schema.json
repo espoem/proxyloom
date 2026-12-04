@@ -31,6 +31,19 @@
 			"description": "Rotator rate limits as `host=rate/unit[:burst=N]`, comma separated, units s, m or h. Each Source has an entry of its own. Example: nrpzs.uzis.cz=1/s,www.ema.europa.eu=10/m:burst=1",
 			"default": "nrpzs.uzis.cz=1/s,www.ema.europa.eu=10/m:burst=1",
 			"editor": "textfield"
+		},
+		"ingestUrl": {
+			"title": "Ingest API base URL (optional)",
+			"type": "string",
+			"description": "Base URL of the proxyloom ingest API, for example the Function URL of the deployed ingest Lambda. When set with ingestToken, every valid record is also posted to it in batches of at most 100 (NRPZS to /ingest, EMA to /ingest/medicines). Without it, records go only to the dataset.",
+			"editor": "textfield"
+		},
+		"ingestToken": {
+			"title": "Ingest token (optional)",
+			"type": "string",
+			"description": "The bearer token the ingest API expects. Stored encrypted by Apify and never logged.",
+			"editor": "textfield",
+			"isSecret": true
 		}
 	},
 	"required": ["startUrl"]

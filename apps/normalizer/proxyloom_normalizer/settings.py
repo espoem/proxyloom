@@ -14,7 +14,19 @@ class Settings(BaseSettings):
 	event_bus_name: str = Field(default="default")
 	database_url: PostgresDsn = Field(
 		default=PostgresDsn("postgresql://proxyloom:proxyloom@localhost:5432/proxyloom"),
-		description="Postgres connection URL. Add ?sslmode=require for RDS.",
+		description=(
+			"Postgres connection URL. On RDS use ?sslmode=verify-full&sslrootcert=<RDS CA bundle> and leave the "
+			"password out: DATABASE_PASSWORD_PARAMETER supplies it."
+		),
+	)
+	database_password_parameter: str | None = Field(
+		default=None,
+		# The regex engine anchors `$` at the very end of the text, so a trailing newline does not match.
+		pattern=r"^/proxyloom/[A-Za-z0-9_.-]{1,100}$",
+		description=(
+			"SSM SecureString holding the database password. Lambda cannot take an ssm-secure value in its "
+			"environment, so the function reads it when it starts. Unset: the password in DATABASE_URL is used."
+		),
 	)
 
 

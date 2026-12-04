@@ -3,6 +3,7 @@ import { formatSafeError } from '@proxyloom/rotator';
 import { Actor } from 'apify';
 import { crawlSource, type CrawlSummary } from './crawler.js';
 import { EMA_SOURCE } from './ema.js';
+import { IngestSink } from './ingest-sink.js';
 import { parseActorInput } from './input.js';
 import { NRPZS_SOURCE } from './nrpzs.js';
 import { evaluateOutcome } from './outcome.js';
@@ -23,7 +24,17 @@ const NOTHING_CRAWLED: CrawlSummary = {
 interface RunSummary {
 	readonly nrpzs: CrawlSummary;
 	readonly ema?: CrawlSummary;
+	/** Records the ingest API accepted. Absent when the input named no ingest target. */
+	readonly ingested?: number;
 }
+
+/** Valid records go to the dataset, and to the ingest API when the run has a target for it. */
+const sinkFor = (ingest: IngestSink | undefined) => ({
+	push: async (record: object) => {
+		await Actor.pushData(record);
+		await ingest?.push(record);
+	},
+});
 
 async function crawl(signal: AbortSignal): Promise<RunSummary> {
 	const input = parseActorInput(await Actor.getInput());
@@ -37,10 +48,15 @@ async function crawl(signal: AbortSignal): Promise<RunSummary> {
 		if (signal.aborted) {
 			return { nrpzs: NOTHING_CRAWLED };
 		}
+		// One crawl time for the whole run: with the record position it is the ordering key the normalizer applies.
+		const crawledAt = new Date();
+		const ingestSink = (path: '/ingest' | '/ingest/medicines') =>
+			input.ingest === undefined
+				? undefined
+				: new IngestSink({ baseUrl: input.ingest.baseUrl, path, token: input.ingest.token, crawledAt });
 		const common = {
 			proxyUrl: rotator.url,
 			maxRecords: input.maxRecords,
-			sink: { push: (record: object) => Actor.pushData(record) },
 			logger: {
 				info: (message: string, data?: Record<string, unknown>) => log.info(message, data),
 				warning: (message: string, data?: Record<string, unknown>) => log.warning(message, data),
@@ -48,20 +64,28 @@ async function crawl(signal: AbortSignal): Promise<RunSummary> {
 			userAgent: USER_AGENT,
 			signal,
 		};
+		const nrpzsIngest = ingestSink('/ingest');
 		const nrpzs = await crawlSource(NRPZS_SOURCE, {
 			...common,
+			sink: sinkFor(nrpzsIngest),
 			startUrl: input.startUrl,
 			validate: createRecordValidator(),
 		});
+		// A stopped run still delivers what it had validated: SIGTERM drains instead of dropping the buffer.
+		await nrpzsIngest?.flush();
+		const delivered = () => (nrpzsIngest?.recordsSent ?? 0) + (emaIngest?.recordsSent ?? 0);
+		const emaIngest = ingestSink('/ingest/medicines');
 		if (input.emaStartUrl === undefined || signal.aborted) {
-			return { nrpzs };
+			return { nrpzs, ...(input.ingest ? { ingested: delivered() } : {}) };
 		}
 		const ema = await crawlSource(EMA_SOURCE, {
 			...common,
+			sink: sinkFor(emaIngest),
 			startUrl: input.emaStartUrl,
 			validate: createMedicineValidator(),
 		});
-		return { nrpzs, ema };
+		await emaIngest?.flush();
+		return { nrpzs, ema, ...(input.ingest ? { ingested: delivered() } : {}) };
 	} finally {
 		await rotator?.close();
 	}
@@ -78,8 +102,12 @@ async function crawl(signal: AbortSignal): Promise<RunSummary> {
 export async function runActor(signal: AbortSignal): Promise<void> {
 	await Actor.init();
 	try {
-		const { nrpzs, ema } = await crawl(signal);
-		await Actor.setValue('OUTPUT', ema === undefined ? nrpzs : { ...nrpzs, ema });
+		const { nrpzs, ema, ingested } = await crawl(signal);
+		await Actor.setValue('OUTPUT', {
+			...nrpzs,
+			...(ema === undefined ? {} : { ema }),
+			...(ingested === undefined ? {} : { ingest: { recordsDelivered: ingested } }),
+		});
 		const outcomes = [evaluateOutcome(nrpzs, signal.aborted), ...(ema ? [evaluateOutcome(ema, signal.aborted)] : [])];
 		const statusMessage = outcomes
 			.map((outcome, index) => (ema ? `${index === 0 ? 'NRPZS' : 'EMA'}: ` : '') + outcome.statusMessage)
