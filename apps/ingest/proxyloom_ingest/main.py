@@ -17,8 +17,8 @@ import structlog
 from fastapi import FastAPI, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from opentelemetry import propagate
-from opentelemetry.trace import SpanKind
+from opentelemetry import trace
+from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
 from pydantic import BaseModel, ValidationError
 
 from proxyloom_contracts.cloudevent import CloudEvent
@@ -70,7 +70,6 @@ INGEST_PATHS = frozenset({PROVIDER_KIND.path, MEDICINE_KIND.path})
 
 settings = get_settings()
 tracer_provider = build_tracer_provider("proxyloom-ingest")
-tracer = tracer_provider.get_tracer("proxyloom.ingest")
 
 RATE_WINDOW_SECONDS = 60.0
 # Upper bound on tracked callers. With a trusted proxy the key comes from a header, so an attacker can mint keys;
@@ -153,6 +152,8 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(title="proxyloom-ingest", version="0.0.0", lifespan=lifespan)
+# The provider is passed explicitly: build_tracer_provider does not register a global one.
+FastAPIInstrumentor.instrument_app(app, tracer_provider=tracer_provider, excluded_urls="health")
 
 
 @app.middleware("http")
@@ -257,30 +258,28 @@ async def _ingest(request: Request, kind: IngestKind) -> JSONResponse:
 	digest = hashlib.sha256(raw).hexdigest()
 	key = f"raw/{digest}.json"
 
-	with tracer.start_as_current_span(
-		"ingest", context=propagate.extract(request.headers), kind=SpanKind.SERVER
-	) as span:
-		span.set_attribute("proxyloom.records", len(batch.records))
-		try:
-			s3_client(settings).put_object(Bucket=settings.s3_bucket, Key=key, Body=raw, ContentType="application/json")
-		except Exception as exc:
-			logger.exception("s3_put_failed", error_type=type(exc).__name__)
-			return _problem(status.HTTP_500_INTERNAL_SERVER_ERROR, *PROBLEM_SERVER)
+	# FastAPIInstrumentor made the server span from the incoming traceparent; the emitted events continue it.
+	trace.get_current_span().set_attribute("proxyloom.records", len(batch.records))
+	try:
+		s3_client(settings).put_object(Bucket=settings.s3_bucket, Key=key, Body=raw, ContentType="application/json")
+	except Exception as exc:
+		logger.exception("s3_put_failed", error_type=type(exc).__name__)
+		return _problem(status.HTTP_500_INTERNAL_SERVER_ERROR, *PROBLEM_SERVER)
 
-		# One CloudEvent per accepted record. The ordering key is (time, id) = (the run's crawl time, the record's
-		# position in the run), both supplied by the producer: this instance's clock never decides which record wins.
-		traceparent = current_traceparent()
-		entries = [
-			_ingested_entry(
-				kind, record, f"{batch.sequence_start + index:012d}-{digest[:16]}", batch.crawled_at, traceparent
-			)
-			for index, record in enumerate(batch.records)
-		]
-		try:
-			put_events_checked(events_client(settings), entries)
-		except Exception as exc:
-			logger.exception("eventbridge_put_failed", error_type=type(exc).__name__)
-			return _problem(status.HTTP_500_INTERNAL_SERVER_ERROR, *PROBLEM_SERVER)
+	# One CloudEvent per accepted record. The ordering key is (time, id) = (the run's crawl time, the record's
+	# position in the run), both supplied by the producer: this instance's clock never decides which record wins.
+	traceparent = current_traceparent()
+	entries = [
+		_ingested_entry(
+			kind, record, f"{batch.sequence_start + index:012d}-{digest[:16]}", batch.crawled_at, traceparent
+		)
+		for index, record in enumerate(batch.records)
+	]
+	try:
+		put_events_checked(events_client(settings), entries)
+	except Exception as exc:
+		logger.exception("eventbridge_put_failed", error_type=type(exc).__name__)
+		return _problem(status.HTTP_500_INTERNAL_SERVER_ERROR, *PROBLEM_SERVER)
 
 	return JSONResponse(
 		status_code=status.HTTP_202_ACCEPTED,
