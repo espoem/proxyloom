@@ -1,0 +1,101 @@
+{{- if .Values.actor.enabled }}
+# The Actor as a CronJob. The local profiles keep it suspended: a run is started with
+# `kubectl create job --from=cronjob/actor <name>`. The rotator runs inside the Actor process (ADR 4).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: actor-input
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "proxyloom.labels" . | nindent 4 }}
+data:
+  INPUT.json: |
+    {{- $input := dict "startUrl" .Values.actor.startUrl "maxRecords" (int .Values.actor.maxRecords) "hostRates" .Values.actor.hostRates }}
+    {{- if .Values.actor.emaStartUrl }}{{ $_ := set $input "emaStartUrl" .Values.actor.emaStartUrl }}{{ end }}
+    {{ toJson $input }}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: actor
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "proxyloom.labels" . | nindent 4 }}
+    app.kubernetes.io/component: actor
+spec:
+  schedule: {{ .Values.actor.schedule | quote }}
+  suspend: {{ .Values.actor.suspend }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 1800
+      template:
+        metadata:
+          labels:
+            {{- include "proxyloom.selectorLabels" . | nindent 12 }}
+            app.kubernetes.io/component: actor
+        spec:
+          restartPolicy: Never
+          # Service links would inject <SERVICE>_PORT=tcp://... variables that collide with ones the images read.
+          enableServiceLinks: false
+          serviceAccountName: {{ include "proxyloom.serviceAccountName" . }}
+          securityContext:
+            {{- include "proxyloom.podSecurityContext" (dict "uid" 100) | nindent 12 }}
+          initContainers:
+            # A ConfigMap subPath mount would make the kubelet create key_value_stores/ as root inside the emptyDir, and
+            # the Actor could not write its OUTPUT there. The Actor's own image (Alpine) copies the input instead.
+            - name: input
+              image: {{ .Values.images.actor }}
+              imagePullPolicy: {{ .Values.imagePullPolicy }}
+              command: ["sh", "-c", "mkdir -p /tmp/storage/key_value_stores/default && cp /input/INPUT.json /tmp/storage/key_value_stores/default/INPUT.json"]
+              securityContext:
+                {{- include "proxyloom.containerSecurityContext" . | nindent 16 }}
+              resources:
+                {{- toYaml .Values.resources.actor | nindent 16 }}
+              volumeMounts:
+                - name: storage
+                  mountPath: /tmp/storage
+                - name: input
+                  mountPath: /input
+                  readOnly: true
+          containers:
+            - name: actor
+              image: {{ .Values.images.actor }}
+              imagePullPolicy: {{ .Values.imagePullPolicy }}
+              securityContext:
+                {{- include "proxyloom.containerSecurityContext" . | nindent 16 }}
+              env:
+                - name: APIFY_LOCAL_STORAGE_DIR
+                  value: /tmp/storage
+                - name: CRAWLEE_STORAGE_DIR
+                  value: /tmp/storage
+                - name: APIFY_DISABLE_OUTDATED_WARNING
+                  value: "1"
+                - name: INGEST_URL
+                  value: {{ printf "http://ingest:%v" .Values.services.ingest.port | quote }}
+                {{- if .Values.actor.upstreams }}
+                - name: ROTATOR_UPSTREAMS
+                  value: {{ .Values.actor.upstreams | quote }}
+                {{- end }}
+                {{- if .Values.local.enabled }}
+                # The fixture site is an in-cluster name that tinyproxy resolves.
+                - name: ROTATOR_ALLOW_PRIVATE_TARGETS
+                  value: "true"
+                {{- end }}
+                {{- include "proxyloom.ingestTokenEnv" . | nindent 16 }}
+                {{- include "proxyloom.otelEnv" (dict "root" . "service" "proxyloom-actor") | nindent 16 }}
+              resources:
+                {{- toYaml .Values.resources.actor | nindent 16 }}
+              volumeMounts:
+                - name: storage
+                  mountPath: /tmp/storage
+          volumes:
+            - name: storage
+              emptyDir: {}
+            - name: input
+              configMap:
+                name: actor-input
+{{- end }}

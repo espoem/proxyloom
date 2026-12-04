@@ -1,0 +1,29 @@
+{{- /*
+Our own images must be `:local` (loaded into kind) or pinned by digest. A mutable tag in a release profile is a
+configuration error, not a warning.
+*/ -}}
+{{- range $name := list "ingest" "normalizer" "rotator" "actor" "fixture" }}
+{{- $image := index $.Values.images $name }}
+{{- if not (or (hasSuffix ":local" $image) (contains "@sha256:" $image)) }}
+{{- fail (printf "images.%s must end in :local or be pinned by digest (repo@sha256:...), got %q" $name $image) }}
+{{- end }}
+{{- end }}
+{{- range $name := list "postgres" "floci" "valkey" "awsCli" "tinyproxy" }}
+{{- $image := index $.Values.images $name }}
+{{- if not (regexMatch "@sha256:[0-9a-f]{64}$" $image) }}
+{{- fail (printf "images.%s must be pinned by a 64-hex digest, got %q" $name $image) }}
+{{- end }}
+{{- end }}
+{{- if and .Values.config.otlpEndpoint .Values.networkPolicy.enabled (not .Values.networkPolicy.egress.collectorCidr) }}
+{{- fail "networkPolicy.egress.collectorCidr is required when config.otlpEndpoint is set, so the services may reach the collector" }}
+{{- end }}
+{{- if and (not .Values.config.awsEndpointUrl) .Values.local.enabled }}
+{{- fail "config.awsEndpointUrl must point at the in-cluster floci when local.enabled is true" }}
+{{- end }}
+{{- /*
+NetworkPolicy fails closed: the chart renders default-deny and the pair matrix unless the profile says, in so many
+words, that it takes responsibility for the namespace. A new profile that forgets to enable it is a render error.
+*/ -}}
+{{- if and (not .Values.networkPolicy.enabled) (not .Values.networkPolicy.allowDisabled) }}
+{{- fail "networkPolicy.enabled is false: set networkPolicy.allowDisabled=true to render this release without NetworkPolicies" }}
+{{- end }}

@@ -279,5 +279,45 @@ jobs:
           docker rm -f ingest-smoke
       - name: Normalizer Lambda image holds the migrations, the handlers and the RDS CA bundle
         run: |
-          docker build -f apps/normalizer/Dockerfile -t proxyloom-normalizer:ci .
-          CONTAINER_ENGINE=docker scripts/image-layout-check.sh proxyloom-normalizer:ci
+          docker build -f apps/normalizer/Dockerfile.lambda -t proxyloom-normalizer-lambda:ci .
+          CONTAINER_ENGINE=docker scripts/image-layout-check.sh proxyloom-normalizer-lambda:ci
+
+  kubernetes-smoke:
+    name: Helm chart and pipeline smoke (kind, Docker)
+    # No fork gating: the install reads no GitHub Packages (the contracts come from the workspace, like actor-integration)
+    # and no step uses a token, so a fork pull request runs this job with the same read-only permissions.
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read # checkout the repository
+    env:
+      DO_NOT_TRACK: "1"
+      DISABLE_TELEMETRY: "1"
+      NX_NO_CLOUD: "true"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        with:
+          cache: true
+      - name: Cache pnpm store
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.local/share/pnpm/store
+          key: pnpm-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: pnpm-${{ runner.os }}-
+      - run: pnpm install --frozen-lockfile
+      - name: Chart structure, schemas and NetworkPolicy matrix
+        run: |
+          bash scripts/k8s-validate.sh
+          pnpm exec nx run scripts:test
+      - name: Build the five images
+        run: CONTAINER_ENGINE=docker bash scripts/build-images.sh
+      - name: The normalizer image ships its migrations and runs as non-root
+        run: |
+          docker run --rm proxyloom-normalizer:local python -c "from importlib import resources; names = sorted(e.name for e in (resources.files('proxyloom_normalizer') / 'migrations').iterdir()); assert names[0] == '0001_init.sql', names"
+          test "$(docker run --rm --entrypoint id proxyloom-normalizer:local -u)" = 10001
+      - name: Install the chart on kind and run one crawl through the pipeline
+        # The script creates a uniquely named cluster and deletes it on every exit.
+        run: bash scripts/k8s-smoke.sh

@@ -1,6 +1,9 @@
+import { context, propagation, trace } from '@opentelemetry/api';
+import { InMemorySpanExporter, SimpleSpanProcessor } from '@opentelemetry/sdk-trace';
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { startActorTelemetry } from './telemetry.js';
 import { IngestRejectedError, IngestSink, MAX_BATCH_BYTES, MAX_BATCH_RECORDS } from './ingest-sink.js';
 
 interface Received {
@@ -148,5 +151,52 @@ describe('IngestSink', () => {
 		record.n = 99;
 		await target.flush();
 		expect(received[0]?.body.records).toEqual([{ n: 1 }]);
+	});
+});
+
+const options = (seen: Record<string, string>[]) => ({
+	baseUrl: 'https://ingest.example',
+	path: '/ingest' as const,
+	token: TOKEN,
+	crawledAt: new Date('2026-12-04T10:00:00Z'),
+	fetch: (async (_url: string, init?: RequestInit) => {
+		seen.push(init?.headers as Record<string, string>);
+		return new Response('{}', { status: 202 });
+	}) as unknown as typeof fetch,
+});
+
+describe('IngestSink tracing', () => {
+	afterEach(() => {
+		trace.disable();
+		propagation.disable();
+	});
+
+	it('puts the traceparent of the Actor trace on the request: the trace id of the root span', async () => {
+		const exporter = new InMemorySpanExporter();
+		const telemetry = startActorTelemetry({}, { spanProcessors: [new SimpleSpanProcessor({ exporter })] });
+		const seen: Record<string, string>[] = [];
+		const traced = new IngestSink(options(seen));
+		const root = telemetry.tracer.startSpan('crawl run');
+		await context.with(trace.setSpan(context.active(), root), async () => {
+			await traced.push({ a: 1 });
+			await traced.flush();
+		});
+		root.end();
+		await vi.waitFor(() => expect(exporter.getFinishedSpans()).toHaveLength(2));
+		const [client] = exporter.getFinishedSpans();
+		await telemetry.shutdown();
+		expect(client?.name).toBe('ingest batch');
+		expect(client?.spanContext().traceId).toBe(root.spanContext().traceId);
+		expect(seen[0]?.['traceparent']).toBe(`00-${root.spanContext().traceId}-${client?.spanContext().spanId}-01`);
+		expect(seen[0]?.['authorization']).toBe(`Bearer ${TOKEN}`);
+	});
+
+	it('still succeeds, with no traceparent, when no SDK or propagator is registered', async () => {
+		const seen: Record<string, string>[] = [];
+		const traced = new IngestSink(options(seen));
+		await traced.push({ a: 1 });
+		await traced.flush();
+		expect(seen).toHaveLength(1);
+		expect(seen[0]).not.toHaveProperty('traceparent');
 	});
 });

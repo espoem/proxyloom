@@ -1,19 +1,16 @@
 # syntax=docker/dockerfile:1
-# The normalizer and the migration step as one Lambda container image (docs/adr/0009). Build from the repository root:
+# The normalizer as a long-running SQS worker (Kubernetes, compose). On AWS the same code runs as a Lambda handler.
+# Build from the repository root:
 #   podman build -f apps/normalizer/Dockerfile -t proxyloom-normalizer:local .
-# The image's default command is the SQS handler; the migration function overrides it with
-# `proxyloom_normalizer.migrate.lambda_handler`. There is no Lambda Web Adapter here: nothing in this image serves HTTP.
-# AWS's Python 3.15 Lambda base image, pinned by its multi-arch index digest (amd64 and arm64, read 2026-12-04).
-ARG LAMBDA_PYTHON_IMAGE=public.ecr.aws/lambda/python:3.15@sha256:9810196cd268134c3e8cfbc85f2976c8996253e67f63401835dc7d7207f17568
+ARG PYTHON_IMAGE=docker.io/library/python:3.15.2-slim@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e
 
 FROM ghcr.io/astral-sh/uv:0.13.10@sha256:a3ea1357342c1a4bf9a0c53a3deb1b55379aefa037338d8113d5771efa01774f AS uv
 
-FROM ${LAMBDA_PYTHON_IMAGE} AS build
+FROM ${PYTHON_IMAGE} AS build
 COPY --from=uv /uv /usr/local/bin/uv
-# The base image's interpreter builds the environment, so every compiled wheel matches the runtime that loads it.
-ENV UV_PYTHON=/var/lang/bin/python3.15 UV_PYTHON_DOWNLOADS=never UV_LINK_MODE=copy UV_COMPILE_BYTECODE=1 UV_PROJECT_ENVIRONMENT=/opt/venv
+ENV UV_PYTHON_DOWNLOADS=never UV_LINK_MODE=copy UV_COMPILE_BYTECODE=1 UV_PROJECT_ENVIRONMENT=/opt/venv
 WORKDIR /workspace
-# Workspace members: the root lock needs each member's pyproject.toml; only the normalizer, contracts and runtime are installed.
+# The root lock needs every workspace member's pyproject.toml; only the normalizer, contracts and runtime are installed.
 COPY pyproject.toml uv.lock ./
 COPY packages/contracts/pyproject.toml packages/contracts/pyproject.toml
 COPY packages/runtime/pyproject.toml packages/runtime/pyproject.toml
@@ -26,12 +23,10 @@ COPY packages/runtime/proxyloom_runtime packages/runtime/proxyloom_runtime
 COPY apps/normalizer/proxyloom_normalizer apps/normalizer/proxyloom_normalizer
 RUN uv sync --frozen --no-dev --no-editable --package proxyloom-normalizer
 
-FROM ${LAMBDA_PYTHON_IMAGE} AS runtime
-# Amazon RDS signs its server certificates with its own CA, which no public trust store holds. The bundle is pinned by
-# digest, so a changed file fails the build instead of changing what the connection trusts (refresh: docs/runbooks/production.md).
-ADD --chmod=0644 --checksum=sha256:90a6f1a7978a1b1b096dca6c57511ca48d3b8cf052f8e704baf358f34ea2f21b https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem /opt/rds-global-bundle.pem
-COPY --from=build /opt/venv/lib/python3.15/site-packages ${LAMBDA_TASK_ROOT}
-RUN chmod -R a+rX "${LAMBDA_TASK_ROOT}"
-# Lambda runs the function as its own unprivileged user whatever USER says; the files above are world-readable for it.
-USER 1000
-CMD ["proxyloom_normalizer.handler.handler"]
+FROM ${PYTHON_IMAGE} AS runtime
+COPY --from=build /opt/venv /opt/venv
+ENV PATH="/opt/venv/bin:${PATH}" PYTHONUNBUFFERED=1
+RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin normalizer
+USER 10001
+# `python -m proxyloom_normalizer.migrate` runs the same image as a migration Job.
+CMD ["python", "-m", "proxyloom_normalizer.worker"]

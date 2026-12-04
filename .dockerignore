@@ -12,3 +12,6 @@
 !apps/normalizer/proxyloom_normalizer
 !apps/accuracy_eval/pyproject.toml
 **/__pycache__
+!apps/normalizer/proxyloom_normalizer
+!apps/accuracy_eval/pyproject.toml
+!apps/actor/fixtures

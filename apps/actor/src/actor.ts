@@ -1,14 +1,17 @@
 import { log } from '@crawlee/cheerio';
+import { context, SpanStatusCode, trace, type Span } from '@opentelemetry/api';
 import { formatSafeError } from '@proxyloom/rotator';
 import { Actor } from 'apify';
 import { crawlSource, type CrawlSummary } from './crawler.js';
 import { EMA_SOURCE } from './ema.js';
 import { IngestSink } from './ingest-sink.js';
+import { parseIngestTarget } from './ingest.js';
 import { parseActorInput } from './input.js';
 import { NRPZS_SOURCE } from './nrpzs.js';
 import { evaluateOutcome } from './outcome.js';
 import { createMedicineValidator, createRecordValidator } from './record-validator.js';
 import { startRotator, type RunningRotator } from './rotator-runtime.js';
+import { startActorTelemetry } from './telemetry.js';
 
 const USER_AGENT = 'proxyloom-actor/0.0 (+https://github.com/espoem/proxyloom)';
 
@@ -24,20 +27,31 @@ const NOTHING_CRAWLED: CrawlSummary = {
 interface RunSummary {
 	readonly nrpzs: CrawlSummary;
 	readonly ema?: CrawlSummary;
-	/** Records the ingest API accepted. Absent when the input named no ingest target. */
+	/** Records the ingest API accepted. Absent when the run has no ingest target. */
 	readonly ingested?: number;
 }
 
-/** Valid records go to the dataset, and to the ingest API when the run has a target for it. */
-const sinkFor = (ingest: IngestSink | undefined) => ({
-	push: async (record: object) => {
-		await Actor.pushData(record);
-		await ingest?.push(record);
-	},
-});
+/** Records go to the default dataset and, when the run forwards to ingest, to the ingest buffer too. */
+function sinkFor(ingest: IngestSink | undefined): { push(record: object): Promise<void> } {
+	return {
+		async push(record) {
+			await Actor.pushData(record);
+			await ingest?.push(record);
+		},
+	};
+}
 
-async function crawl(signal: AbortSignal): Promise<RunSummary> {
+async function crawl(signal: AbortSignal, crawledAt: Date): Promise<RunSummary> {
 	const input = parseActorInput(await Actor.getInput());
+	// The input (a platform run) wins over INGEST_URL and INGEST_TOKEN (the chart's Job); neither means no forwarding.
+	const envTarget = parseIngestTarget(process.env);
+	const target =
+		input.ingest ?? (envTarget ? { baseUrl: envTarget.url.replace(/\/$/, ''), token: envTarget.token } : undefined);
+	const ingestSink = (path: '/ingest' | '/ingest/medicines') =>
+		target === undefined ? undefined : new IngestSink({ ...target, path, crawledAt });
+	const providerIngest = ingestSink('/ingest');
+	const medicineIngest = ingestSink('/ingest/medicines');
+	const delivered = () => (providerIngest?.recordsSent ?? 0) + (medicineIngest?.recordsSent ?? 0);
 	if (signal.aborted) {
 		return { nrpzs: NOTHING_CRAWLED };
 	}
@@ -48,12 +62,6 @@ async function crawl(signal: AbortSignal): Promise<RunSummary> {
 		if (signal.aborted) {
 			return { nrpzs: NOTHING_CRAWLED };
 		}
-		// One crawl time for the whole run: with the record position it is the ordering key the normalizer applies.
-		const crawledAt = new Date();
-		const ingestSink = (path: '/ingest' | '/ingest/medicines') =>
-			input.ingest === undefined
-				? undefined
-				: new IngestSink({ baseUrl: input.ingest.baseUrl, path, token: input.ingest.token, crawledAt });
 		const common = {
 			proxyUrl: rotator.url,
 			maxRecords: input.maxRecords,
@@ -64,28 +72,25 @@ async function crawl(signal: AbortSignal): Promise<RunSummary> {
 			userAgent: USER_AGENT,
 			signal,
 		};
-		const nrpzsIngest = ingestSink('/ingest');
 		const nrpzs = await crawlSource(NRPZS_SOURCE, {
 			...common,
-			sink: sinkFor(nrpzsIngest),
 			startUrl: input.startUrl,
 			validate: createRecordValidator(),
+			sink: sinkFor(providerIngest),
 		});
 		// A stopped run still delivers what it had validated: SIGTERM drains instead of dropping the buffer.
-		await nrpzsIngest?.flush();
-		const delivered = () => (nrpzsIngest?.recordsSent ?? 0) + (emaIngest?.recordsSent ?? 0);
-		const emaIngest = ingestSink('/ingest/medicines');
+		await providerIngest?.flush();
 		if (input.emaStartUrl === undefined || signal.aborted) {
-			return { nrpzs, ...(input.ingest ? { ingested: delivered() } : {}) };
+			return { nrpzs, ...(target ? { ingested: delivered() } : {}) };
 		}
 		const ema = await crawlSource(EMA_SOURCE, {
 			...common,
-			sink: sinkFor(emaIngest),
 			startUrl: input.emaStartUrl,
 			validate: createMedicineValidator(),
+			sink: sinkFor(medicineIngest),
 		});
-		await emaIngest?.flush();
-		return { nrpzs, ema, ...(input.ingest ? { ingested: delivered() } : {}) };
+		await medicineIngest?.flush();
+		return { nrpzs, ema, ...(target ? { ingested: delivered() } : {}) };
 	} finally {
 		await rotator?.close();
 	}
@@ -101,12 +106,22 @@ async function crawl(signal: AbortSignal): Promise<RunSummary> {
  */
 export async function runActor(signal: AbortSignal): Promise<void> {
 	await Actor.init();
+	const telemetry = startActorTelemetry();
+	// The root span of the whole crawl. Its trace id is what ingest, the normalizer and teleward's Directory consumer
+	// continue, and what OUTPUT reports as `traceId`.
+	const root = telemetry.tracer.startSpan('crawl run');
+	const reportedTraceId = telemetry.enabled ? { traceId: root.spanContext().traceId } : {};
+	// The Job's storage disappears with its pod, so the log is where a person finds the trace to search for.
+	if (telemetry.enabled) log.info('Trace started', { traceId: root.spanContext().traceId });
+	let exit: { exitCode: number; statusMessage: string };
 	try {
-		const { nrpzs, ema, ingested } = await crawl(signal);
+		const { nrpzs, ema, ingested } = await context.with(trace.setSpan(context.active(), root), () =>
+			crawl(signal, new Date()),
+		);
 		await Actor.setValue('OUTPUT', {
-			...nrpzs,
-			...(ema === undefined ? {} : { ema }),
+			...(ema === undefined ? nrpzs : { ...nrpzs, ema }),
 			...(ingested === undefined ? {} : { ingest: { recordsDelivered: ingested } }),
+			...reportedTraceId,
 		});
 		const outcomes = [evaluateOutcome(nrpzs, signal.aborted), ...(ema ? [evaluateOutcome(ema, signal.aborted)] : [])];
 		const statusMessage = outcomes
@@ -114,10 +129,24 @@ export async function runActor(signal: AbortSignal): Promise<void> {
 			.join(' | ');
 		const failed = outcomes.some((outcome) => outcome.failed);
 		log.info(statusMessage);
-		await Actor.exit({ exitCode: failed ? 1 : 0, statusMessage });
+		exit = { exitCode: failed ? 1 : 0, statusMessage };
+		endRoot(root, failed ? 'a Source crawl failed' : undefined);
 	} catch (error) {
 		// The message is scrubbed of credentials; the stack is not logged.
 		log.error(`Actor failed: ${formatSafeError(error)}`);
-		await Actor.exit({ exitCode: 1, statusMessage: 'Failed: see the log' });
+		exit = { exitCode: 1, statusMessage: 'Failed: see the log' };
+		endRoot(root, formatSafeError(error));
 	}
+	// Actor.exit() ends the process, so the spans are flushed first, on every path.
+	await telemetry
+		.shutdown()
+		.catch((error: unknown) => log.warning(`Telemetry shutdown failed: ${formatSafeError(error)}`));
+	await Actor.exit(exit);
+}
+
+function endRoot(root: Span, failure: string | undefined): void {
+	if (failure !== undefined) {
+		root.setStatus({ code: SpanStatusCode.ERROR, message: failure });
+	}
+	root.end();
 }

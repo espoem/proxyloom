@@ -1,3 +1,4 @@
+import { context, propagation, SpanKind, SpanStatusCode, trace } from '@opentelemetry/api';
 import { ExponentialBackoff, handleWhen, retry } from 'cockatiel';
 import type { RecordSink } from './crawler.js';
 
@@ -104,26 +105,41 @@ export class IngestSink implements RecordSink<object> {
 			},
 		);
 		await policy.execute(async () => {
-			let response: Response;
+			// A CLIENT span per attempt: ingest's server span becomes its child, so the trace shows the hop. The registered
+			// propagator writes `traceparent`; without one the header is absent and the request still succeeds.
+			const span = trace.getTracer('proxyloom-actor').startSpan('ingest batch', {
+				kind: SpanKind.CLIENT,
+				attributes: { 'url.path': path },
+			});
+			const headers: Record<string, string> = { 'content-type': 'application/json', authorization: `Bearer ${token}` };
+			propagation.inject(trace.setSpan(context.active(), span), headers);
 			try {
-				response = await send(`${baseUrl}${path}`, {
-					method: 'POST',
-					headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
-					body,
-					signal: AbortSignal.timeout(requestTimeoutMs),
-				});
-			} catch {
-				// Neither the message nor the cause is kept: a transport error can name the request.
-				throw new RetryableIngestError('network error or timeout');
+				let response: Response;
+				try {
+					response = await send(`${baseUrl}${path}`, {
+						method: 'POST',
+						headers,
+						body,
+						signal: AbortSignal.timeout(requestTimeoutMs),
+					});
+				} catch {
+					// Neither the message nor the cause is kept: a transport error can name the request.
+					throw new RetryableIngestError('network error or timeout');
+				}
+				await response.body?.cancel();
+				if (response.ok) {
+					return;
+				}
+				if (response.status === 429 || response.status >= 500) {
+					throw new RetryableIngestError(`status ${response.status}`);
+				}
+				throw new IngestRejectedError(response.status);
+			} catch (error) {
+				span.setStatus({ code: SpanStatusCode.ERROR });
+				throw error;
+			} finally {
+				span.end();
 			}
-			await response.body?.cancel();
-			if (response.ok) {
-				return;
-			}
-			if (response.status === 429 || response.status >= 500) {
-				throw new RetryableIngestError(`status ${response.status}`);
-			}
-			throw new IngestRejectedError(response.status);
 		});
 	}
 }

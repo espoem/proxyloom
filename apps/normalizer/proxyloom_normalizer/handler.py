@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from functools import cache
 from typing import Any
 
 import boto3  # type: ignore[import-untyped]
 import structlog
+from botocore.config import Config  # type: ignore[import-untyped]
 from opentelemetry.trace import SpanKind
 
 from proxyloom_contracts.cloudevent import CloudEvent
@@ -29,10 +31,22 @@ tracer_provider = build_tracer_provider("proxyloom-normalizer")
 tracer = tracer_provider.get_tracer("proxyloom.normalizer")
 
 
+EVENTS_READ_TIMEOUT_SECONDS = 5
+
+
+def bounded_config(read_timeout_seconds: int) -> Config:
+	"""A client that gives control back in a bounded time, so SIGTERM is honoured within the grace period.
+
+	`total_max_attempts: 1` is one call and no retry: a message that fails is redelivered by the queue, not retried
+	inside a stalled connection.
+	"""
+	return Config(connect_timeout=2, read_timeout=read_timeout_seconds, retries={"total_max_attempts": 1})
+
+
 @cache
 def _events_client_for(region: str, endpoint_url: str | None) -> Any:
 	"""One EventBridge client per target for the life of the Lambda execution environment."""
-	kwargs: dict[str, Any] = {"region_name": region}
+	kwargs: dict[str, Any] = {"region_name": region, "config": bounded_config(EVENTS_READ_TIMEOUT_SECONDS)}
 	if endpoint_url:
 		kwargs["endpoint_url"] = endpoint_url
 	return boto3.client("events", **kwargs)
@@ -64,13 +78,23 @@ def parse_message(body: str) -> IngestedRecord | IngestedMedicine:
 	return IngestedRecord(record=event.data, event_id=event.id, event_time=event.time, traceparent=event.traceparent)
 
 
-def process_event(settings: Settings, event: dict[str, Any], events: Any) -> dict[str, Any]:
-	"""Handle an SQS batch and report the messages to retry (partial batch response)."""
+def process_event(
+	settings: Settings, event: dict[str, Any], events: Any, should_stop: Callable[[], bool] | None = None
+) -> dict[str, Any]:
+	"""Handle an SQS batch and report the messages to retry (partial batch response).
+
+	Once `should_stop` is true the records not yet started are reported as failures, so the queue redelivers them and
+	the worker can exit within the grace period instead of finishing a long batch.
+	"""
 	failures: list[dict[str, str]] = []
 	conn: Any = None
 	try:
 		for sqs_record in event.get("Records", []):
 			message_id = sqs_record.get("messageId", "")
+			if should_stop is not None and should_stop():
+				if message_id:
+					failures.append({"itemIdentifier": message_id})
+				continue
 			try:
 				ingested = parse_message(sqs_record["body"])
 				with tracer.start_as_current_span(

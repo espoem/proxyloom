@@ -38,6 +38,17 @@
 		"targets": {
 			"integration": {
 				"cache": false
+			},
+			"bundle": {
+				"executor": "nx:run-commands",
+				"cache": false,
+				"dependsOn": [
+					"build"
+				],
+				"options": {
+					"cwd": "{workspaceRoot}",
+					"command": "rm -rf tmp/rotator-bundle && pnpm_config_supported_architectures='{\"os\":[\"linux\"],\"cpu\":[\"x64\",\"arm64\"],\"libc\":[\"musl\"]}' pnpm --filter @proxyloom/rotator deploy --prod tmp/rotator-bundle"
+				}
 			}
 		}
 	}

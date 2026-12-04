@@ -43,7 +43,8 @@
 				"command": "uv run --no-sync pytest tests/integration -m integration -o addopts=\"\"",
 				"cwd": "{projectRoot}"
 			},
-			"cache": false
+			"cache": false,
+			"dependsOn": ["actor:build"]
 		}
 	},
 	"tags": ["lang:python", "scope:normalizer"]
