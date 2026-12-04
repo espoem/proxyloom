@@ -199,12 +199,19 @@ spec:
         - name: floci
           image: {{ .Values.images.floci }}
           imagePullPolicy: {{ .Values.imagePullPolicy }}
+          # The entrypoint chroots and switches groups before it starts the emulator, so it needs root and exactly the
+          # three capabilities for that. Nothing is privileged and nothing is mounted from the host.
           securityContext:
+            runAsUser: 0
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: false
             capabilities:
               drop:
                 - ALL
+              add:
+                - SYS_CHROOT
+                - SETUID
+                - SETGID
           ports:
             - name: aws
               containerPort: 4566

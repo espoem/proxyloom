@@ -245,3 +245,50 @@ jobs:
           curl --retry 10 --retry-connrefused --retry-all-errors --retry-delay 1 -fsS http://127.0.0.1:18080/health
           test "$(docker exec ingest-smoke id -u)" != 0
           docker rm -f ingest-smoke
+
+  kubernetes-smoke:
+    name: Helm chart and pipeline smoke (kind, Docker)
+    # No fork gating: the install reads no GitHub Packages (the contracts come from the workspace, like actor-integration)
+    # and no step uses a token, so a fork pull request runs this job with the same read-only permissions.
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read # checkout the repository
+    env:
+      DO_NOT_TRACK: "1"
+      DISABLE_TELEMETRY: "1"
+      NX_NO_CLOUD: "true"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        with:
+          cache: true
+      - name: Cache pnpm store
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.local/share/pnpm/store
+          key: pnpm-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: pnpm-${{ runner.os }}-
+      - run: pnpm install --frozen-lockfile
+      - name: Chart structure, schemas and NetworkPolicy matrix
+        run: |
+          bash scripts/k8s-validate.sh
+          pnpm exec nx run scripts:test
+      - name: Bundle the Node images
+        run: pnpm exec nx run-many -t bundle -p actor rotator
+      - name: Build the five images
+        run: |
+          docker build -f apps/ingest/Dockerfile -t proxyloom-ingest:local .
+          docker build -f apps/normalizer/Dockerfile -t proxyloom-normalizer:local .
+          docker build -f apps/actor/fixtures/Dockerfile -t proxyloom-fixture:local .
+          docker build -f apps/rotator/Dockerfile -t proxyloom-rotator:local tmp/rotator-bundle
+          docker build -f apps/actor/.actor/Dockerfile -t proxyloom-actor:local tmp/actor-bundle
+      - name: The normalizer image ships its migrations and runs as non-root
+        run: |
+          docker run --rm proxyloom-normalizer:local python -c "from importlib import resources; names = sorted(e.name for e in (resources.files('proxyloom_normalizer') / 'migrations').iterdir()); assert names[0] == '0001_init.sql', names"
+          test "$(docker run --rm --entrypoint id proxyloom-normalizer:local -u)" = 10001
+      - name: Install the chart on kind and run one crawl through the pipeline
+        # The script creates a uniquely named cluster and deletes it on every exit.
+        run: bash scripts/k8s-smoke.sh

@@ -1,0 +1,89 @@
+# Kubernetes and trace runbook
+
+How to validate the chart, run the kind smoke, and follow one trace from a crawl to `provider.upserted`. Every command runs from the repository root. Commands that name `podman` work unchanged with `docker`; on Podman set `KIND_EXPERIMENTAL_PROVIDER=podman` for kind (the machine must be rootful: `podman machine inspect --format '{{.Rootful}}'` prints `true`). The decisions are in ADR 8.
+
+```sh
+export MISE_EXEC_AUTO_INSTALL=0
+```
+
+## 1. Validate the chart (no cluster)
+
+```sh
+mise exec -- bash scripts/k8s-validate.sh
+mise exec -- pnpm nx run scripts:test
+```
+
+`k8s-validate.sh` runs `helm lint` and `helm template` for the base, local and smoke profiles, validates every resource with kubeconform against the Kubernetes 1.37.0 schemas, checks that each image is `:local` or pinned by digest, that nothing is privileged or mounts a host path, that the chart refuses a mutable image tag and a collector without a CIDR, and that the rendered NetworkPolicies admit exactly the matrix of ADR 8. It prints `k8s-validate: ok`. The spec under `scripts/` mutates the render to prove the checker notices each failure.
+
+## 2. Build the five images
+
+```sh
+mise exec -- pnpm nx run-many -t bundle -p actor rotator
+podman build -f apps/ingest/Dockerfile -t proxyloom-ingest:local .
+podman build -f apps/normalizer/Dockerfile -t proxyloom-normalizer:local .
+podman build -f apps/actor/fixtures/Dockerfile -t proxyloom-fixture:local .
+podman build -f apps/rotator/Dockerfile -t proxyloom-rotator:local tmp/rotator-bundle
+podman build -f apps/actor/.actor/Dockerfile -t proxyloom-actor:local tmp/actor-bundle
+```
+
+The Actor and rotator images are built from the output of `nx run <project>:bundle` (`pnpm deploy --prod`), the same way the Apify image is. The normalizer image ships `migrations/*.sql`; CI checks that and the non-root user.
+
+## 3. Live smoke on kind
+
+```sh
+KIND_EXPERIMENTAL_PROVIDER=podman mise exec -- bash scripts/k8s-smoke.sh
+```
+
+With Docker, leave out `KIND_EXPERIMENTAL_PROVIDER`. The script creates a cluster with a name unique to the run (`CLUSTER_NAME` overrides it), loads the five images (`podman save` and `kind load image-archive` on Podman), runs `helm install --wait --wait-for-jobs` with the local and smoke profiles, then:
+
+1. sends one request through the standalone rotator (`rotator` to `tinyproxy` to `fixture`) and expects 200;
+2. starts one Actor run with `kubectl create job actor-smoke --from=cronjob/actor` and waits for it to complete;
+3. runs `scripts/k8s_smoke_check.py` inside the normalizer pod, which reads the queue that stands in for teleward's consumer and expects five `provider.upserted` events that validate against the contract and carry a `traceparent`, an empty dead-letter queue and five rows in `providers`.
+
+It prints `k8s-smoke: ok` and deletes the cluster on every exit, including a failure (the pods and their logs are printed first).
+
+## 4. Install by hand and run the Actor
+
+```sh
+kind create cluster --name proxyloom-dev --image 'kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5'
+kind load docker-image proxyloom-ingest:local proxyloom-normalizer:local proxyloom-rotator:local proxyloom-actor:local proxyloom-fixture:local --name proxyloom-dev
+helm install proxyloom deploy/helm/proxyloom --namespace proxyloom --create-namespace \
+  --values deploy/helm/proxyloom/values.yaml --values deploy/helm/proxyloom/values-local.yaml --wait --wait-for-jobs --timeout 8m
+kubectl --context kind-proxyloom-dev -n proxyloom create job actor-run-1 --from=cronjob/actor
+kubectl --context kind-proxyloom-dev -n proxyloom wait --for=condition=complete job/actor-run-1 --timeout=5m
+kubectl --context kind-proxyloom-dev -n proxyloom logs job/actor-run-1 --tail=5
+```
+
+On Podman, `kind load docker-image` cannot see Podman images: use the loop in `scripts/k8s-smoke.sh` (`podman tag`, `podman save`, `kind load image-archive`) and `KIND_EXPERIMENTAL_PROVIDER=podman` for every `kind` command. The Actor CronJob stays suspended in these profiles, so only a Job you create runs it. Pointing the services at a collector is a render away; this prints the four egress policies and the endpoint variables:
+
+```sh
+mise exec -- helm template proxyloom deploy/helm/proxyloom --namespace proxyloom \
+  --values deploy/helm/proxyloom/values.yaml --values deploy/helm/proxyloom/values-local.yaml \
+  --set config.otlpEndpoint=http://otel-collector.observability:4318 \
+  --set networkPolicy.egress.collectorCidr=10.96.0.0/12 | grep -E 'name: allow-.*-to-collector|OTEL_EXPORTER_OTLP_ENDPOINT'
+```
+
+## 5. Teardown
+
+```sh
+kind delete cluster --name proxyloom-dev
+```
+
+Helm does not delete hook resources (PostgreSQL, floci, the dev Secrets) on `helm uninstall`; deleting the cluster is the clean teardown. In a shared cluster run `kubectl -n proxyloom delete statefulset/postgres deployment/floci service/postgres service/floci secret/proxyloom-database secret/proxyloom-postgres secret/proxyloom-ingest secret/proxyloom-aws configmap/aws-bootstrap pvc/data-postgres-0`.
+
+## 6. Follow one trace
+
+The Actor starts the root span `crawl run`, injects its `traceparent` into each ingest request, ingest and the normalizer continue it, and `provider.upserted` carries it. The seam test runs that whole chain against real components and compares trace ids:
+
+```sh
+export DOCKER_HOST=unix://$(podman machine inspect --format '{{.ConnectionInfo.PodmanSocket.Path}}') TESTCONTAINERS_RYUK_DISABLED=true
+mise exec -- pnpm nx run normalizer:integration
+```
+
+The `test_trace_seam.py` cases assert that every `provider.upserted` event has the trace id of the Actor's root span (read from the OTLP export and from the run's `OUTPUT.traceId`), and that with no OTLP endpoint the pipeline still works. The Actor's own spans and the no-propagator fallback are covered by:
+
+```sh
+mise exec -- pnpm nx run actor:test
+```
+
+To read a trace in Grafana Tempo, run any stack with `grafana/otel-lgtm`, set `OTEL_EXPORTER_OTLP_ENDPOINT=http://<host>:4318` on the Actor, ingest and the normalizer (in the chart: `--set config.otlpEndpoint=... --set networkPolicy.egress.collectorCidr=...`), and search Tempo for the `traceId` the run printed in its `OUTPUT`. Services without the variable export nothing. A trace reaches the normalizer's `provider.upserted` span today; teleward's directory-consumer does not continue it yet (the follow-up is listed in the report of ticket 25).

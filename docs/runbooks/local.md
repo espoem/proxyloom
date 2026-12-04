@@ -70,7 +70,11 @@ podman rm -f floci $(podman ps -aq --filter name=floci-aws)
 
 Ports bind to loopback only. `/run/podman/podman.sock` is the rootful socket inside the Podman machine: run the machine rootful (`podman machine stop && podman machine set --rootful && podman machine start`), or on a rootless machine mount `$XDG_RUNTIME_DIR/podman/podman.sock` from inside the machine. With Docker, mount `/var/run/docker.sock`. The probe refuses to run unless `AWS_ENDPOINT_URL` is exactly `http://localhost:<port>` or `http://127.0.0.1:<port>`, passes that endpoint explicitly to every call so service-specific overrides cannot redirect it, and deletes what it created on any exit. Unset `AWS_PROFILE` if your shell sets one.
 
-## 5. Accuracy evaluation
+## 5. Kubernetes and the end-to-end trace
+
+See `docs/runbooks/kubernetes.md`: validating the Helm chart, the kind smoke on Podman and Docker, and following one trace from a crawl to `provider.upserted`.
+
+## 6. Accuracy evaluation
 
 The evaluator reads the normalized Postgres state and downloads the two official files. Neither the real NRPZS CSV nor the EMA report is fetched in tests or CI: the recorded excerpts in `apps/accuracy_eval/tests/fixtures` (with their licence notices) are served over loopback. The first real run is deploy slice 24.
 
