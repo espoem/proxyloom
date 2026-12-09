@@ -323,7 +323,7 @@ describe('the committed evidence', () => {
 			.reduce((block, text) => block.replace(text, ''), readmeBlock(read('README.md')))
 			.replaceAll(/\d{4}-\d{2}-\d{2}(?:T[\d:.]+Z)?/g, '')
 			.replaceAll(/sha256:[0-9a-f]+/g, '')
-			.replaceAll(/ADR \d+|\(docs\/[^)]*\)|`[^`]*`|<[^>]*>|\[[^\]]*\]/g, '')
+			.replaceAll(/ADR \d+|\(docs\/[^)]*\)|`[^`]*`|https:\/\/[^\s>]+|\[[^\]]*\]/g, '')
 			.match(/\d[\d,]*(?:\.\d+)?/g)!;
 		const rawNumbers = new Set(
 			[JSON.stringify(committedRaw.crawl), JSON.stringify(committedRaw.event)]
