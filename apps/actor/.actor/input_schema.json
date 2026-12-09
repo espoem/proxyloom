@@ -44,11 +44,8 @@
 			"title": "Ingest token (optional)",
 			"type": "string",
 			"description": "The bearer token the ingest API expects: 16 to 512 visible ASCII characters. Stored encrypted by Apify and never logged.",
-			"minLength": 16,
-			"maxLength": 512,
 			"editor": "textfield",
-			"isSecret": true,
-			"pattern": "^[\\x21-\\x7e]{16,512}$"
+			"isSecret": true
 		}
 	},
 	"required": ["startUrl"]

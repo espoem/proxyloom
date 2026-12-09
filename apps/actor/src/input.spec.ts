@@ -231,12 +231,21 @@ describe('the Apify input schema agrees with the model', () => {
 		expect(modelAccepts({ ingestUrl, ingestToken: token })).toBe(true),
 	);
 
-	it.each(['a'.repeat(15), 'a'.repeat(513), `${token}\n`, `${token} x`, `${token}\u0085`, `${token}\u007f`, token])(
-		'agrees on the token %#',
+	// The Apify CLI refuses `minLength`, `maxLength` and `pattern` on an `isSecret` field ("is not allowed"), so the schema
+	// cannot constrain the token and the model alone refuses a bad one at the start of the run.
+	it('puts no constraint on the secret token, which the Apify CLI would refuse', () => {
+		const { pattern, minLength, maxLength } = schema.properties['ingestToken']!;
+		expect({ pattern, minLength, maxLength }).toEqual({});
+	});
+
+	it.each(['a'.repeat(15), 'a'.repeat(513), `${token}\n`, `${token} x`, `${token}\u0085`, `${token}\u007f`])(
+		'refuses the token %#',
 		(ingestToken) => {
-			expect(accepts('ingestToken', ingestToken)).toBe(
-				modelAccepts({ ingestUrl: 'https://ingest.example', ingestToken }),
-			);
+			expect(modelAccepts({ ingestUrl: 'https://ingest.example', ingestToken })).toBe(false);
 		},
 	);
+
+	it('accepts a 32-character token', () => {
+		expect(modelAccepts({ ingestUrl: 'https://ingest.example', ingestToken: token })).toBe(true);
+	});
 });
