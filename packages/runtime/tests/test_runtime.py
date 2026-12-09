@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
@@ -10,6 +11,27 @@ from proxyloom_runtime.eventbridge import PutEventsError, put_events_checked
 from proxyloom_runtime.telemetry import build_tracer_provider, context_from_traceparent, current_traceparent
 
 TRACE_ID = "0af7651916cd43dd8448eb211c80319c"
+
+# A throwaway self-signed certificate (CN=test-ca), only so ssl can load a CA file.
+_SELF_SIGNED_CA = """-----BEGIN CERTIFICATE-----
+MIIC5jCCAc6gAwIBAgIUa8DVRBg6ny5p+AZa2E1gZiYFPuUwDQYJKoZIhvcNAQEL
+BQAwEjEQMA4GA1UEAwwHdGVzdC1jYTAgFw0yNjEyMDQyMTA5NTRaGA8yMTI2MTEx
+MDIxMDk1NFowEjEQMA4GA1UEAwwHdGVzdC1jYTCCASIwDQYJKoZIhvcNAQEBBQAD
+ggEPADCCAQoCggEBALr0y6QznHoCtwlNH3T0VCNOKBBojw0z56oTijEzYLkdWt21
+aGchcn2Z8RVIBLfXGwAA8Ls4wJuG4NyQNbqOgA6cW9zo7sb20I6n9IbA7twDRnP0
+4H1W4AbCg7DVAStyq3sneg64JWfgWaGt3tbIertgkVpbPGQX//0i8M/OSDPoxvpF
+Jtxm/mUQ+oHc4eSM4dLAmjsL+dk4wROcqvVJTbVKqAtsAJNRn/y9kDHaxNfYnAsj
+XR4uegJAzPFEH/j5mr8i89DMQbdkvmHAcTmdO1ExJesbVZI5Fno9LL6UkQmHKNA9
+hXSW6G32wfM4FR3H3yOPesGmLZ2PlvaltOW/Yc0CAwEAAaMyMDAwHQYDVR0OBBYE
+FICmtnPQ3v78lsMwJn4Zj92dYMNXMA8GA1UdEwEB/wQFMAMBAf8wDQYJKoZIhvcN
+AQELBQADggEBAIrmccB3iE6vtUGU1Fr5xsG82FGv5R3UowFxuKsqzI3e9qHDOgJ6
+S7xTUoTHx39amGO/MCEvPK8USbDzX8930kw7Xm32TbqEkKG+e0b0+iVFYFnMAbyN
+XQXNfef5hOPYKIHkgLqcLKezvdilXSy4QdA3D4njnnFyvY9k4mvF5oWCrrIyG8GS
+Yz10yrM7YjP2BhIl09vRsfNtmZfQ29sNCb8k7JZVmmmn3Ng4glJJTkqJieC6mVKf
+NVDXLmSwAiOJfYwGfotRhmx3ZHIJ6d6es4cydVlMeKsLr5528zRsU9yDab1hHGVs
+lbjKIKyfacB4o+oXD59OrgdHXRfULLFz20U=
+-----END CERTIFICATE-----
+"""
 
 
 def _entries(count: int) -> list[dict[str, str]]:
@@ -96,3 +118,56 @@ def test_contracts_version_reads_the_installed_distribution() -> None:
 	from proxyloom_runtime.contracts import contracts_version
 
 	assert contracts_version() == version("proxyloom-contracts")
+
+
+def test_connect_replaces_the_dsn_password_with_the_one_given() -> None:
+	from unittest.mock import patch
+
+	from proxyloom_runtime.db import connect
+
+	dsn = MagicMock()
+	dsn.hosts.return_value = [{"username": "user", "password": None, "host": "db", "port": None}]
+	dsn.query_params.return_value = []
+	dsn.path = "/proxyloom"
+	with patch("proxyloom_runtime.db.pg8000.connect", return_value="connection") as pg_connect:
+		connect(dsn, password="se:cret/ pass")
+	assert pg_connect.call_args.kwargs["password"] == "se:cret/ pass"
+	assert pg_connect.call_args.kwargs["ssl_context"] is None
+
+
+def test_connect_pins_the_ca_file_and_verifies_the_host_only_for_verify_full(tmp_path: Path) -> None:
+	import ssl
+	from unittest.mock import patch
+
+	from proxyloom_runtime.db import connect
+
+	pem = tmp_path / "ca.pem"
+	pem.write_text(_SELF_SIGNED_CA)
+	seen: dict[str, ssl.SSLContext] = {}
+	for mode in ("verify-full", "verify-ca"):
+		dsn = MagicMock()
+		dsn.hosts.return_value = [{"username": "u", "password": "p", "host": "db", "port": 5432}]
+		dsn.query_params.return_value = [("sslmode", mode), ("sslrootcert", str(pem))]
+		dsn.path = "/proxyloom"
+		with patch("proxyloom_runtime.db.pg8000.connect", return_value="connection") as pg_connect:
+			connect(dsn)
+		seen[mode] = pg_connect.call_args.kwargs["ssl_context"]
+	assert seen["verify-full"].check_hostname is True
+	assert seen["verify-full"].verify_mode == ssl.CERT_REQUIRED
+	assert seen["verify-ca"].check_hostname is False
+	assert seen["verify-ca"].verify_mode == ssl.CERT_REQUIRED
+
+
+@pytest.mark.parametrize("mode", ["verify-ca", "verify-full"])
+def test_connect_refuses_a_verifying_sslmode_without_a_ca_file(mode: str) -> None:
+	from unittest.mock import patch
+
+	from proxyloom_runtime.db import connect
+
+	dsn = MagicMock()
+	dsn.hosts.return_value = [{"username": "u", "password": "p", "host": "db", "port": 5432}]
+	dsn.query_params.return_value = [("sslmode", mode)]
+	dsn.path = "/proxyloom"
+	with patch("proxyloom_runtime.db.pg8000.connect") as pg_connect, pytest.raises(ValueError, match="sslrootcert"):
+		connect(dsn)
+	pg_connect.assert_not_called()

@@ -79,3 +79,15 @@ The domain language of proxyloom. Code, APIs, events, and docs use these terms w
 - **Root span**: the `crawl run` span the Actor starts; its trace id is what every later hop continues and what the run's `OUTPUT` reports as `traceId`.
 - **Trace context**: the W3C `traceparent` carried on the ingest request header and, as a CloudEvents extension attribute, on `provider.record.ingested` and `provider.upserted`.
 - **Consumer span**: the `CONSUMER` span the normalizer opens for one SQS message, parented on the event's `traceparent`.
+
+## AWS and Apify deploy
+
+- **Deploy window**: the time between the first pass of `deploy.yml` and the teardown that removes its stack. It lasts the deploy itself, `ttl_hours` counted from completion, and up to one hour until the next hourly teardown.
+- **Armed**: the state in which the teardown can be trusted to run: its variable is set, its workflow is active and a run of its `teardown` job succeeded in the last three hours. `deploy.yml` creates nothing unless it is armed.
+- **Boundary**: the managed policy `proxyloom-boundary`, which every IAM role of a stack carries and which caps what that role can ever do. It denies teleward's resources, except `events:PutEvents` on teleward's event buses.
+- **Bridge**: the optional rule that forwards `provider.upserted` events to a teleward event bus (`forwardBusArn`). A deployment never needs it.
+- **Ingest URL**: the Function URL of ingest-api. It has no AWS authentication; the service checks the bearer token.
+- **Probe queue**: the SQS queue that receives a copy of every `provider.upserted` event, so the deploy smoke can see the normalizer's result.
+- **Migration function**: the Lambda in the VPC that applies the SQL migrations, because the database has no route from the GitHub runner.
+- **Platform bundle**: the directory `apify push` uploads (`tmp/actor-platform`), with the dependencies under `vendor/` because the Apify CLI never uploads `node_modules`.
+- **Teardown role**: `proxyloom-github-teardown`, the role the hourly workflow assumes. It deletes only resources tagged `project=proxyloom` or named `proxyloom-*`.

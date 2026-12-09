@@ -59,6 +59,11 @@ def test_health(client: TestClient) -> None:
 	assert client.get("/health").status_code == 200
 
 
+@pytest.mark.parametrize("path", ["/docs", "/redoc", "/openapi.json"])
+def test_serves_no_interactive_docs_or_schema(client: TestClient, path: str) -> None:
+	assert client.get(path).status_code == 404
+
+
 def test_rejects_missing_token(client: TestClient) -> None:
 	response = client.post("/ingest", json=_batch([_valid_record()]))
 	assert response.status_code == 401
@@ -477,3 +482,17 @@ def test_minted_callers_cannot_grow_the_rate_limit_map_past_its_cap(
 	# Callers past the cap share one bucket, so they are limited together instead of each getting a fresh allowance.
 	assert statuses[:3] == [401, 401, 401]
 	assert statuses[3:].count(429) >= 5
+
+
+def test_a_batch_in_the_shape_the_actor_sink_sends_is_accepted() -> None:
+	"""The Actor sink writes `crawled_at` with Date.toISOString() (milliseconds and Z); the contract takes it."""
+	from proxyloom_ingest.schemas import IngestBatch
+
+	batch = IngestBatch.model_validate_json(
+		'{"crawled_at":"2026-12-04T10:00:00.000Z","sequence_start":100,"records":['
+		'{"ico":"27082512","place_of_care_id":"P1","name":"Nemocnice","provider_type":"nemocnice",'
+		'"specialties":["interní"],"address":{"region":"Hlavní město Praha","district":"Praha",'
+		'"municipality":"Praha","postal_code":"15000"}}]}'
+	)
+	assert batch.sequence_start == 100
+	assert batch.crawled_at.utcoffset() is not None

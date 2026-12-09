@@ -143,7 +143,7 @@ podman run --rm \
 ls tmp/img-storage/datasets/default
 ```
 
-On the Apify platform the same image takes `APIFY_PROXY_HOSTNAME`, `APIFY_PROXY_PORT` and `APIFY_PROXY_PASSWORD` from the run environment and needs no `ROTATOR_*` variable. Deploying it (`apify push` or `apify/push-actor-action` with the `APIFY_TOKEN` secret) is not part of this runbook.
+On the Apify platform the same image takes `APIFY_PROXY_HOSTNAME`, `APIFY_PROXY_PORT` and `APIFY_PROXY_PASSWORD` from the run environment and needs no `ROTATOR_*` variable. The deploy workflow pushes it with the `apify-cli` pinned in the lockfile (job `apify-push`, no AWS credential) and runs it once on the platform (job `apify-run`); see [the production runbook](production.md) (`scripts/actor-platform-bundle.sh` builds what is pushed). To deliver records to a deployed ingest API, set `ingestUrl` (the Function URL; https, or http for localhost only) and `ingestToken` (a secret field) in the input.
 
 The image runs as the unprivileged `myuser`, not root. Check it:
 

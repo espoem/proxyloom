@@ -3,10 +3,45 @@
 	"version": "0.0.0",
 	"private": true,
 	"type": "module",
-	"scripts": {
-		"lint": "oxlint --deny-warnings ."
+	"dependencies": {},
+	"devDependencies": {
+		"@aws-sdk/client-cloudformation": "3.1173.0",
+		"@aws-sdk/client-cloudwatch-logs": "3.1173.0",
+		"@aws-sdk/client-ec2": "3.1173.0",
+		"@aws-sdk/client-iam": "3.1173.0",
+		"@aws-sdk/client-lambda": "3.1173.0",
+		"@aws-sdk/client-rds": "3.1173.0",
+		"@aws-sdk/client-resource-groups-tagging-api": "3.1173.0",
+		"@aws-sdk/client-s3": "3.1173.0",
+		"@aws-sdk/client-sqs": "3.1173.0",
+		"@aws-sdk/client-ssm": "3.1173.0",
+		"@aws-sdk/client-sts": "3.1173.0",
+		"zod": "4.6.7"
 	},
 	"nx": {
-		"name": "scripts"
+		"name": "scripts",
+		"targets": {
+			"typecheck": {
+				"executor": "nx:run-commands",
+				"options": {
+					"command": "tsc --noEmit",
+					"cwd": "scripts"
+				}
+			},
+			"lint": {
+				"executor": "nx:run-commands",
+				"options": {
+					"command": "oxlint --deny-warnings .",
+					"cwd": "scripts"
+				}
+			},
+			"test": {
+				"executor": "nx:run-commands",
+				"options": {
+					"command": "vitest run --config vitest.config.mts",
+					"cwd": "scripts"
+				}
+			}
+		}
 	}
 }

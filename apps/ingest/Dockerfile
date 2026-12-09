@@ -15,6 +15,7 @@ COPY packages/contracts/pyproject.toml packages/contracts/pyproject.toml
 COPY packages/runtime/pyproject.toml packages/runtime/pyproject.toml
 COPY apps/ingest/pyproject.toml apps/ingest/pyproject.toml
 COPY apps/normalizer/pyproject.toml apps/normalizer/pyproject.toml
+COPY apps/accuracy_eval/pyproject.toml apps/accuracy_eval/pyproject.toml
 COPY packages/contracts/proxyloom_contracts packages/contracts/proxyloom_contracts
 COPY packages/contracts/schema packages/contracts/schema
 COPY packages/runtime/proxyloom_runtime packages/runtime/proxyloom_runtime

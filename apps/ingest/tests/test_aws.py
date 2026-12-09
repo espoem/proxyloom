@@ -28,6 +28,12 @@ def _ssm(monkeypatch: pytest.MonkeyPatch, value: str = "from-ssm") -> MagicMock:
 	return ssm
 
 
+@pytest.mark.parametrize("stored", ["abc123\n", "abc123\r\n", " abc123\n\n"])
+def test_token_stored_with_a_trailing_newline_is_trimmed(monkeypatch: pytest.MonkeyPatch, stored: str) -> None:
+	_ssm(monkeypatch, stored)
+	assert aws.fetch_ingest_token(_settings(), clock=lambda: 0.0) == "abc123"
+
+
 def test_token_is_fetched_once_within_the_ttl(monkeypatch: pytest.MonkeyPatch) -> None:
 	ssm = _ssm(monkeypatch)
 	settings = _settings()

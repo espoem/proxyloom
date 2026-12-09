@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { parseHostRates } from '@proxyloom/rotator';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_HOST_RATES, parseActorInput } from './input.js';
@@ -121,4 +122,121 @@ describe('parseActorInput', () => {
 		expect(error).toBeInstanceOf(RangeError);
 		expect((error as Error).message).not.toContain('secret');
 	});
+});
+
+describe('ingest delivery input', () => {
+	const startUrl = 'https://nrpzs.uzis.cz/';
+	const ingestToken = 'a'.repeat(32);
+
+	it('takes the base URL and the token together', () => {
+		expect(
+			parseActorInput({ startUrl, ingestUrl: 'https://abc.lambda-url.eu-north-1.on.aws/', ingestToken }).ingest,
+		).toEqual({
+			baseUrl: 'https://abc.lambda-url.eu-north-1.on.aws',
+			token: ingestToken,
+		});
+	});
+
+	it.each(['http://localhost:8080/', 'http://127.0.0.1:8080/', 'http://[::1]:8080/'])(
+		'accepts %s for a run on the local machine',
+		(ingestUrl) => expect(parseActorInput({ startUrl, ingestUrl, ingestToken }).ingest?.token).toBe(ingestToken),
+	);
+
+	it('leaves ingest out when neither field is set', () => {
+		expect(parseActorInput({ startUrl })).not.toHaveProperty('ingest');
+	});
+
+	it.each([
+		['a URL without a token', { ingestUrl: 'https://ingest.example/' }],
+		['a token without a URL', { ingestToken }],
+		['a URL with credentials', { ingestUrl: 'https://user:pw@ingest.example/', ingestToken }],
+		['a URL with a path', { ingestUrl: 'https://ingest.example/ingest', ingestToken }],
+		['a URL with a query', { ingestUrl: 'https://ingest.example/?x=1', ingestToken }],
+		['a URL with a fragment', { ingestUrl: 'https://ingest.example/#x', ingestToken }],
+		['a URL with a trailing newline', { ingestUrl: 'https://ingest.example/\n', ingestToken }],
+		['a URL with a C1 control', { ingestUrl: 'https://ingest.example/\u0085', ingestToken }],
+		['a file: URL', { ingestUrl: 'file:///etc/passwd', ingestToken }],
+		['an http: URL on another host', { ingestUrl: 'http://ingest.example/', ingestToken }],
+		['an http: URL on a look-alike of localhost', { ingestUrl: 'http://localhost.example.com/', ingestToken }],
+		['a token with a trailing newline', { ingestUrl: 'https://ingest.example/', ingestToken: `${ingestToken}\n` }],
+		['a token with a space', { ingestUrl: 'https://ingest.example/', ingestToken: `${ingestToken} x` }],
+		['a token with a C0 control', { ingestUrl: 'https://ingest.example/', ingestToken: `${ingestToken}\u0001` }],
+		['a token with a DEL', { ingestUrl: 'https://ingest.example/', ingestToken: `${ingestToken}\u007f` }],
+		['a token with a C1 control', { ingestUrl: 'https://ingest.example/', ingestToken: `${ingestToken}\u0085` }],
+		['a whitespace-only token', { ingestUrl: 'https://ingest.example/', ingestToken: ' '.repeat(20) }],
+		['a short token', { ingestUrl: 'https://ingest.example/', ingestToken: 'a'.repeat(15) }],
+		['an overlong token', { ingestUrl: 'https://ingest.example/', ingestToken: 'a'.repeat(513) }],
+		['a numeric token', { ingestUrl: 'https://ingest.example/', ingestToken: 1234567890123456 }],
+	])('rejects %s', (_name, extra) => {
+		expect(() => parseActorInput({ startUrl, ...extra })).toThrow(RangeError);
+	});
+
+	it('never puts the token in the error message', () => {
+		const secret = `${ingestToken}\u0001`;
+		const attempt = () => parseActorInput({ startUrl, ingestUrl: 'https://ingest.example/', ingestToken: secret });
+		expect(attempt).toThrow(RangeError);
+		expect(attempt).not.toThrow(ingestToken);
+	});
+});
+
+// Apify validates the input against `.actor/input_schema.json` before the run starts; `parseActorInput` is the authority.
+// A value the schema lets through but the model refuses would fail the run at start instead of at input validation.
+describe('the Apify input schema agrees with the model', () => {
+	const schema = JSON.parse(readFileSync(new URL('../.actor/input_schema.json', import.meta.url), 'utf8')) as {
+		properties: Record<string, { pattern?: string; minLength?: number; maxLength?: number }>;
+	};
+	const accepts = (field: string, value: string) => {
+		const { pattern, minLength = 0, maxLength = Infinity } = schema.properties[field]!;
+		return value.length >= minLength && value.length <= maxLength && new RegExp(pattern ?? '.*', 'u').test(value);
+	};
+	const startUrl = 'https://nrpzs.uzis.cz/index.php';
+	const token = 'a'.repeat(32);
+	const modelAccepts = (extra: object) => {
+		try {
+			parseActorInput({ startUrl, ...extra });
+			return true;
+		} catch {
+			return false;
+		}
+	};
+
+	const candidates = [
+		'https://ingest.example',
+		'https://ingest.example/',
+		'https://abc.lambda-url.eu-north-1.on.aws/',
+		'https://ingest.example:8443',
+		'http://localhost:8080',
+		'http://127.0.0.1',
+		'http://[::1]:9',
+		'http://ingest.example',
+		'https://x\u0001',
+		'https://x:99999999',
+		'https://a:b',
+		'https://%00',
+		'https://',
+		'https://x\n',
+		'https://ingest.example/path',
+		'https://u:p@ingest.example',
+		'ftp://ingest.example',
+		'https://x.y/.',
+	];
+	const letThrough = candidates.filter((ingestUrl) => accepts('ingestUrl', ingestUrl));
+
+	it('has candidates the schema lets through, and candidates it refuses', () => {
+		expect(letThrough.length).toBeGreaterThan(5);
+		expect(letThrough.length).toBeLessThan(candidates.length);
+	});
+
+	it.each(letThrough)('lets nothing through that the model refuses: ingestUrl %j', (ingestUrl) =>
+		expect(modelAccepts({ ingestUrl, ingestToken: token })).toBe(true),
+	);
+
+	it.each(['a'.repeat(15), 'a'.repeat(513), `${token}\n`, `${token} x`, `${token}\u0085`, `${token}\u007f`, token])(
+		'agrees on the token %#',
+		(ingestToken) => {
+			expect(accepts('ingestToken', ingestToken)).toBe(
+				modelAccepts({ ingestUrl: 'https://ingest.example', ingestToken }),
+			);
+		},
+	);
 });
