@@ -17,6 +17,13 @@
 			"editor": "textfield",
 			"prefill": "http://ema-fixture:8080/en/medicines/human/EPAR/"
 		},
+		"emaEparUrls": {
+			"title": "EMA EPAR pages (optional)",
+			"type": "array",
+			"description": "EPAR pages to read directly, for example https://www.ema.europa.eu/en/medicines/human/EPAR/ozempic. The live EMA has no crawlable list (its search is disallowed for robots and /en/medicines/human/EPAR is a 404), so a run names the EPARs it wants. They must share one host, which needs its own entry in hostRates.",
+			"editor": "stringList",
+			"maxItems": 100
+		},
 		"maxRecords": {
 			"title": "Maximum records",
 			"type": "integer",
@@ -24,6 +31,13 @@
 			"default": 1000,
 			"minimum": 1,
 			"maximum": 100000
+		},
+		"maxRequests": {
+			"title": "Maximum page requests",
+			"type": "integer",
+			"description": "Each crawl stops after this many page requests (list and detail pages; robots.txt is not counted). NRPZS and EMA count separately. Leave empty for no limit.",
+			"minimum": 1,
+			"maximum": 1000000
 		},
 		"hostRates": {
 			"title": "Per-host rate limits",
@@ -43,12 +57,9 @@
 		"ingestToken": {
 			"title": "Ingest token (optional)",
 			"type": "string",
-			"description": "The bearer token the ingest API expects: 16 to 512 visible ASCII characters. Stored encrypted by Apify and never logged.",
-			"minLength": 16,
-			"maxLength": 512,
+			"description": "The bearer token the ingest API expects: 16 to 512 visible ASCII characters (the Actor checks this when it starts; apify-cli refuses `pattern` and length limits on a secret field). Stored encrypted by Apify and never logged.",
 			"editor": "textfield",
-			"isSecret": true,
-			"pattern": "^[\\x21-\\x7e]{16,512}$"
+			"isSecret": true
 		}
 	},
 	"required": ["startUrl"]

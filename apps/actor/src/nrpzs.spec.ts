@@ -2,17 +2,89 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { load } from 'cheerio';
 import { describe, expect, it } from 'vitest';
-import { extractProviderCandidate } from './nrpzs.js';
+import { extractProviderCandidate, NRPZS_SOURCE } from './nrpzs.js';
+import { createRecordValidator } from './record-validator.js';
 
-const SITE = join(import.meta.dirname, '..', 'fixtures', 'nrpzs');
+const FIXTURES = join(import.meta.dirname, '..', 'fixtures');
+const LIVE = join(FIXTURES, 'live-2026-12-09');
 
-function page(path: string) {
-	return load(readFileSync(join(SITE, path, 'index.html'), 'utf8'));
+function site(file: string) {
+	return load(readFileSync(join(FIXTURES, 'nrpzs', file), 'utf8'));
 }
 
-describe('extractProviderCandidate', () => {
+function live(file: string) {
+	return load(readFileSync(join(LIVE, file), 'utf8'));
+}
+
+// Pages captured from https://nrpzs.uzis.cz on 2026-12-09 (see fixtures/live-2026-12-09/README.md).
+describe('extractProviderCandidate on live pages', () => {
+	it('reads a full live detail page by its captions', () => {
+		expect(extractProviderCandidate(live('nrpzs-detail-130941-ordinace-d-s-r-o.html'))).toEqual({
+			ico: '05440416',
+			place_of_care_id: '130941',
+			name: 'Ordinace D, s.r.o.',
+			legal_name: 'Ordinace D, s.r.o.',
+			provider_type: 'Sam.ord.prakt.lékaře pro děti a dorost',
+			specialties: ['praktické lékařství pro děti a dorost'],
+			care_forms: ['Ambulantní'],
+			address: {
+				region: '',
+				district: '',
+				municipality: 'Praha 6',
+				postal_code: '16000',
+				street: 'Dejvická',
+				house_number: '919/38',
+				country_code: 'CZ',
+			},
+			geo: { latitude: 50.099008506442, longitude: 14.398863894825 },
+			contacts: { phone: '+420555000111', email: 'ordinace@example.test', website: 'http://www.ordinace-d.cz' },
+		});
+	});
+
+	it('omits the contacts of a provider that publishes none', () => {
+		const candidate = extractProviderCandidate(live('nrpzs-detail-160713-dentiro-ordinace-s-r-o.html'));
+		expect(candidate).not.toHaveProperty('contacts');
+		expect(candidate).toMatchObject({
+			ico: '09846468',
+			place_of_care_id: '160713',
+			address: { municipality: 'Hradec Králové', postal_code: '50006', street: 'Na Brně', house_number: '370' },
+		});
+	});
+
+	it('reads the provider of a sole practitioner under the place of care name', () => {
+		expect(extractProviderCandidate(live('nrpzs-detail-33492-mudr-milan-stejfa-ordinace-orl.html'))).toMatchObject({
+			ico: '49629387',
+			place_of_care_id: '33492',
+			name: 'MUDr. Milan Štejfa, ordinace ORL',
+			legal_name: 'SOUKROMÁ ORDINACE ORL',
+			provider_type: 'Samostatná ordinace lékaře specialisty',
+		});
+	});
+
+	it('finds every required field except the two the live page does not print', () => {
+		// The live detail page has no `Kraj:` and no `Okres:`; both are required by provider.record.v1 (G-29 escalation).
+		const validation = createRecordValidator()(
+			extractProviderCandidate(live('nrpzs-detail-130941-ordinace-d-s-r-o.html')),
+		);
+		const rejected = validation.valid ? [] : validation.issues.map((issue) => issue.path);
+		expect(validation.valid).toBe(false);
+		expect(new Set(rejected)).toEqual(new Set(['/address/region', '/address/district']));
+	});
+
+	it('links every result of the live list by its button, and pages with the arrow', () => {
+		const list = live('nrpzs-list.html');
+		const links = list(NRPZS_SOURCE.detailLinkSelector)
+			.map((_, element) => list(element).attr('href'))
+			.get();
+		expect(links).toHaveLength(30);
+		expect(links[0]).toBe('detail-33492-mudr-milan-stejfa-ordinace-orl.html');
+		expect(list(NRPZS_SOURCE.listLinkSelector).attr('href')).toContain('page=2');
+	});
+});
+
+describe('extractProviderCandidate on the fixture site', () => {
 	it('reads a full detail page into the provider.record.v1 shape', () => {
-		expect(extractProviderCandidate(page('poskytovatel/00064165-1001'))).toEqual({
+		expect(extractProviderCandidate(site('detail-1001-ordinace-praktickeho-lekare-hlavni.html'))).toEqual({
 			ico: '00064165',
 			place_of_care_id: '1001',
 			name: 'Ordinace praktického lékaře Hlavní',
@@ -39,7 +111,7 @@ describe('extractProviderCandidate', () => {
 	});
 
 	it('omits optional fields the page does not carry instead of writing null', () => {
-		const candidate = extractProviderCandidate(page('poskytovatel/25697013-1002'));
+		const candidate = extractProviderCandidate(site('detail-1002-kardiologicka-ambulance-brno.html'));
 		expect(candidate).not.toHaveProperty('legal_name');
 		expect(candidate).not.toHaveProperty('geo');
 		expect(candidate).not.toHaveProperty('contacts');
@@ -47,24 +119,75 @@ describe('extractProviderCandidate', () => {
 	});
 
 	it('normalizes a postal code written with an inner space', () => {
-		expect(extractProviderCandidate(page('poskytovatel/25697013-1002'))['address']).toMatchObject({
+		expect(extractProviderCandidate(site('detail-1002-kardiologicka-ambulance-brno.html'))['address']).toMatchObject({
 			postal_code: '60200',
 		});
 	});
 
 	it('leaves a whitespace-only name blank for the validator to reject', () => {
-		expect(extractProviderCandidate(page('poskytovatel/00064165-2004'))['name']).toBe('');
+		expect(extractProviderCandidate(site('detail-2004-bez-nazvu.html'))['name']).toBe('');
 	});
 
+	it('gives every valid fixture page a record the contract accepts', () => {
+		const validate = createRecordValidator();
+		for (const file of [
+			'detail-1001-ordinace-praktickeho-lekare-hlavni.html',
+			'detail-1002-kardiologicka-ambulance-brno.html',
+			'detail-1003-detska-poliklinika-ostrava.html',
+		]) {
+			expect(validate(extractProviderCandidate(site(file)))).toMatchObject({ valid: true });
+		}
+	});
+});
+
+// The hostile-input table: a value that does not parse stays visible to the validator, never silently fixed or dropped.
+const hostilePage = (body: string) => load(`<div id="body-inner">${body}</div>`);
+const labelled = (caption: string, value: string) => `<label>${caption}:</label><p>${value}</p>`;
+
+describe('extractProviderCandidate on hostile pages', () => {
+	const page = hostilePage;
+	const label = labelled;
+
 	it('keeps a malformed coordinate as text so the contract rejects it', () => {
-		const $ = load(
-			'<article data-misto-id="1"><dd data-field="souradnice" data-lat="abc" data-lon="14.4"></dd></article>',
-		);
-		expect(extractProviderCandidate($)['geo']).toEqual({ latitude: 'abc', longitude: 14.4 });
+		const $ = page('<script>marker = L.marker(L.latLng(abc, 14.4));</script>');
+		expect(extractProviderCandidate($)).not.toHaveProperty('geo');
+		const dotted = page('<script>marker = L.marker(L.latLng(1.2.3, 14.4));</script>');
+		expect(extractProviderCandidate(dotted)['geo']).toEqual({ latitude: '1.2.3', longitude: 14.4 });
+	});
+
+	it.each([
+		['a trailing newline in the ICO', label('IČO', '05440416\n'), 'ico', '05440416'],
+		['a control character in the name', '<h1>Ordinace\u0001</h1>', 'name', 'Ordinace\u0001'],
+		['a C1 control in the place id', label('ID záznamu', '12\u008534'), 'place_of_care_id', '12\u008534'],
+		['a whitespace-only provider type', label('Druh zařízení', '   '), 'provider_type', ''],
+		['an all-zero place id', label('ID záznamu', '0'), 'place_of_care_id', '0'],
+	])('passes %s on for the validator', (_name, body, field, expected) => {
+		expect(extractProviderCandidate(page(body))[field]).toBe(expected);
+	});
+
+	it('keeps an address line without a postal code whole, for the validator to reject', () => {
+		const candidate = extractProviderCandidate(page(label('Adresa poskytování', 'Dejvická 1<br />Praha')));
+		expect(candidate['address']).toMatchObject({ municipality: 'Praha', postal_code: '' });
+	});
+
+	it('refuses a script that is not an e-mail call', () => {
+		const $ = page(label('E-mail', '<script>alert(1)</script>'));
+		expect(extractProviderCandidate($)).not.toHaveProperty('contacts');
 	});
 
 	it('scans 50k whitespace characters in under 200 ms', () => {
-		const $ = load(`<h1 data-field="nazev-zarizeni">${'  '.repeat(25_000)}x</h1>`);
+		const filler = '  '.repeat(25_000);
+		const $ = page(
+			`<h1>${filler}x</h1>${label('Adresa poskytování', `${filler}<br />${filler}`)}` +
+				`<script>${filler}L.latLng(${filler}</script>`,
+		);
+		const started = performance.now();
+		extractProviderCandidate($);
+		expect(performance.now() - started).toBeLessThan(200);
+	});
+
+	it('scans 50k digits and dots in a coordinate script in under 200 ms', () => {
+		const $ = page(`<script>L.latLng(${'1.'.repeat(25_000)}</script>`);
 		const started = performance.now();
 		extractProviderCandidate($);
 		expect(performance.now() - started).toBeLessThan(200);

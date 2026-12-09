@@ -12,7 +12,7 @@ export MISE_EXEC_AUTO_INSTALL=0
 mise exec -- pnpm nx run-many -t lint typecheck test build -p actor
 ```
 
-`test` runs the unit tests (extraction against the fixture HTML of both Sources, both record validators' hostile-input tables, input and rotator start-up) and the seam tests, one for NRPZS and one for EMA next to it. The seam test crawls the fixture through the rotator and two in-process upstream proxies and asserts the dataset contents, that `robots.txt` was requested and the disallowed path never, that every request carried the upstream's `Via` header, and that the request spacing is at least the GCRA emission interval.
+`test` runs the unit tests (extraction against the pages captured from the live Sources on 2026-12-09 in `apps/actor/fixtures/live-2026-12-09` and against the fixture site, which has the live layout, both record validators' hostile-input tables, input and rotator start-up) and the seam tests, one for NRPZS and one for EMA next to it. The drift seam test feeds the crawler pages that are not what the extractor expects and checks the warning, the counter and the failed run; the pacing seam test checks the crawler's own request interval. The seam test crawls the fixture through the rotator and two in-process upstream proxies and asserts the dataset contents, that `robots.txt` was requested and the disallowed path never, that every request carried the upstream's `Via` header, and that the request spacing is at least the GCRA emission interval.
 
 ## 2. Start the local stack
 
@@ -173,3 +173,30 @@ mise exec -- podman compose down -v
 - **Bind mounts.** The fixture container mounts `apps/actor/fixtures` read-only. On macOS the Podman machine shares only `$HOME`, so keep the checkout and any mounted storage there. On Linux hosts with SELinux add `:z` to the volume.
 - **Testcontainers.** Point `DOCKER_HOST` at the Podman machine socket and set `TESTCONTAINERS_RYUK_DISABLED=true`, as in the rotator runbook. The tests stop the containers and the network themselves.
 - **Container-to-container names.** Only containers on the compose (or Testcontainers) network resolve `fixture` and `tinyproxy-N`. The host cannot, which is why the crawl reaches the fixture through tinyproxy.
+
+## 4. Run against the live Sources
+
+The live NRPZS and EMA sites are public registries; keep a run small and slow. The Actor sends its own user agent, honours `robots.txt`, goes through the rotator and, because the rotator sees one request per tunnel and an HTTPS Source gets one tunnel for several requests, also keeps the host's interval itself (`1/s` is one request a second, `10/m` one every six seconds). Bound every run with `maxRecords` and `maxRequests` (page requests per Source, `robots.txt` not counted).
+
+The live EMA has no list a crawler can read: `/en/medicines/human/EPAR` is a 404 and the medicines search answers 403 "Disallowed by robots.txt". Name the EPAR pages in `emaEparUrls` instead. NRPZS starts at a search result list.
+
+With the compose upstream pool from section 2 up (`podman compose up -d --wait tinyproxy-1 tinyproxy-2`) and `actor:build` done:
+
+```sh
+cd apps/actor
+rm -rf storage
+mkdir -p storage/key_value_stores/default
+printf '%s\n' '{"startUrl":"https://nrpzs.uzis.cz/index.php?pg=vyhledavani-poskytovatele--pro-verejnost&q=ordinace&Submit=Hledat","emaEparUrls":["https://www.ema.europa.eu/en/medicines/human/EPAR/ozempic"],"maxRecords":5,"maxRequests":6,"hostRates":"nrpzs.uzis.cz=1/s,www.ema.europa.eu=10/m:burst=1"}' > storage/key_value_stores/default/INPUT.json
+ROTATOR_UPSTREAMS=http://127.0.0.1:8881,http://127.0.0.1:8882 APIFY_CLI_DISABLE_TELEMETRY=1 \
+mise exec -- pnpm dlx apify-cli@1.14.0 run --purge
+cat storage/key_value_stores/default/OUTPUT
+cd ../..
+```
+
+To forward the records, add `"ingestUrl"` and `"ingestToken"` to the input and run the ingest service and the normalizer from the [ingest runbook](ingest.md).
+
+### Layout drift
+
+A page that no longer matches its extractor is not skipped silently. The Actor logs `Layout drift` with the Source, the page kind, the path and the names of the missing fields (never their values), adds 1 to the `proxyloom.actor.layout_drift` metric (attributes `source` and `page`), and reports `emptyListPages` and `driftedDetailPages` in `OUTPUT`. The run exits 1 when a list page links no detail page, and when no detail page had its required fields.
+
+Known live gap (2026-12-09): the live NRPZS detail page prints no region and no district, and `provider.record.v1` requires both (`address.region`, `address.district`). A live NRPZS crawl therefore reads every field it can, reports the two as missing and delivers no record. The EMA EPAR pages carry every required field and deliver.

@@ -43,6 +43,43 @@ describe('parseActorInput', () => {
 		expect(() => parseActorInput(raw)).toThrow(RangeError);
 	});
 
+	describe('maxRequests', () => {
+		const startUrl = 'https://nrpzs.uzis.cz/index.php';
+
+		it('is optional and passed through', () => {
+			expect(parseActorInput({ startUrl })).not.toHaveProperty('maxRequests');
+			expect(parseActorInput({ startUrl, maxRequests: 6 }).maxRequests).toBe(6);
+		});
+
+		it.each([0, -1, 1.5, 1_000_001, '5', null])('refuses %j', (maxRequests) => {
+			expect(() => parseActorInput({ startUrl, maxRequests })).toThrow(/maxRequests/);
+		});
+	});
+
+	describe('emaEparUrls', () => {
+		const startUrl = 'https://nrpzs.uzis.cz/index.php';
+		const eparUrls = ['https://www.ema.europa.eu/en/medicines/human/EPAR/ozempic'];
+
+		it('is passed through and needs no emaStartUrl', () => {
+			expect(parseActorInput({ startUrl, emaEparUrls: eparUrls }).emaEparUrls).toEqual(eparUrls);
+		});
+
+		it.each([
+			['an empty list', []],
+			['a non-URL', ['not a url']],
+			['two hosts', [...eparUrls, 'https://other.example/en/medicines/human/EPAR/x']],
+			['the NRPZS host', ['https://nrpzs.uzis.cz/en/medicines/human/EPAR/x']],
+		])('refuses %s', (_name, emaEparUrls) => {
+			expect(() => parseActorInput({ startUrl, emaEparUrls })).toThrow(/Invalid Actor input/);
+		});
+
+		it('needs a rate for the EPAR host', () => {
+			expect(() => parseActorInput({ startUrl, emaEparUrls: eparUrls, hostRates: 'nrpzs.uzis.cz=1/s' })).toThrow(
+				/hostRates/,
+			);
+		});
+	});
+
 	describe('emaStartUrl', () => {
 		const startUrl = 'https://nrpzs.uzis.cz/';
 		const emaStartUrl = 'https://www.ema.europa.eu/en/medicines/human/EPAR';
@@ -231,12 +268,17 @@ describe('the Apify input schema agrees with the model', () => {
 		expect(modelAccepts({ ingestUrl, ingestToken: token })).toBe(true),
 	);
 
-	it.each(['a'.repeat(15), 'a'.repeat(513), `${token}\n`, `${token} x`, `${token}\u0085`, `${token}\u007f`, token])(
-		'agrees on the token %#',
+	// apify-cli refuses `pattern` and length limits on a secret field, so the model alone checks the token.
+	it.each(['a'.repeat(15), 'a'.repeat(513), `${token}\n`, `${token} x`, `${token}\u0085`, `${token}\u007f`])(
+		'refuses the token %#',
 		(ingestToken) => {
-			expect(accepts('ingestToken', ingestToken)).toBe(
-				modelAccepts({ ingestUrl: 'https://ingest.example', ingestToken }),
-			);
+			expect(modelAccepts({ ingestUrl: 'https://ingest.example', ingestToken })).toBe(false);
 		},
 	);
+
+	it('accepts a token of 16 to 512 visible characters', () => {
+		for (const ingestToken of ['a'.repeat(16), token, 'a'.repeat(512)]) {
+			expect(modelAccepts({ ingestUrl: 'https://ingest.example', ingestToken })).toBe(true);
+		}
+	});
 });

@@ -1,6 +1,6 @@
 import { log } from '@crawlee/cheerio';
 import { context, SpanStatusCode, trace, type Span } from '@opentelemetry/api';
-import { formatSafeError } from '@proxyloom/rotator';
+import { formatSafeError, normalizeHost, parseHostRates } from '@proxyloom/rotator';
 import { Actor } from 'apify';
 import { crawlSource, type CrawlSummary } from './crawler.js';
 import { EMA_SOURCE } from './ema.js';
@@ -21,6 +21,8 @@ const NOTHING_CRAWLED: CrawlSummary = {
 	requestsSucceeded: 0,
 	requestsFailed: 0,
 	skippedByRobots: [],
+	emptyListPages: 0,
+	driftedDetailPages: 0,
 };
 
 /** The per-Source summaries of one run. `ema` is absent when the input gave no `emaStartUrl`. */
@@ -40,6 +42,14 @@ function sinkFor(ingest: IngestSink | undefined): { push(record: object): Promis
 		},
 	};
 }
+
+/** The emission interval of the host's entry in the rate list, in seconds: `1/s` is 1, `10/m` is 6. */
+function intervalSecsFor(hostRates: string, url: string | undefined): number | undefined {
+	const policy = url === undefined ? undefined : parseHostRates(hostRates).get(normalizeHost(new URL(url).hostname));
+	return policy === undefined ? undefined : policy.periodMs / policy.rate / 1000;
+}
+
+const paced = (secs: number | undefined) => (secs === undefined ? {} : { minRequestIntervalSecs: secs });
 
 async function crawl(signal: AbortSignal, crawledAt: Date): Promise<RunSummary> {
 	const input = parseActorInput(await Actor.getInput());
@@ -65,6 +75,7 @@ async function crawl(signal: AbortSignal, crawledAt: Date): Promise<RunSummary> 
 		const common = {
 			proxyUrl: rotator.url,
 			maxRecords: input.maxRecords,
+			...(input.maxRequests === undefined ? {} : { maxRequests: input.maxRequests }),
 			logger: {
 				info: (message: string, data?: Record<string, unknown>) => log.info(message, data),
 				warning: (message: string, data?: Record<string, unknown>) => log.warning(message, data),
@@ -75,17 +86,20 @@ async function crawl(signal: AbortSignal, crawledAt: Date): Promise<RunSummary> 
 		const nrpzs = await crawlSource(NRPZS_SOURCE, {
 			...common,
 			startUrl: input.startUrl,
+			...paced(intervalSecsFor(input.hostRates, input.startUrl)),
 			validate: createRecordValidator(),
 			sink: sinkFor(providerIngest),
 		});
 		// A stopped run still delivers what it had validated: SIGTERM drains instead of dropping the buffer.
 		await providerIngest?.flush();
-		if (input.emaStartUrl === undefined || signal.aborted) {
+		if ((input.emaStartUrl === undefined && input.emaEparUrls === undefined) || signal.aborted) {
 			return { nrpzs, ...(target ? { ingested: delivered() } : {}) };
 		}
 		const ema = await crawlSource(EMA_SOURCE, {
 			...common,
-			startUrl: input.emaStartUrl,
+			...(input.emaStartUrl === undefined ? {} : { startUrl: input.emaStartUrl }),
+			...(input.emaEparUrls === undefined ? {} : { detailUrls: input.emaEparUrls }),
+			...paced(intervalSecsFor(input.hostRates, input.emaStartUrl ?? input.emaEparUrls?.[0])),
 			validate: createMedicineValidator(),
 			sink: sinkFor(medicineIngest),
 		});

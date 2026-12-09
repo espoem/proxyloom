@@ -32,6 +32,7 @@ const SOURCE: SourceAdapter = {
 	contract: 'none',
 	detailLinkSelector: 'a.detail',
 	listLinkSelector: 'a.list',
+	requiredFields: [],
 	extract: () => ({}),
 };
 

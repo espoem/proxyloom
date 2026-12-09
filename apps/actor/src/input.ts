@@ -96,7 +96,9 @@ const inputSchema = z
 	.object({
 		startUrl: httpUrlSchema,
 		emaStartUrl: z.optional(httpUrlSchema),
+		emaEparUrls: z.optional(z.array(httpUrlSchema).check(z.minLength(1), z.maxLength(100))),
 		maxRecords: z.optional(z.int().check(z.gte(1), z.lte(100_000))),
+		maxRequests: z.optional(z.int().check(z.gte(1), z.lte(1_000_000))),
 		hostRates: z.optional(hostRatesSchema),
 		ingestUrl: z.optional(ingestUrlSchema),
 		ingestToken: z.optional(ingestTokenSchema),
@@ -109,15 +111,34 @@ const inputSchema = z
 	)
 	.check(
 		z.refine(
-			({ emaStartUrl, hostRates }) =>
-				emaStartUrl === undefined || hasRateFor(hostRates ?? DEFAULT_HOST_RATES, emaStartUrl),
-			{ error: 'must list a rate for the host of emaStartUrl, so EMA has its own limit', path: ['hostRates'] },
+			({ emaStartUrl, emaEparUrls, hostRates }) =>
+				[emaStartUrl, ...(emaEparUrls ?? [])].every(
+					(url) => url === undefined || hasRateFor(hostRates ?? DEFAULT_HOST_RATES, url),
+				),
+			{
+				error: 'must list a rate for the host of emaStartUrl and emaEparUrls, so EMA has its own limit',
+				path: ['hostRates'],
+			},
 		),
 	)
 	.check(
 		z.refine(
-			({ startUrl, emaStartUrl }) => emaStartUrl === undefined || sourcesUseDifferentHosts(startUrl, emaStartUrl),
-			{ error: 'must be on another host than startUrl: each Source needs a host of its own', path: ['emaStartUrl'] },
+			({ startUrl, emaStartUrl, emaEparUrls }) =>
+				[emaStartUrl, ...(emaEparUrls ?? [])].every(
+					(url) => url === undefined || sourcesUseDifferentHosts(startUrl, url),
+				),
+			{
+				error: 'must be on another host than startUrl: each Source needs a host of its own',
+				path: ['emaStartUrl'],
+			},
+		),
+	)
+	.check(
+		z.refine(
+			({ emaStartUrl, emaEparUrls }) =>
+				new Set([emaStartUrl, ...(emaEparUrls ?? [])].flatMap((url) => (url === undefined ? [] : [hostKeyOf(url)])))
+					.size <= 1,
+			{ error: 'must all be on one host: EMA is one Source with one limit', path: ['emaEparUrls'] },
 		),
 	);
 
@@ -125,8 +146,12 @@ export interface ActorInput {
 	readonly startUrl: string;
 	/** First EMA EPAR list page. Absent: the run crawls NRPZS only. */
 	readonly emaStartUrl?: string;
+	/** EPAR pages to read directly. The live EMA has no crawlable list, so a run names the EPARs it wants. */
+	readonly emaEparUrls?: readonly string[];
 	/** Applies to each Source on its own. */
 	readonly maxRecords: number;
+	/** Applies to each Source on its own. Absent: the crawl is bounded by its records and its links only. */
+	readonly maxRequests?: number;
 	readonly hostRates: string;
 	/** Where valid records are delivered, with the token that authorizes it. Both absent: the dataset only. */
 	readonly ingest?: { readonly baseUrl: string; readonly token: string };
@@ -141,11 +166,14 @@ export function parseActorInput(raw: unknown): ActorInput {
 	if (!result.success) {
 		throw new RangeError(`Invalid Actor input: ${z.prettifyError(result.error)}`);
 	}
-	const { startUrl, emaStartUrl, maxRecords, hostRates, ingestUrl, ingestToken } = result.data;
+	const { startUrl, emaStartUrl, emaEparUrls, maxRecords, maxRequests, hostRates, ingestUrl, ingestToken } =
+		result.data;
 	return {
 		startUrl,
 		...(emaStartUrl === undefined ? {} : { emaStartUrl }),
+		...(emaEparUrls === undefined ? {} : { emaEparUrls }),
 		maxRecords: maxRecords ?? DEFAULT_MAX_RECORDS,
+		...(maxRequests === undefined ? {} : { maxRequests }),
 		hostRates: hostRates ?? DEFAULT_HOST_RATES,
 		...(ingestUrl === undefined || ingestToken === undefined
 			? {}

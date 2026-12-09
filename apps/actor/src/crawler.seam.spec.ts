@@ -69,17 +69,30 @@ describe('crawler through the rotator and a proxy upstream pool', () => {
 
 	it('counts and logs the invalid records without their values, and does not push them', () => {
 		expect(summary.recordsInvalid).toBe(2);
-		expect(warnings).toHaveLength(2);
-		const logged = JSON.stringify(warnings);
+		const rejections = warnings.filter((warning) => warning.message.includes('provider.record.v1'));
+		expect(rejections).toHaveLength(2);
+		const logged = JSON.stringify(rejections);
 		expect(logged).toContain('checksum');
 		expect(logged).not.toContain('Ordinace s chybným IČO');
-		for (const { data } of warnings) {
+		for (const { data } of rejections) {
 			expect(Object.keys(data ?? {}).toSorted()).toEqual(['issues', 'url']);
 			for (const issue of (data?.['issues'] as object[] | undefined) ?? []) {
 				expect(Object.keys(issue).toSorted()).toEqual(['path', 'rule']);
 			}
 		}
 		expect(records.some((record) => record.ico === '12345678')).toBe(false);
+	});
+
+	it('reports the page without a name as layout drift, once, by path and field name only', () => {
+		// 2004 is a page whose required `name` is blank: the guard cannot tell data from layout, so it reports both.
+		const drift = warnings.filter((warning) => warning.message === 'Layout drift');
+		expect(drift).toEqual([
+			{
+				message: 'Layout drift',
+				data: { source: 'NRPZS', page: 'detail', url: '/detail-2004-bez-nazvu.html', missingFields: ['name'] },
+			},
+		]);
+		expect(summary).toMatchObject({ driftedDetailPages: 1, emptyListPages: 0 });
 	});
 
 	it('fetches robots.txt and never requests the disallowed path', () => {

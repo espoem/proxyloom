@@ -1,57 +1,140 @@
 import type { CheerioAPI } from 'cheerio';
 import type { SourceAdapter } from './crawler.js';
-import { field, items, setIfPresent, squash } from './page-fields.js';
+import { labelled, setIfPresent, squash, textOf, type Selection } from './page-fields.js';
 
 /** What the extractor hands to the validator: the shape of `ProviderRecord`, with no promise that it is valid. */
 export type ProviderCandidate = Record<string, unknown>;
 
-function part($: CheerioAPI, name: string): string {
-	return squash($(`[data-part="${name}"]`).first().text());
+/** The marker the detail page draws on its map: `L.latLng(50.099, 14.398)`. Disjoint classes, so the scan is linear. */
+const LAT_LNG = /L\.latLng\(\s*(-?[0-9.]+)\s*,\s*(-?[0-9.]+)\s*\)/;
+/** The obfuscated e-mail the page writes with a script: `Mailto("name", "example.org")`. */
+const MAILTO = /Mailto\(\s*"([^"]*)"\s*,\s*"([^"]*)"\s*\)/;
+/** `16000 Praha 6`: the postal code (with the space the site sometimes writes) and the municipality. */
+const POSTAL_LINE = /^([0-9]{3} ?[0-9]{2}) (.+)$/;
+
+/** The lines of a paragraph that a `br` breaks, squashed, with blank lines dropped. */
+function linesOf($: CheerioAPI, paragraph: Selection): string[] {
+	const lines: string[] = [];
+	let current = '';
+	for (const node of paragraph.first().contents().toArray()) {
+		if (node.type === 'tag' && node.name === 'br') {
+			lines.push(current);
+			current = '';
+		} else {
+			current += $(node).text();
+		}
+	}
+	lines.push(current);
+	return lines.map(squash).filter((line) => line !== '');
 }
 
-function coordinate(raw: string | undefined): number | string {
-	const parsed = Number(raw);
-	// A non-numeric value stays a string so the contract's `number` type rejects it instead of NaN passing as null.
-	return raw !== undefined && raw.trim() !== '' && Number.isFinite(parsed) ? parsed : (raw ?? '');
+/** Splits `Božkovská 2967/4` at its last space into the street and the building number. No digit-led tail: all street. */
+function splitStreet(line: string): { street: string; houseNumber: string } {
+	const cut = line.lastIndexOf(' ');
+	const tail = cut < 0 ? '' : line.slice(cut + 1);
+	return /^[0-9]/.test(tail) ? { street: line.slice(0, cut), houseNumber: tail } : { street: line, houseNumber: '' };
 }
 
 /**
- * Reads one NRPZS place-of-care detail page into the shape of `ProviderRecord` (`provider.record.v1`).
- * It normalizes only what the page layout implies (whitespace, the postal code's inner space) and never drops
- * a malformed value, so the record validator is the single place that rejects bad data.
+ * The address block of the page: the street line (optional) and the last line, `PSČ municipality`. A line that does not
+ * fit stays whole in `municipality` and a missing postal code stays empty, so the validator is the one to reject it.
  */
-export function extractProviderCandidate($: CheerioAPI): ProviderCandidate {
+function readAddress($: CheerioAPI): Record<string, unknown> {
+	const lines = linesOf($, labelled($, 'Adresa poskytování'));
+	const last = lines.at(-1) ?? '';
+	const postal = POSTAL_LINE.exec(last);
 	const address: Record<string, unknown> = {
-		region: part($, 'kraj'),
-		district: part($, 'okres'),
-		municipality: part($, 'obec'),
-		postal_code: part($, 'psc').replace(/\s/g, ''),
+		region: textOf(labelled($, 'Kraj')),
+		district: textOf(labelled($, 'Okres')),
+		municipality: postal?.[2] ?? last,
+		postal_code: (postal?.[1] ?? '').replace(' ', ''),
 		country_code: 'CZ',
 	};
-	setIfPresent(address, 'street', part($, 'ulice'));
-	setIfPresent(address, 'house_number', part($, 'cislo-domovni-orientacni'));
-
-	const candidate: ProviderCandidate = {
-		ico: field($, 'ico'),
-		place_of_care_id: ($('[data-misto-id]').first().attr('data-misto-id') ?? '').trim(),
-		name: field($, 'nazev-zarizeni'),
-		provider_type: field($, 'druh-zarizeni'),
-		specialties: items($, 'obory-pece'),
-		care_forms: items($, 'formy-pece'),
-		address,
-	};
-	setIfPresent(candidate, 'legal_name', field($, 'nazev-poskytovatele'));
-
-	const geo = $('[data-field="souradnice"]').first();
-	if (geo.length > 0) {
-		candidate['geo'] = { latitude: coordinate(geo.attr('data-lat')), longitude: coordinate(geo.attr('data-lon')) };
+	if (lines.length > 1) {
+		const { street, houseNumber } = splitStreet(lines[0] ?? '');
+		setIfPresent(address, 'street', street);
+		setIfPresent(address, 'house_number', houseNumber);
 	}
+	return address;
+}
 
+const unique = (values: string[]): string[] => [...new Set(values.filter((value) => value !== ''))];
+
+/** A coordinate that is not a number stays a string, so the contract's `number` type rejects it. */
+const toCoordinate = (raw: string | undefined): number | string =>
+	Number.isFinite(Number(raw)) && raw !== '' ? Number(raw) : (raw ?? '');
+
+/** The forms and the care fields from the table headed "Forma péče" and "Obor péče": a `th` per form, a `td` per field. */
+function readCare($: CheerioAPI): { careForms: string[]; specialties: string[] } {
+	const table = $('table')
+		.filter((_, element) => $(element).find('thead th').first().text().trim() === 'Forma péče')
+		.first();
+	return {
+		careForms: unique(
+			table
+				.find('tbody tr th')
+				.map((_, cell) => squash($(cell).text()))
+				.get(),
+		),
+		specialties: unique(
+			table
+				.find('tbody tr td')
+				.map((_, cell) => squash($(cell).text()))
+				.get(),
+		),
+	};
+}
+
+function readGeo($: CheerioAPI): Record<string, unknown> | undefined {
+	const script = $('script')
+		.toArray()
+		.map((element) => $(element).html() ?? '')
+		.find((code) => LAT_LNG.test(code));
+	const match = script === undefined ? null : LAT_LNG.exec(script);
+	if (match === null) {
+		return undefined;
+	}
+	return { latitude: toCoordinate(match[1]), longitude: toCoordinate(match[2]) };
+}
+
+function readContacts($: CheerioAPI): Record<string, unknown> | undefined {
 	const contacts: Record<string, unknown> = {};
-	setIfPresent(contacts, 'phone', part($, 'telefon'));
-	setIfPresent(contacts, 'email', part($, 'email'));
-	setIfPresent(contacts, 'website', ($('[data-part="web"]').first().attr('href') ?? '').trim());
-	if (Object.keys(contacts).length > 0) {
+	setIfPresent(contacts, 'phone', textOf(labelled($, 'Telefon')));
+	const mail = MAILTO.exec(labelled($, 'E-mail').first().find('script').html() ?? '');
+	if (mail !== null) {
+		contacts['email'] = `${mail[1] ?? ''}@${mail[2] ?? ''}`;
+	}
+	setIfPresent(contacts, 'website', (labelled($, 'Web').first().find('a').attr('href') ?? '').trim());
+	return Object.keys(contacts).length > 0 ? contacts : undefined;
+}
+
+/**
+ * Reads one NRPZS place-of-care detail page into the shape of `ProviderRecord` (`provider.record.v1`). Every value is
+ * found by the caption the page prints (`Název poskytovatele:`, `IČO:`), never by position or by an invented attribute.
+ * It normalizes only what the layout implies (whitespace, the postal code's inner space, the street and the number
+ * that share a line) and never drops a malformed value, so the record validator is the one place that rejects bad data.
+ *
+ * `Kraj:` and `Okres:` are read when the page prints them. The live detail page of 2026-12-09 prints neither, so a
+ * live record lacks `address.region` and `address.district` and fails validation (see `docs/runbooks/actor.md`).
+ */
+export function extractProviderCandidate($: CheerioAPI): ProviderCandidate {
+	const care = readCare($);
+	const candidate: ProviderCandidate = {
+		ico: textOf(labelled($, 'IČO')),
+		place_of_care_id: textOf(labelled($, 'ID záznamu')),
+		name: squash($('h1').first().text()),
+		provider_type: textOf(labelled($, 'Druh zařízení')) || textOf(labelled($, 'Druh poskytovatele')),
+		specialties: care.specialties,
+		care_forms: care.careForms,
+		address: readAddress($),
+	};
+	setIfPresent(candidate, 'legal_name', textOf(labelled($, 'Název poskytovatele')));
+	const geo = readGeo($);
+	if (geo !== undefined) {
+		candidate['geo'] = geo;
+	}
+	const contacts = readContacts($);
+	if (contacts !== undefined) {
 		candidate['contacts'] = contacts;
 	}
 	return candidate;
@@ -60,8 +143,19 @@ export function extractProviderCandidate($: CheerioAPI): ProviderCandidate {
 export const NRPZS_SOURCE: SourceAdapter = {
 	name: 'NRPZS',
 	contract: 'provider.record.v1',
-	detailLinkSelector: 'a.detail',
-	// The next page and the internal export that robots.txt disallows.
-	listLinkSelector: 'a[rel="next"], a.export',
+	// A result row links its provider with the "Zobrazit detail" button.
+	detailLinkSelector: 'a.button[href^="detail-"], a.button[href^="/detail-"]',
+	// The pager's "next" arrow. The export link needs a script and is not a link at all.
+	listLinkSelector: 'ul.pagination li.arrow a',
+	requiredFields: [
+		'ico',
+		'place_of_care_id',
+		'name',
+		'provider_type',
+		'specialties',
+		'address.region',
+		'address.district',
+		'address.postal_code',
+	],
 	extract: ($) => extractProviderCandidate($),
 };

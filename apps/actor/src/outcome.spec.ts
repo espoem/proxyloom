@@ -9,6 +9,8 @@ function summary(overrides: Partial<CrawlSummary>): CrawlSummary {
 		requestsSucceeded: 9,
 		requestsFailed: 0,
 		skippedByRobots: [],
+		emptyListPages: 0,
+		driftedDetailPages: 0,
 		...overrides,
 	};
 }
@@ -27,6 +29,9 @@ describe('evaluateOutcome', () => {
 			summary({ recordsPushed: 0, requestsSucceeded: 0, requestsFailed: 0 }),
 			true,
 		],
+		['a list page that linked nothing, though records came from the others', summary({ emptyListPages: 1 }), true],
+		['no detail page with its required fields', summary({ recordsPushed: 0, driftedDetailPages: 3 }), true],
+		['a few drifted detail pages among many records', summary({ driftedDetailPages: 2 }), false],
 	])('%s', (_name, input, failed) => {
 		expect(evaluateOutcome(input, false).failed).toBe(failed);
 	});

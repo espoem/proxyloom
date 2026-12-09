@@ -28,7 +28,8 @@ The domain language of proxyloom. Code, APIs, events, and docs use these terms w
 - **Actor**: the Apify program in `apps/actor` that crawls a Source and pushes records to its dataset; it runs locally with `apify run` and on the Apify platform from the same code.
 - **Dataset**: the Apify (and Crawlee) append-only store where the Actor pushes one item per valid record; locally `storage/datasets/default`.
 - **NRPZS**: the Czech national register of healthcare providers (`Národní registr poskytovatelů zdravotních služeb`, ÚZIS ČR), the primary Source, published under CC BY 4.0.
-- **Fixture site**: the static look-alike of the NRPZS list and detail pages in `apps/actor/fixtures`, served on loopback or the compose network so crawls and tests never touch the real Source.
+- **Fixture site**: the static look-alike of the NRPZS list and detail pages (and EMA EPAR pages) in `apps/actor/fixtures`, built on the live layout of the captures in `fixtures/live-2026-12-09`, served on loopback or the compose network so crawls and tests never touch the real Source.
+- **Layout drift**: a page whose layout no longer matches its extractor: a list page that links no detail page, or a detail page missing a required field. The Actor logs a structured `Layout drift` warning, counts it in the `proxyloom.actor.layout_drift` metric, and fails the run when a list page yields no link.
 - **robots.txt exclusion**: a URL the Source's `robots.txt` disallows for the crawler; Crawlee skips it before any request and the Actor reports it in `skippedByRobots`.
 - **In-process rotator**: the rotator started inside the Actor process on loopback and an ephemeral port, used identically locally and on Apify (ADR 4).
 - **tinyproxy pool**: the two tinyproxy containers in `compose.yaml` that serve as the Upstream pool for local runs.
