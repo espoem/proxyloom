@@ -3,20 +3,83 @@
 Ingestion pipeline for public healthcare provider data.
 
 - An Apify Actor in a container crawls public registries (NRPZS, EMA EPAR).
-- Rotating HTTP proxy with per-host rate limiting.
-- FastAPI service with Pydantic models validates and serves normalized records.
+- A rotating HTTP proxy with per-host rate limiting carries every request.
+- A FastAPI service with Pydantic models validates records and stores them.
 - Event-driven processing on AWS (EventBridge, SQS, Lambda), testable locally with floci.
+- An accuracy evaluation compares the normalized data with the official NRPZS and EMA files.
 
-Status: under active development.
+Status: under active development. The accuracy section says what the Actor reads from the live Sources today.
+
+## Coverage matrix
+
+Each row names the technology, the files that use it, the tests that prove it and the ADR that records the decision (or "none", when no ADR weighed an alternative). `scripts/docs-index.spec.ts` checks that every linked file uses the technology in code, not in a comment, and that every linked ADR names it.
+
+| Technology                      | Where                                                                                                                                             | Proof                                                                                                                                                                    | ADR                                                                                                              |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------- |
+| FastAPI                         | [ingest service](apps/ingest/proxyloom_ingest/main.py)                                                                                            | [test_ingest.py](apps/ingest/tests/test_ingest.py)                                                                                                                       | [0005](docs/adr/0005-ingest-pipeline.md)                                                                         |
+| Pydantic                        | [provider model](packages/contracts/proxyloom_contracts/provider.py), [CloudEvent envelope](packages/contracts/proxyloom_contracts/cloudevent.py) | [test_provider_contracts.py](packages/contracts/tests/test_provider_contracts.py), [test_hostile_record_cases.py](packages/contracts/tests/test_hostile_record_cases.py) | [0002](docs/adr/0002-contracts-channel-and-versioning.md)                                                        |
+| Apify Actor in a container      | [Actor](apps/actor/src/actor.ts), [Dockerfile](apps/actor/.actor/Dockerfile)                                                                      | [main.integration.spec.ts](apps/actor/src/main.integration.spec.ts), [crawler.seam.spec.ts](apps/actor/src/crawler.seam.spec.ts)                                         | [0004](docs/adr/0004-rotator-placement.md), [0009](docs/adr/0009-aws-and-apify-deploy.md)                        |
+| Rotating HTTP proxy, rate limit | [forward proxy](apps/rotator/src/proxy-server.ts), [GCRA limiter](apps/rotator/src/rate-limit/gcra.ts)                                            | [proxy-server.seam.spec.ts](apps/rotator/src/proxy-server.seam.spec.ts), [memory-store.spec.ts](apps/rotator/src/rate-limit/memory-store.spec.ts)                        | [0003](docs/adr/0003-rotator-rate-limiting-breaker-and-placement.md), [0004](docs/adr/0004-rotator-placement.md) |
+| Event-driven architecture       | [outbox drain](apps/normalizer/proxyloom_normalizer/outbox.py), [ingest events](apps/ingest/proxyloom_ingest/main.py)                             | [test_pipeline.py](apps/normalizer/tests/integration/test_pipeline.py), [test_runtime.py](packages/runtime/tests/test_runtime.py)                                        | [0005](docs/adr/0005-ingest-pipeline.md)                                                                         |
+| OpenTelemetry                   | [Python telemetry](packages/runtime/proxyloom_runtime/telemetry.py), [Actor telemetry](apps/actor/src/telemetry.ts)                               | [telemetry.spec.ts](apps/actor/src/telemetry.spec.ts), [test_runtime.py](packages/runtime/tests/test_runtime.py)                                                         | [0008](docs/adr/0008-kubernetes-and-the-end-to-end-trace.md)                                                     |
+| AWS Lambda                      | [normalizer handler](apps/normalizer/proxyloom_normalizer/handler.py), [ingest function](infra/cdk/lib/ingest-api.ts)                             | [proxyloom-stack.spec.ts](infra/cdk/test/proxyloom-stack.spec.ts), [test_normalizer.py](apps/normalizer/tests/test_normalizer.py)                                        | [0005](docs/adr/0005-ingest-pipeline.md), [0009](docs/adr/0009-aws-and-apify-deploy.md)                          |
+| Kubernetes                      | [Helm NetworkPolicies](deploy/helm/proxyloom/templates/networkpolicy.yaml)                                                                        | [k8s-policy-check.spec.ts](scripts/k8s-policy-check.spec.ts), [k8s-smoke.sh](scripts/k8s-smoke.sh)                                                                       | [0008](docs/adr/0008-kubernetes-and-the-end-to-end-trace.md)                                                     |
+| Containers                      | [ingest image](apps/ingest/Dockerfile), [compose stack](compose.yaml)                                                                             | [image-layout-check.sh](scripts/image-layout-check.sh), [workspace.spec.ts](apps/actor/src/workspace.spec.ts)                                                            | [0005](docs/adr/0005-ingest-pipeline.md), [0008](docs/adr/0008-kubernetes-and-the-end-to-end-trace.md)           |
+| Monorepo (Nx 24, pnpm 12, uv)   | [nx.json](nx.json), [pnpm workspace](pnpm-workspace.yaml), [uv workspace](pyproject.toml)                                                         | [CI job `lint, typecheck, test, build`](.github/workflows/ci.yml), [workspace.spec.ts](apps/actor/src/workspace.spec.ts)                                                 | [0001](docs/adr/0001-workspace-and-toolchain.md)                                                                 |
+
+### Owned by teleward
+
+The other technologies of the project live in [teleward](https://github.com/espoem/teleward), with their own coverage matrix there: React, Redux Toolkit, redux-saga, React Router, TypeScript, MSE SourceBuffer, WebSockets, Server-Sent Events, the multi-camera video grid, Express, GraphQL, PostgreSQL, the FHIR telemedicine API, TanStack AI, React Hook Form, Zod (mini), SEO, Web Vitals, AWS ECS Express Mode and Clean Architecture.
 
 ## Accuracy evaluation
 
-<!-- accuracy-table:start -->
+<!-- evidence:start -->
 
-No accuracy evaluation has run yet. The first real run happens in deploy slice 24; run `mise exec -- pnpm nx run normalizer:integration` to check the known-answer seam without writing numbers to this table.
-<!-- accuracy-table:end -->
+### Accuracy
 
-Regenerate this table after a real run with `mise exec -- uv run python scripts/render_accuracy_table.py`.
+Completeness is the share of the official file's keys that the normalized database holds. Field accuracy is the share of matched records whose value agrees with the official file, per field. Rejected rows are rows of the official file the parser refused; they are not among the keys. Freshness is the share of records crawled inside the run window. `n/a` means the denominator was zero. The rules are in [ADR 0007](docs/adr/0007-accuracy-evaluation.md).
+
+#### Real run against the live NRPZS and EMA sites, 2026-12-09
+
+Crawl: `pnpm dlx apify-cli@1.14.0 run --purge`. Evaluation: `python -c "from datetime import date; from proxyloom_accuracy_eval.handler import handler; handler({'run_id': f'real-{date.today()}'})"`. Environment: Darwin 25.6.0 arm64, Apple M1 Pro, 8 cores, Node v26.13.1; crawl through two tinyproxy upstreams, PostgreSQL 18.7 and floci 2.5.0 in Podman containers, loopback only. Run `real-2026-12-09`. Raw files: [crawl OUTPUT](docs/evidence/crawl-raw.json) and [accuracy.evaluated.v1 event](docs/evidence/accuracy-raw.json).
+
+Each live Source answered its start page through the rotator (1 request each, both succeeded) and the Actor pushed 0 records: its extractors read the fixture layout (data-part attributes and the a.detail and a.epar-link links), which the live pages do not have. So every ground-truth key is missing and every field accuracy is n/a. Completeness here measures what the Actor reads from the live Sources today: nothing (ADR 0011). The crawl followed robots.txt and the host limits of 1 request per second for NRPZS and 10 per minute for EMA.
+
+| Source | Requests ok | Requests failed | Records pushed | Records invalid |
+| ------ | ----------- | --------------- | -------------- | --------------- |
+| NRPZS  | 1           | 0               | 0              | 0               |
+| EMA    | 1           | 0               | 0              | 0               |
+
+| Source | Ground-truth keys | Rejected rows | Matched | Completeness | Field accuracy                                                                                                                                              | Freshness in run window |
+| ------ | ----------------- | ------------- | ------- | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- |
+| NRPZS  | 41,190            | 9             | 0       | 0.0%         | address.district: n/a, address.municipality: n/a, address.postal_code: n/a, address.region: n/a, name: n/a, provider_type: n/a                              | n/a (0 of 0)            |
+| EMA    | 2,243             | 524           | 0       | 0.0%         | active_substance: n/a, atc_code: n/a, authorisation_status: n/a, authorised_on: n/a, marketing_authorisation_holder: n/a, name: n/a, therapeutic_areas: n/a | n/a (0 of 0)            |
+
+| Ground truth | File                                                                                                                           | Retrieved at                | Size    | SHA-256                                                                   |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------ | --------------------------- | ------- | ------------------------------------------------------------------------- |
+| NRPZS        | <https://datanzis.uzis.gov.cz/data/NR-01-NRPZS/NR-01-06/Otevrena-data-NR-01-06-nrpzs-mista-poskytovani-zdravotnich-sluzeb.csv> | 2026-12-09T11:22:30.274177Z | 28.5 MB | `sha256:e13480083557c99add4ec5289dcefd372e5267a343cf466eddcf1143527600c0` |
+| EMA          | <https://www.ema.europa.eu/en/documents/report/medicines-output-medicines-report_en.xlsx>                                      | 2026-12-09T11:22:32.755949Z | 0.9 MB  | `sha256:25582d5944d382823f99fcdb6aa0e70cae251159e088d8b646c28f252999c68a` |
+
+### Not measured
+
+| Measure                    | Status                                                                                   |
+| -------------------------- | ---------------------------------------------------------------------------------------- |
+| Ingest-to-upserted latency | not measured: it needs a kind or floci pipeline run with raw samples, and none was taken |
+| Anything on AWS or Apify   | not measured: no deploy has run ([production runbook](docs/runbooks/production.md))      |
+
+<!-- evidence:end -->
+
+Refresh this block with the steps in [the local runbook](docs/runbooks/local.md) ("Refresh the evidence"). The numbers are data in [`docs/evidence/measurements.json`](docs/evidence/measurements.json); `node scripts/evidence.ts check` fails when this block differs from them.
+
+## Sources and licences
+
+proxyloom reuses public data and credits its publishers.
+
+- **NRPZS**, the national register of healthcare providers of ÚZIS ČR (`Národní registr poskytovatelů zdravotních služeb`). The register and its open-data CSV are published under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Credit: ÚZIS ČR. proxyloom normalizes the records, so the data it stores and publishes is changed from the original. The accuracy evaluation downloads the official CSV from [datanzis.uzis.gov.cz](https://datanzis.uzis.gov.cz/data/NR-01-NRPZS/NR-01-06/Otevrena-data-NR-01-06-nrpzs-mista-poskytovani-zdravotnich-sluzeb.csv).
+- **EMA**, the European Medicines Agency, for the EPAR pages and the human medicines report. The [EMA legal notice](https://www.ema.europa.eu/en/about-us/legal-notice) allows reproduction provided the source is acknowledged. Credit: European Medicines Agency.
+- **Not used.** The NHS was excluded because its terms require a refresh within 7 days. The web pages of SÚKL restrict bulk downloading, so only its open data could be used.
+
+Every stored record and every event carries a structured `acknowledgement` with the licence and the credit of its Source ([ADR 6](docs/adr/0006-ema-second-source.md)). The crawl follows each site's `robots.txt` and a per-host rate limit ([actor runbook](docs/runbooks/actor.md)).
 
 ## Quick start
 
@@ -36,6 +99,6 @@ The [local runbook](docs/runbooks/local.md) covers the details.
 ## Documentation
 
 - [GLOSSARY.md](GLOSSARY.md): the domain language used in code, APIs, events, and docs.
-- [Architecture decision records](docs/adr/).
-- [Local runbook](docs/runbooks/local.md).
+- [Architecture decision records](docs/adr/README.md): the index of all ADRs.
+- Runbooks: [local](docs/runbooks/local.md), [actor](docs/runbooks/actor.md), [rotator](docs/runbooks/rotator.md), [ingest](docs/runbooks/ingest.md), [Kubernetes](docs/runbooks/kubernetes.md), [production](docs/runbooks/production.md), [release](docs/runbooks/release.md) and [Renovate](docs/runbooks/renovate.md).
 - [PRODUCT.md](PRODUCT.md) and [DESIGN.md](DESIGN.md).

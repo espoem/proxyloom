@@ -1,0 +1,12 @@
+{
+	"accuracy": {
+		"kind": "real",
+		"measuredOn": "2026-12-09",
+		"crawlCommand": "pnpm dlx apify-cli@1.14.0 run --purge",
+		"evalCommand": "python -c \"from datetime import date; from proxyloom_accuracy_eval.handler import handler; handler({'run_id': f'real-{date.today()}'})\"",
+		"environment": "Darwin 25.6.0 arm64, Apple M1 Pro, 8 cores, Node v26.13.1; crawl through two tinyproxy upstreams, PostgreSQL 18.7 and floci 2.5.0 in Podman containers, loopback only",
+		"note": "Each live Source answered its start page through the rotator (1 request each, both succeeded) and the Actor pushed 0 records: its extractors read the fixture layout (data-part attributes and the a.detail and a.epar-link links), which the live pages do not have. So every ground-truth key is missing and every field accuracy is n/a. Completeness here measures what the Actor reads from the live Sources today: nothing (ADR 0011). The crawl followed robots.txt and the host limits of 1 request per second for NRPZS and 10 per minute for EMA.",
+		"crawlRaw": "docs/evidence/crawl-raw.json",
+		"eventRaw": "docs/evidence/accuracy-raw.json"
+	}
+}

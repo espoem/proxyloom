@@ -19,10 +19,10 @@ The domain language of proxyloom. Code, APIs, events, and docs use these terms w
 - **GCRA**: Generic Cell Rate Algorithm (ITU-T I.371), a virtual-scheduling rate limiter that tracks one Theoretical Arrival Time (`TAT`) timestamp per host to enforce smooth request pacing and bounded bursts.
 - **Emission interval**: the nominal spacing `T = period / rate` between conforming requests in GCRA (for example, `1000 ms` for `1/s`).
 - **Burst tolerance**: the GCRA delay variation tolerance `τ = (burst - 1) * T` permitting a bounded number of back-to-back requests after an idle period before throttling begins.
-- **Circuit breaker states**: the three states of a per-upstream breaker — `closed` (healthy, traffic allowed), `open` (tripped after consecutive failures, traffic bypassed during cool-down), and `half-open` (cool-down elapsed, a single probe decides whether to close or reopen).
+- **Circuit state**: one of the three states of a per-upstream breaker — `closed` (healthy, traffic allowed), `open` (tripped after consecutive failures, traffic bypassed during cool-down), and `half-open` (cool-down elapsed, a single probe decides whether to close or reopen).
 - **Backoff**: bounded retry delay applied after `429` or `503` responses — honouring `Retry-After` as a host-scoped pause when present, or falling back to full-jitter exponential backoff up to a configured max delay and attempt limit.
 - **Destination policy**: the rotator's SSRF guard that refuses HTTP and `CONNECT` targets in loopback, link-local (`169.254.0.0/16`, `fe80::/10`, including cloud metadata), and unspecified address ranges with `403 application/problem+json` unless `ROTATOR_ALLOW_PRIVATE_TARGETS=true`.
-- **Resolved-address check**: the destination policy applied to every address a target name resolves to; the rotator resolves once and connects to the checked address so DNS rebinding cannot swap it.
+- **Resolved addresses**: the addresses a target name resolves to, each checked by the destination policy (`checkResolvedAddresses`); the rotator resolves once and connects to the checked address so DNS rebinding cannot swap it.
 - **Generation token**: the circuit breaker's state-epoch number returned by `acquire` and required by `recordSuccess`, `recordFailure` and `releaseProbe`, so a stale result from an earlier state is ignored.
 - **Host bucket**: the GCRA state kept per target host, shared across all ports of that host.
 - **Actor**: the Apify program in `apps/actor` that crawls a Source and pushes records to its dataset; it runs locally with `apify run` and on the Apify platform from the same code.
@@ -91,3 +91,10 @@ The domain language of proxyloom. Code, APIs, events, and docs use these terms w
 - **Migration function**: the Lambda in the VPC that applies the SQL migrations, because the database has no route from the GitHub runner.
 - **Platform bundle**: the directory `apify push` uploads (`tmp/actor-platform`), with the dependencies under `vendor/` because the Apify CLI never uploads `node_modules`.
 - **Teardown role**: `proxyloom-github-teardown`, the role the hourly workflow assumes. It deletes only resources tagged `project=proxyloom` or named `proxyloom-*`.
+
+## Documentation and evidence
+
+- **Evidence**: the dated numbers of the README, each with the commands and the environment that produced it, kept as data in `docs/evidence/measurements.json` and rendered into the README by `scripts/evidence.ts`.
+- **Raw file**: a file a measurement command wrote (`crawl-raw.json`, `accuracy-raw.json`), committed as it was written so the README block can be re-derived and a hand-edited number is caught.
+- **Real run**: an evidence run in which the Actor crawled the live Sources and the evaluation compared the result with the official files. When a live Source is unreachable or refuses, the run is a **fixture run**: it is labelled `fixture` and states the failure; no unlabelled fixture number goes into the README.
+- **Coverage matrix**: the README table that names, for each technology, the files that use it, the tests that exercise it and the ADR that records the decision; `scripts/docs-index.spec.ts` matches its identifiers in code, never in comments.

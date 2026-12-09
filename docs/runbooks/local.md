@@ -76,13 +76,83 @@ See `docs/runbooks/kubernetes.md`: validating the Helm chart, the kind smoke on 
 
 ## 6. Accuracy evaluation
 
-The evaluator reads the normalized Postgres state and downloads the two official files. Neither the real NRPZS CSV nor the EMA report is fetched in tests or CI: the recorded excerpts in `apps/accuracy_eval/tests/fixtures` (with their licence notices) are served over loopback. The first real run is deploy slice 24.
+The evaluator reads the normalized Postgres state and downloads the two official files. Neither the real NRPZS CSV nor the EMA report is fetched in tests or CI: the recorded excerpts in `apps/accuracy_eval/tests/fixtures` (with their licence notices) are served over loopback. The numbers in the README come from a real run, refreshed with section 7.
 
 ```sh
 mise exec -- pnpm nx run accuracy-eval:test
 mise exec -- pnpm nx run contracts:validate-examples
 DOCKER_HOST=unix://$(podman machine inspect --format '{{.ConnectionInfo.PodmanSocket.Path}}') TESTCONTAINERS_RYUK_DISABLED=true mise exec -- pnpm nx run normalizer:integration
-mise exec -- uv run python scripts/render_accuracy_table.py
 ```
 
-The last command is safe before any real run: it prints and writes the explicit "No accuracy evaluation has run yet" block in `README.md`. A real evaluation appends one JSON line per run to `RESULT_PATH` (default `/tmp/accuracy-eval/accuracy.evaluated.v1.jsonl`, writable on Lambda); the append is best-effort, so a publish still succeeds when it fails. Render the latest valid line with `mise exec -- uv run python scripts/render_accuracy_table.py --event-file <path>`. The evaluator's URLs, byte limit, timeout, retry count and run window are pinned in `proxyloom_accuracy_eval/settings.py`; override `NRPZS_GROUND_TRUTH_URL`, `EMA_GROUND_TRUTH_URL`, `MAX_DOWNLOAD_BYTES`, `DOWNLOAD_TIMEOUT_SECONDS`, `RETRY_ATTEMPTS` and `RUN_WINDOW_MINUTES` only for a local fixture run, never for a published result. URL overrides are host-allow-listed, https-only on port 443, and use the same clean-URL validator as the event; a loopback fixture needs `ALLOW_LOOPBACK_HTTP_FOR_TESTS=true`, which the integration seam sets in its own settings object. That switch is refused in Lambda. The integration command uses Testcontainers on the rootless Podman socket; on Docker set `DOCKER_HOST` to the Docker socket instead. Testcontainers maps floci to a free host port, so a service already listening on 4566, 4567 or 4577 does not block it.
+A real evaluation appends one JSON line per run to `RESULT_PATH` (default `/tmp/accuracy-eval/accuracy.evaluated.v1.jsonl`, writable on Lambda); the append is best-effort, so a publish still succeeds when it fails. `scripts/evidence.ts record` reads the last valid line of that file (section 7). The evaluator's URLs, byte limit, timeout, retry count and run window are pinned in `proxyloom_accuracy_eval/settings.py`; override `NRPZS_GROUND_TRUTH_URL`, `EMA_GROUND_TRUTH_URL`, `MAX_DOWNLOAD_BYTES`, `DOWNLOAD_TIMEOUT_SECONDS`, `RETRY_ATTEMPTS` and `RUN_WINDOW_MINUTES` only for a local fixture run, never for a published result. URL overrides are host-allow-listed, https-only on port 443, and use the same clean-URL validator as the event; a loopback fixture needs `ALLOW_LOOPBACK_HTTP_FOR_TESTS=true`, which the integration seam sets in its own settings object. That switch is refused in Lambda. The integration command uses Testcontainers on the rootless Podman socket; on Docker set `DOCKER_HOST` to the Docker socket instead. Testcontainers maps floci to a free host port, so a service already listening on 4566, 4567 or 4577 does not block it.
+
+## 7. Refresh the evidence
+
+The accuracy block of `README.md` is rendered from `docs/evidence/measurements.json` and two raw files next to it (`crawl-raw.json`, the Actor's `OUTPUT`, and `accuracy-raw.json`, the `accuracy.evaluated.v1` event); see [ADR 11](../adr/0011-regenerated-evidence.md). A refresh crawls the two live Sources, so it is polite by construction and short: one start page per Source, at most 5 records, `nrpzs.uzis.cz` at 1 request per second and `www.ema.europa.eu` at 10 per minute, `robots.txt` honoured, all traffic through the rotator. It downloads the official NRPZS CSV (28.5 MB) and the EMA report (0.9 MB) once. It makes no AWS and no Apify call: the database and the event bus are local containers. Run it from the repository root.
+
+1. Start the upstream pool, a database and an emulator, all on loopback. The names and ports differ from the other runbooks, so they can run side by side. Wait until the database accepts connections, then apply the migrations.
+
+   ```sh
+   export MISE_EXEC_AUTO_INSTALL=0
+   mise exec -- podman compose up -d --wait tinyproxy-1 tinyproxy-2
+   podman run -d --name evidence-postgres -p 127.0.0.1:5440:5432 \
+     -e POSTGRES_USER=proxyloom -e POSTGRES_PASSWORD=proxyloom -e POSTGRES_DB=proxyloom \
+     docker.io/library/postgres:18.7-alpine
+   podman run -d --name evidence-floci -p 127.0.0.1:4599:4566 -u root --security-opt label=disable \
+     -v /run/podman/podman.sock:/var/run/docker.sock docker.io/floci/floci:2.5.0
+   until podman exec evidence-postgres pg_isready -U proxyloom; do sleep 1; done
+   DATABASE_URL=postgresql://proxyloom:proxyloom@localhost:5440/proxyloom \
+     mise exec -- uv run --no-sync python -m proxyloom_normalizer.migrate
+   ```
+
+2. Crawl. The input starts NRPZS at one search result list and EMA at the EPAR list. The Actor writes its summary to `OUTPUT`.
+
+   ```sh
+   mise exec -- pnpm nx run actor:build
+   cd apps/actor
+   rm -rf storage
+   mkdir -p storage/key_value_stores/default
+   printf '%s\n' '{"startUrl":"https://nrpzs.uzis.cz/index.php?pg=vyhledavani-poskytovatele--pro-verejnost&q=ordinace&Submit=Hledat","emaStartUrl":"https://www.ema.europa.eu/en/medicines/human/EPAR","maxRecords":5,"hostRates":"nrpzs.uzis.cz=1/s,www.ema.europa.eu=10/m:burst=1"}' > storage/key_value_stores/default/INPUT.json
+   ROTATOR_UPSTREAMS=http://127.0.0.1:8881,http://127.0.0.1:8882 APIFY_CLI_DISABLE_TELEMETRY=1 \
+     mise exec -- pnpm dlx apify-cli@1.14.0 run --purge
+   cat storage/key_value_stores/default/OUTPUT
+   cd ../..
+   ```
+
+   The records reach the database only through the ingest API and the normalizer ([ingest runbook](ingest.md), sections 1 to 3, with `ingestUrl` and `ingestToken` in the input). While the Actor pushes 0 records, as the README shows, there is nothing to deliver and the database stays empty.
+
+3. Evaluate against the official files. The run id is the day, so a second run on one day needs another id.
+
+   ```sh
+   mkdir -p tmp/evidence
+   rm -f tmp/evidence/accuracy.evaluated.v1.jsonl
+   RESULT_PATH=tmp/evidence/accuracy.evaluated.v1.jsonl \
+   DATABASE_URL=postgresql://proxyloom:proxyloom@localhost:5440/proxyloom \
+   AWS_ENDPOINT_URL=http://localhost:4599 AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test AWS_DEFAULT_REGION=eu-north-1 \
+     mise exec -- uv run --no-sync python -c "from datetime import date; from proxyloom_accuracy_eval.handler import handler; handler({'run_id': f'real-{date.today()}'})"
+   ```
+
+4. Record the run, render the README block and check it. `NOTE` says what the numbers mean: read the `OUTPUT` and the event first, and change the text to what they show (one line, none of `|`, a backtick, `<` or `>`; an empty `NOTE` is refused).
+
+   ```sh
+   NOTE='Each live Source answered its start page through the rotator (1 request each, both succeeded) and the Actor pushed 0 records: its extractors read the fixture layout (data-part attributes and the a.detail and a.epar-link links), which the live pages do not have. So every ground-truth key is missing and every field accuracy is n/a. Completeness here measures what the Actor reads from the live Sources today: nothing (ADR 0011). The crawl followed robots.txt and the host limits of 1 request per second for NRPZS and 10 per minute for EMA.'
+   mise exec -- node scripts/evidence.ts record real \
+     --crawl apps/actor/storage/key_value_stores/default/OUTPUT \
+     --event tmp/evidence/accuracy.evaluated.v1.jsonl \
+     --note "$NOTE"
+   mise exec -- node scripts/evidence.ts render
+   mise exec -- node scripts/evidence.ts check
+   ```
+
+   `record` copies the two raw files into `docs/evidence`, validates them with a `zod/mini` schema, takes the date from the event and the machine from the operating system, and writes the commands of steps 2 and 3 into the data. `check` exits 1 when the README block differs from what the data renders, when the event is not from the measured day, or when the crawl pushed records that the evaluated database does not hold. Commit the changed files together.
+
+   If a live Source is unreachable or refuses the crawl, do not retry in a loop and do not invent a number. Crawl the fixture site instead ([actor runbook](actor.md), section 3) through the pipeline of the [ingest runbook](ingest.md), evaluate against the recorded excerpts in `apps/accuracy_eval/tests/fixtures` with the settings of section 6, and record with `record fixture ... --failure "$FAILURE"`, where `FAILURE` says which Source failed and how. The README then labels the run a fixture and shows the failure. The fixture path has unit tests and has not been run for the README: the live run of 2026-12-09 reached both Sources.
+
+5. Remove the containers.
+
+   ```sh
+   podman rm -f evidence-postgres evidence-floci
+   mise exec -- podman compose down -v
+   ```
+
+The link check runs with `mise exec -- node scripts/doc-links.ts`: every relative link and `#anchor` in the tracked Markdown must resolve against the git index.

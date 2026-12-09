@@ -80,6 +80,10 @@ jobs:
           pnpm exec nx run contracts:wheel-check
       - name: Linters and formatters (same as the pre-commit hook)
         run: hk check --all
+      - name: Documentation links resolve and the README evidence block is current
+        run: |
+          node scripts/doc-links.ts
+          node scripts/evidence.ts check
       - name: Commit messages follow Conventional Commits
         if: github.event_name == 'pull_request'
         env:

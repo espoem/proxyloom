@@ -1,0 +1,373 @@
+// The accuracy numbers in the README, kept as data and rendered from it. `docs/evidence/measurements.json` names each
+// run with its date, the commands that produced it and the machine it ran on, and points at the raw files the commands
+// wrote: the Actor's `OUTPUT` record and the `accuracy.evaluated.v1` event. This script turns them into the Markdown
+// between the evidence markers of README.md, and `evidence.spec.ts` fails when the README differs from the rendering.
+// The fragment has no file of its own: its links are relative to the README. See docs/adr/0011 and docs/runbooks/local.md,
+// "Refresh the evidence".
+//
+//   node scripts/evidence.ts record <real|fixture> --crawl <OUTPUT file> --event <jsonl file> --note N [--failure F]
+//                                                 copy the raw files into docs/evidence and replace the run in the data
+//   node scripts/evidence.ts render               rewrite the README block
+//   node scripts/evidence.ts check                exit 1 when the README block is stale or the raw files disagree with the data
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { arch, cpus, release, type } from 'node:os';
+import { join, resolve } from 'node:path';
+import { parseArgs } from 'node:util';
+import * as z from 'zod/mini';
+
+const root = resolve(import.meta.dirname, '..');
+const MEASUREMENTS = 'docs/evidence/measurements.json';
+const README = 'README.md';
+const CRAWL_RAW = 'docs/evidence/crawl-raw.json';
+const EVENT_RAW = 'docs/evidence/accuracy-raw.json';
+
+/** The commands of a refresh, as the local runbook (section 7) spells them; `evidence.spec.ts` finds both there. */
+export const CRAWL_COMMAND = 'pnpm dlx apify-cli@1.14.0 run --purge';
+export const EVAL_COMMAND =
+	"python -c \"from datetime import date; from proxyloom_accuracy_eval.handler import handler; handler({'run_id': f'real-{date.today()}'})\"";
+/** What the run stood on besides the machine: the same on every refresh, as the runbook starts it. */
+export const SETUP =
+	'crawl through two tinyproxy upstreams, PostgreSQL 18.7 and floci 2.5.0 in Podman containers, loopback only';
+export const START_MARKER = '<!-- evidence:start -->';
+export const END_MARKER = '<!-- evidence:end -->';
+
+/**
+ * Text that lands in Markdown prose: one line, no control character (C0, DEL, C1), and none of the characters that
+ * could close a code span, a table cell or the evidence block (`|`, a backtick, `<`, `>`). A trimmed text is not empty.
+ */
+const Text = z.string().check(z.regex(/^[^\p{Cc}|`<>]+$/u), z.regex(/^\S(?:.*\S)?$/));
+/** A repository-relative path of a raw file: no `..`, no leading slash, nothing outside `docs/evidence/`. */
+const RawPath = z.string().check(z.regex(/^docs\/evidence\/[a-z0-9][a-z0-9-]*\.json$/));
+const Count = z.int().check(z.nonnegative());
+// A share is a number in [0, 1] or an explicit null: `n/a`, a denominator of zero (ADR 0007).
+const Ratio = z.nullable(z.number().check(z.nonnegative(), z.maximum(1)));
+
+/** What the Actor writes to the `OUTPUT` record of a run, one block per Source. */
+const CrawlCounts = z.object({
+	recordsPushed: Count,
+	recordsInvalid: Count,
+	requestsSucceeded: Count,
+	requestsFailed: Count,
+});
+export const CrawlOutput = z.object({ ...CrawlCounts.shape, ema: z.optional(CrawlCounts) });
+export type CrawlOutput = z.infer<typeof CrawlOutput>;
+
+const SourceMetrics = z.object({
+	ground_truth_keys: Count,
+	matched_keys: Count,
+	missing_keys: Count,
+	extra_keys: Count,
+	completeness: Ratio,
+	rejected_truth_rows: Count,
+	field_accuracy: z.record(z.string(), Ratio),
+	freshness: z.object({ records: Count, within_run_window: Count, within_run_window_share: Ratio }),
+});
+const GroundTruth = z.object({
+	url: z.string().check(z.regex(/^https?:\/\/[^\s\p{Cc}]+$/u)),
+	retrieved_at: z.string(),
+	sha256: z.string().check(z.regex(/^sha256:[0-9a-f]{64}$/)),
+	size_bytes: Count,
+});
+/** The part of the `accuracy.evaluated.v1` event the README shows. Pydantic validated the whole event when it was emitted. */
+export const AccuracyEvent = z.object({
+	type: z.literal('cz.espoem.proxyloom.accuracy.evaluated.v1'),
+	data: z.object({
+		run_id: z.string(),
+		run_date: z.string().check(z.regex(/^\d{4}-\d{2}-\d{2}$/)),
+		sources: z.object({ nrpzs: SourceMetrics, ema: SourceMetrics }),
+		ground_truth: z.object({ nrpzs: GroundTruth, ema: GroundTruth }),
+	}),
+});
+export type AccuracyEvent = z.infer<typeof AccuracyEvent>;
+
+const Run = z.object({
+	/** `real`: the Actor crawled the live Sources. `fixture`: a live Source was unreachable or refused, see `failure`. */
+	kind: z.enum(['real', 'fixture']),
+	// No `m` flag: `$` does not match before a trailing newline in JavaScript.
+	measuredOn: z.string().check(z.regex(/^\d{4}-\d{2}-\d{2}$/)),
+	crawlCommand: Text,
+	evalCommand: Text,
+	environment: Text,
+	/** What the run showed that the numbers alone do not. */
+	note: Text,
+	/** Which Source failed and how, as the crawl reported it; required for a fixture run and refused for a real one. */
+	failure: z.optional(Text),
+	crawlRaw: RawPath,
+	eventRaw: RawPath,
+});
+export const Measurements = z.object({
+	accuracy: Run.check(
+		z.refine((run) => (run.kind === 'fixture') === (run.failure !== undefined), {
+			error: 'a fixture run records the failure that caused it, and a real run has none',
+			path: ['failure'],
+		}),
+	),
+});
+export type Measurements = z.infer<typeof Measurements>;
+type Run = z.infer<typeof Run>;
+const KIND_TITLE = {
+	real: 'Real run against the live NRPZS and EMA sites',
+	fixture: 'Fixture run (the fixture site, not a live Source)',
+} as const;
+
+/** The raw files of the run, read once: the renderer takes them as values so a test needs no file system. */
+export interface RawRun {
+	crawl: CrawlOutput;
+	event: AccuracyEvent;
+}
+
+/** Pads every cell to its column width, the layout oxfmt gives a Markdown table, so a formatter run changes nothing. */
+function table(header: string[], rows: string[][]): string[] {
+	const widths = header.map((cell, column) => Math.max(cell.length, 3, ...rows.map((row) => row[column]!.length)));
+	const line = (cells: string[]) => `| ${cells.map((cell, column) => cell.padEnd(widths[column]!)).join(' | ')} |`;
+	return [line(header), line(widths.map((width) => '-'.repeat(width))), ...rows.map(line)];
+}
+
+const NUMBER = new Intl.NumberFormat('en-US');
+const count = (value: number) => NUMBER.format(value);
+/** A share as a percentage; `n/a` for null. One decimal, so 2 of 300,000 shows as 0.0% beside its counts. */
+const share = (value: number | null) => (value === null ? 'n/a' : `${(value * 100).toFixed(1)}%`);
+const SOURCE_NAME = { nrpzs: 'NRPZS', ema: 'EMA' } as const;
+const sizeMb = (bytes: number) => `${(bytes / 1_000_000).toFixed(1)} MB`;
+
+/** The Markdown fragment for one run: what was run and when, what the crawl did, and the accuracy it measured. */
+function renderRun(run: Run, raw: RawRun): string[] {
+	const { crawl, event } = raw;
+	const data = event.data;
+	const crawlRows: string[][] = [
+		[
+			'NRPZS',
+			count(crawl.requestsSucceeded),
+			count(crawl.requestsFailed),
+			count(crawl.recordsPushed),
+			count(crawl.recordsInvalid),
+		],
+	];
+	if (crawl.ema) {
+		const ema = crawl.ema;
+		crawlRows.push([
+			'EMA',
+			count(ema.requestsSucceeded),
+			count(ema.requestsFailed),
+			count(ema.recordsPushed),
+			count(ema.recordsInvalid),
+		]);
+	}
+	const metricRows = (['nrpzs', 'ema'] as const).map((source) => {
+		const metric = data.sources[source];
+		const fields = Object.entries(metric.field_accuracy)
+			.toSorted(([a], [b]) => a.localeCompare(b))
+			.map(([name, value]) => `${name}: ${share(value)}`)
+			.join(', ');
+		return [
+			SOURCE_NAME[source],
+			count(metric.ground_truth_keys),
+			count(metric.rejected_truth_rows),
+			count(metric.matched_keys),
+			share(metric.completeness),
+			fields === '' ? 'n/a' : fields,
+			`${share(metric.freshness.within_run_window_share)} (${count(metric.freshness.within_run_window)} of ${count(metric.freshness.records)})`,
+		];
+	});
+	const files = (['nrpzs', 'ema'] as const).map((source) => {
+		const file = data.ground_truth[source];
+		return [SOURCE_NAME[source], `<${file.url}>`, file.retrieved_at, sizeMb(file.size_bytes), `\`${file.sha256}\``];
+	});
+	return [
+		`#### ${KIND_TITLE[run.kind]}, ${run.measuredOn}`,
+		'',
+		`Crawl: \`${run.crawlCommand}\`. Evaluation: \`${run.evalCommand}\`. Environment: ${run.environment}. Run \`${data.run_id}\`. Raw files: [crawl OUTPUT](${run.crawlRaw}) and [accuracy.evaluated.v1 event](${run.eventRaw}).`,
+		'',
+		...(run.failure === undefined ? [] : [`Why a fixture: ${run.failure}.`, '']),
+		run.note,
+		'',
+		...table(['Source', 'Requests ok', 'Requests failed', 'Records pushed', 'Records invalid'], crawlRows),
+		'',
+		...table(
+			[
+				'Source',
+				'Ground-truth keys',
+				'Rejected rows',
+				'Matched',
+				'Completeness',
+				'Field accuracy',
+				'Freshness in run window',
+			],
+			metricRows,
+		),
+		'',
+		...table(['Ground truth', 'File', 'Retrieved at', 'Size', 'SHA-256'], files),
+	];
+}
+
+/** The Markdown fragment for the measurements. */
+export function renderFragment(data: Measurements, raw: RawRun): string {
+	const lines: string[] = [
+		'### Accuracy',
+		'',
+		"Completeness is the share of the official file's keys that the normalized database holds. Field accuracy is the share of matched records whose value agrees with the official file, per field. Rejected rows are rows of the official file the parser refused; they are not among the keys. Freshness is the share of records crawled inside the run window. `n/a` means the denominator was zero. The rules are in [ADR 0007](docs/adr/0007-accuracy-evaluation.md).",
+	];
+	lines.push('', ...renderRun(data.accuracy, raw));
+	lines.push(
+		'',
+		'### Not measured',
+		'',
+		...table(
+			['Measure', 'Status'],
+			[
+				[
+					'Ingest-to-upserted latency',
+					'not measured: it needs a kind or floci pipeline run with raw samples, and none was taken',
+				],
+				[
+					'Anything on AWS or Apify',
+					'not measured: no deploy has run ([production runbook](docs/runbooks/production.md))',
+				],
+			],
+		),
+		'',
+	);
+	return lines.join('\n');
+}
+
+/** Replaces the block between the markers of a README text with the fragment. */
+export function spliceReadme(readme: string, fragment: string): string {
+	const start = readme.indexOf(START_MARKER);
+	const end = readme.indexOf(END_MARKER);
+	if (start === -1 || end === -1 || end < start) throw new Error(`README needs ${START_MARKER} and ${END_MARKER}`);
+	return `${readme.slice(0, start + START_MARKER.length)}\n\n${fragment}\n${readme.slice(end)}`;
+}
+
+/** The text between the markers of a README, as {@link spliceReadme} wrote it. */
+export function readmeBlock(readme: string): string {
+	const start = readme.indexOf(START_MARKER);
+	const end = readme.indexOf(END_MARKER);
+	if (start === -1 || end === -1 || end < start) throw new Error(`README needs ${START_MARKER} and ${END_MARKER}`);
+	return readme.slice(start + START_MARKER.length, end);
+}
+
+/**
+ * The last line of a JSONL file that parses as an `accuracy.evaluated.v1` event: a partial final write or a line the
+ * schema refuses must not hide the valid result before it, the rule of the Python renderer this script replaced.
+ */
+export function lastValidEvent(jsonl: string): unknown {
+	for (const line of jsonl.split('\n').toReversed()) {
+		try {
+			const parsed = JSON.parse(line) as unknown;
+			if (z.safeParse(AccuracyEvent, parsed).success) return parsed;
+		} catch {
+			continue;
+		}
+	}
+	throw new Error('no valid accuracy.evaluated.v1 event in the event file');
+}
+
+/** The consistency a run must keep between its data entry and its raw files. */
+export function checkRun(run: Run, raw: RawRun): string[] {
+	const problems: string[] = [];
+	if (raw.event.data.run_date !== run.measuredOn) {
+		problems.push(`${run.eventRaw}: run_date ${raw.event.data.run_date} is not the measured date ${run.measuredOn}`);
+	}
+	for (const source of ['nrpzs', 'ema'] as const) {
+		const metric = raw.event.data.sources[source];
+		if (metric.matched_keys + metric.missing_keys !== metric.ground_truth_keys) {
+			problems.push(`${run.eventRaw}: ${source} matched and missing keys do not add up to the ground-truth keys`);
+		}
+	}
+	// Records the Actor pushed must be in the database the evaluation read, or the run skipped the ingest leg.
+	const pushed = { nrpzs: raw.crawl.recordsPushed, ema: raw.crawl.ema?.recordsPushed ?? 0 };
+	for (const source of ['nrpzs', 'ema'] as const) {
+		if (pushed[source] > 0 && raw.event.data.sources[source].freshness.records === 0) {
+			problems.push(`${run.crawlRaw}: ${source} records were pushed but the evaluated database holds none`);
+		}
+	}
+	return problems;
+}
+
+/** What a run of this script knows about the machine it measures on. */
+export function describeMachine(): string {
+	return `${type()} ${release()} ${arch()}, ${cpus()[0]?.model ?? 'unknown CPU'}, ${cpus().length} cores, Node ${process.version}`;
+}
+
+const readJson = (path: string): unknown => JSON.parse(readFileSync(join(root, path), 'utf8')) as unknown;
+
+function readMeasurements(): Measurements {
+	return z.parse(Measurements, readJson(MEASUREMENTS));
+}
+/** The raw files of the run, validated. */
+export function readRaw(data: Measurements): RawRun {
+	return {
+		crawl: z.parse(CrawlOutput, readJson(data.accuracy.crawlRaw)),
+		event: z.parse(AccuracyEvent, readJson(data.accuracy.eventRaw)),
+	};
+}
+function render() {
+	const data = readMeasurements();
+	const fragment = renderFragment(data, readRaw(data));
+	writeFileSync(join(root, README), spliceReadme(readFileSync(join(root, README), 'utf8'), fragment));
+}
+
+function record(kind: 'real' | 'fixture', values: ReturnType<typeof parseCli>['values']) {
+	const { crawl, event, note, failure } = values;
+	if (!crawl || !event || !note) throw new Error('record needs --crawl, --event and --note');
+	// The event file is the emitted JSONL; the raw file keeps the one event that was read, as pretty JSON.
+	const emitted = lastValidEvent(readFileSync(event, 'utf8'));
+	const parsed = z.parse(AccuracyEvent, emitted);
+	const crawlOutput = z.parse(CrawlOutput, JSON.parse(readFileSync(crawl, 'utf8')) as unknown);
+	const accuracy = z.parse(Measurements, {
+		accuracy: {
+			kind,
+			// The event states the day it was measured: the data cannot disagree with it.
+			measuredOn: parsed.data.run_date,
+			crawlCommand: CRAWL_COMMAND,
+			evalCommand: EVAL_COMMAND,
+			environment: `${describeMachine()}; ${SETUP}`,
+			note,
+			...(failure === undefined ? {} : { failure }),
+			crawlRaw: CRAWL_RAW,
+			eventRaw: EVENT_RAW,
+		},
+	});
+	mkdirSync(join(root, 'docs/evidence'), { recursive: true });
+	writeFileSync(join(root, CRAWL_RAW), `${JSON.stringify(crawlOutput, null, '\t')}\n`);
+	writeFileSync(join(root, EVENT_RAW), `${JSON.stringify(emitted, null, '\t')}\n`);
+	writeFileSync(join(root, MEASUREMENTS), `${JSON.stringify(accuracy, null, '\t')}\n`);
+	console.log(`recorded the ${kind} run of ${accuracy.accuracy.measuredOn} in ${MEASUREMENTS}`);
+}
+
+function parseCli(argv: string[]) {
+	return parseArgs({
+		args: argv,
+		allowPositionals: true,
+		options: {
+			note: { type: 'string' },
+			failure: { type: 'string' },
+			crawl: { type: 'string' },
+			event: { type: 'string' },
+		},
+	});
+}
+
+function main(argv: string[]) {
+	const { values, positionals } = parseCli(argv);
+	const [command, kind] = positionals;
+	if (command === 'record') record(z.parse(z.enum(['real', 'fixture']), kind), values);
+	else if (command === 'render') render();
+	else if (command === 'check') {
+		const data = readMeasurements();
+		const raw = readRaw(data);
+		const problems = checkRun(data.accuracy, raw);
+		if (readmeBlock(readFileSync(join(root, README), 'utf8')) !== `\n\n${renderFragment(data, raw)}\n`) {
+			problems.push(`${README} is stale`);
+		}
+		for (const problem of problems) console.error(`${problem}. Run: node scripts/evidence.ts render`);
+		if (problems.length > 0) process.exitCode = 1;
+	} else {
+		console.error(
+			'usage: evidence.ts record <real|fixture> --crawl F --event F --note N [--failure F] | render | check',
+		);
+		process.exitCode = 2;
+	}
+}
+
+if (process.argv[1]?.endsWith('evidence.ts')) main(process.argv.slice(2));

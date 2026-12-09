@@ -36,7 +36,7 @@ jobs:
       - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
 
   # Needs the repository's Dependency graph (Settings -> Advanced Security). While it is off, the action
-  # fails with HTTP 403 "Dependency review is not supported on this repository"; see docs/adr/0003-supply-chain.md.
+  # fails with HTTP 403 "Dependency review is not supported on this repository"; see docs/adr/0010-supply-chain.md.
   dependency-review:
     name: dependency review
     if: github.event_name == 'pull_request'
