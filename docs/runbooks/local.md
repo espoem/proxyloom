@@ -132,10 +132,10 @@ The accuracy block of `README.md` is rendered from `docs/evidence/measurements.j
      mise exec -- uv run --no-sync python -c "from datetime import date; from proxyloom_accuracy_eval.handler import handler; handler({'run_id': f'real-{date.today()}'})"
    ```
 
-4. Record the run, render the README block and check it. `NOTE` says what the numbers mean: read the `OUTPUT` and the event first, and change the text to what they show (one line, none of `|`, a backtick, `<` or `>`; an empty `NOTE` is refused).
+4. Record the run, render the README block and check it. `NOTE` says what the numbers mean. Read the `OUTPUT` and the event first, then replace the text below with what they show: one line, none of `|`, a backtick, `<` or `>`, and not empty. The example only names the run; it does not describe an outcome.
 
    ```sh
-   NOTE='Each live Source answered its start page through the rotator (1 request each, both succeeded) and the Actor pushed 0 records: its extractors read the fixture layout (data-part attributes and the a.detail and a.epar-link links), which the live pages do not have. So every ground-truth key is missing and every field accuracy is n/a. Completeness here measures what the Actor reads from the live Sources today: nothing (ADR 0011). The crawl followed robots.txt and the host limits of 1 request per second for NRPZS and 10 per minute for EMA.'
+   NOTE='The Actor crawled the live NRPZS and EMA sites through the rotator and the evaluation compared the result with the official files of the same day. Replace this with what the OUTPUT and the event show.'
    mise exec -- node scripts/evidence.ts record real \
      --crawl apps/actor/storage/key_value_stores/default/OUTPUT \
      --event tmp/evidence/accuracy.evaluated.v1.jsonl \
@@ -144,7 +144,7 @@ The accuracy block of `README.md` is rendered from `docs/evidence/measurements.j
    mise exec -- node scripts/evidence.ts check
    ```
 
-   `record` copies the two raw files into `docs/evidence`, validates them with a `zod/mini` schema, takes the date from the event and the machine from the operating system, and writes the commands of steps 2 and 3 into the data. `check` exits 1 when the README block differs from what the data renders, when the event is not from the measured day, or when the crawl pushed records that the evaluated database does not hold. Commit the changed files together.
+   `record` copies the two raw files into `docs/evidence` (every field of the `OUTPUT` stays, `skippedByRobots` included), validates them with a `zod/mini` schema, takes the date from the event and the machine from the operating system, and writes the commands of steps 2 and 3 into the data. `check` exits 1 when the README block differs from what the data renders, when the event is not from the measured day, or when the crawl pushed records that the evaluated database does not hold. Commit the changed files together.
 
    If a live Source is unreachable or refuses the crawl, do not retry in a loop and do not invent a number. Crawl the fixture site instead ([actor runbook](actor.md), section 3) through the pipeline of the [ingest runbook](ingest.md), evaluate against the recorded excerpts in `apps/accuracy_eval/tests/fixtures` with the settings of section 6, and record with `record fixture ... --failure "$FAILURE"`, where `FAILURE` says which Source failed and how. The README then labels the run a fixture and shows the failure. The fixture path has unit tests and has not been run for the README: the live run of 2026-12-09 reached both Sources.
 

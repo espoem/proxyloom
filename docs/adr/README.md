@@ -15,3 +15,4 @@ Every decision that shapes proxyloom has an ADR here. The status is read from ea
 | [0009](0009-aws-and-apify-deploy.md)                        | AWS and Apify deploy                                  | accepted |
 | [0010](0010-supply-chain.md)                                | Supply chain and release                              | accepted |
 | [0011](0011-regenerated-evidence.md)                        | Regenerated evidence                                  | accepted |
+| [0012](0012-apify-secret-input-schema.md)                   | Apify secret input schema                             | accepted |
