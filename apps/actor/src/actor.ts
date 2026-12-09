@@ -23,6 +23,7 @@ const NOTHING_CRAWLED: CrawlSummary = {
 	skippedByRobots: [],
 	emptyListPages: 0,
 	driftedDetailPages: 0,
+	rateLimited: false,
 };
 
 /** The per-Source summaries of one run. `ema` is absent when the input gave no `emaStartUrl`. */

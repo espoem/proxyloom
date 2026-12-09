@@ -176,9 +176,17 @@ mise exec -- podman compose down -v
 
 ## 4. Run against the live Sources
 
-The live NRPZS and EMA sites are public registries; keep a run small and slow. The Actor sends its own user agent, honours `robots.txt`, goes through the rotator and, because the rotator sees one request per tunnel and an HTTPS Source gets one tunnel for several requests, also keeps the host's interval itself (`1/s` is one request a second, `10/m` one every six seconds). Bound every run with `maxRecords` and `maxRequests` (page requests per Source, `robots.txt` not counted).
+The live NRPZS and EMA sites are public registries; keep a run small and slow. The Actor sends its own user agent, honours `robots.txt` and goes through the rotator. **The crawler's own interval is what enforces the host limit**: the Actor sets the crawler's minimum time between two requests to a host from that host's `hostRates` entry (`1/s` is one request a second, `10/m` one every six seconds). The rotator alone does not hold the limit over HTTPS, because it sees one request per tunnel and a tunnel carries several (tracked as G-30). A Source that answers 429 is not asked again: the crawler stops and the run fails (`rateLimited` in `OUTPUT`). The rotator repeats a 429 request on its own with backoff, so set `ROTATOR_BACKOFF_MAX_ATTEMPTS=0` for a live run. Bound every run with `maxRecords` and `maxRequests` (page requests per Source, `robots.txt` not counted).
 
-The live EMA has no list a crawler can read: `/en/medicines/human/EPAR` is a 404 and the medicines search answers 403 "Disallowed by robots.txt". Name the EPAR pages in `emaEparUrls` instead. NRPZS starts at a search result list.
+**NRPZS starts at a per-district list.** The detail page prints no region and no district, which `provider.record.v1` requires. The search lists a district's providers at a stable URL, and its page echoes the district as the selected `okres` option, which the Actor carries into each record as `address.district`. The region comes from a committed table of the 77 districts, `apps/actor/src/nrpzs-districts.ts` (CZ-LAU1 codes, CZ-NUTS 3 regions; tested against the search form). Take the code of a district from the `okres` select of the search form (for example `CZ0642`, Brno-město):
+
+```text
+https://nrpzs.uzis.cz/index.php?pg=vyhledavani-poskytovatele--pro-verejnost&q=&kraj=&okres=CZ0642&obec=&ulice=&obvod=&smisto_typ=0&centrum=&obor=&forma=&druh=&Submit=Hledat
+```
+
+A free-text search (`q=ordinace`) selects no district, so its records lack both fields and fail validation; the `Layout drift` warning names them.
+
+**EMA has no list a crawler can read**: `/en/medicines/human/EPAR` is a 404 and the medicines search answers 403 "Disallowed by robots.txt". Name the EPAR pages in `emaEparUrls`.
 
 With the compose upstream pool from section 2 up (`podman compose up -d --wait tinyproxy-1 tinyproxy-2`) and `actor:build` done:
 
@@ -186,8 +194,8 @@ With the compose upstream pool from section 2 up (`podman compose up -d --wait t
 cd apps/actor
 rm -rf storage
 mkdir -p storage/key_value_stores/default
-printf '%s\n' '{"startUrl":"https://nrpzs.uzis.cz/index.php?pg=vyhledavani-poskytovatele--pro-verejnost&q=ordinace&Submit=Hledat","emaEparUrls":["https://www.ema.europa.eu/en/medicines/human/EPAR/ozempic"],"maxRecords":5,"maxRequests":6,"hostRates":"nrpzs.uzis.cz=1/s,www.ema.europa.eu=10/m:burst=1"}' > storage/key_value_stores/default/INPUT.json
-ROTATOR_UPSTREAMS=http://127.0.0.1:8881,http://127.0.0.1:8882 APIFY_CLI_DISABLE_TELEMETRY=1 \
+printf '%s\n' '{"startUrl":"https://nrpzs.uzis.cz/index.php?pg=vyhledavani-poskytovatele--pro-verejnost&q=&kraj=&okres=CZ0642&obec=&ulice=&obvod=&smisto_typ=0&centrum=&obor=&forma=&druh=&Submit=Hledat","emaEparUrls":["https://www.ema.europa.eu/en/medicines/human/EPAR/ozempic"],"maxRecords":5,"maxRequests":6,"hostRates":"nrpzs.uzis.cz=1/s,www.ema.europa.eu=10/m:burst=1"}' > storage/key_value_stores/default/INPUT.json
+ROTATOR_UPSTREAMS=http://127.0.0.1:8881,http://127.0.0.1:8882 ROTATOR_BACKOFF_MAX_ATTEMPTS=0 APIFY_CLI_DISABLE_TELEMETRY=1 \
 mise exec -- pnpm dlx apify-cli@1.14.0 run --purge
 cat storage/key_value_stores/default/OUTPUT
 cd ../..
@@ -198,5 +206,3 @@ To forward the records, add `"ingestUrl"` and `"ingestToken"` to the input and r
 ### Layout drift
 
 A page that no longer matches its extractor is not skipped silently. The Actor logs `Layout drift` with the Source, the page kind, the path and the names of the missing fields (never their values), adds 1 to the `proxyloom.actor.layout_drift` metric (attributes `source` and `page`), and reports `emptyListPages` and `driftedDetailPages` in `OUTPUT`. The run exits 1 when a list page links no detail page, and when no detail page had its required fields.
-
-Known live gap (2026-12-09): the live NRPZS detail page prints no region and no district, and `provider.record.v1` requires both (`address.region`, `address.district`). A live NRPZS crawl therefore reads every field it can, reports the two as missing and delivers no record. The EMA EPAR pages carry every required field and deliver.

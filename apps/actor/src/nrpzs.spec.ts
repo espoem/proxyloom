@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { load } from 'cheerio';
 import { describe, expect, it } from 'vitest';
-import { extractProviderCandidate, NRPZS_SOURCE } from './nrpzs.js';
+import { districtOfList, extractProviderCandidate, NRPZS_SOURCE } from './nrpzs.js';
+import { REGION_BY_DISTRICT_CODE } from './nrpzs-districts.js';
 import { createRecordValidator } from './record-validator.js';
 
 const FIXTURES = join(import.meta.dirname, '..', 'fixtures');
@@ -12,14 +13,17 @@ function site(file: string) {
 	return load(readFileSync(join(FIXTURES, 'nrpzs', file), 'utf8'));
 }
 
+// The district filter of the fixture site's list pages.
+const PRAHA = { district: 'Hlavní město Praha', region: 'Hlavní město Praha' };
+
 function live(file: string) {
 	return load(readFileSync(join(LIVE, file), 'utf8'));
 }
 
 // Pages captured from https://nrpzs.uzis.cz on 2026-12-09 (see fixtures/live-2026-12-09/README.md).
 describe('extractProviderCandidate on live pages', () => {
-	it('reads a full live detail page by its captions', () => {
-		expect(extractProviderCandidate(live('nrpzs-detail-130941-ordinace-d-s-r-o.html'))).toEqual({
+	it('reads a full live detail page by its captions, with the district of its list', () => {
+		expect(extractProviderCandidate(live('nrpzs-detail-130941-ordinace-d-s-r-o.html'), PRAHA)).toEqual({
 			ico: '05440416',
 			place_of_care_id: '130941',
 			name: 'Ordinace D, s.r.o.',
@@ -28,8 +32,8 @@ describe('extractProviderCandidate on live pages', () => {
 			specialties: ['praktické lékařství pro děti a dorost'],
 			care_forms: ['Ambulantní'],
 			address: {
-				region: '',
-				district: '',
+				region: 'Hlavní město Praha',
+				district: 'Hlavní město Praha',
 				municipality: 'Praha 6',
 				postal_code: '16000',
 				street: 'Dejvická',
@@ -61,14 +65,45 @@ describe('extractProviderCandidate on live pages', () => {
 		});
 	});
 
-	it('finds every required field except the two the live page does not print', () => {
-		// The live detail page has no `Kraj:` and no `Okres:`; both are required by provider.record.v1 (G-29 escalation).
+	it('gives a live page a record the contract accepts once its list names the district', () => {
+		const validate = createRecordValidator();
+		const $ = live('nrpzs-detail-130941-ordinace-d-s-r-o.html');
+		expect(validate(extractProviderCandidate($, PRAHA))).toMatchObject({ valid: true });
+	});
+
+	it('leaves region and district blank without a district, and the validator rejects the record', () => {
+		// The live detail page prints neither: a record read outside a per-district list cannot be valid.
 		const validation = createRecordValidator()(
 			extractProviderCandidate(live('nrpzs-detail-130941-ordinace-d-s-r-o.html')),
 		);
 		const rejected = validation.valid ? [] : validation.issues.map((issue) => issue.path);
 		expect(validation.valid).toBe(false);
 		expect(new Set(rejected)).toEqual(new Set(['/address/region', '/address/district']));
+	});
+
+	it('takes the district of a result list from its selected okres option, region by the table', () => {
+		expect(districtOfList(live('nrpzs-list-okres-brno-mesto.html'))).toEqual({
+			district: 'Brno-město',
+			region: 'Jihomoravský kraj',
+		});
+	});
+
+	it('carries nothing from a free-text search, which selects no district', () => {
+		expect(districtOfList(live('nrpzs-list.html'))).toBeUndefined();
+	});
+
+	it.each([
+		['an unknown district code', '<select name="okres"><option value="CZ9999" selected>Nikde</option></select>'],
+		['a blank selected option', '<select name="okres"><option value="CZ0642" selected> </option></select>'],
+		['no selected option', '<select name="okres"><option value="CZ0642">Brno-město</option></select>'],
+	])('carries nothing for %s', (_name, html) => {
+		expect(districtOfList(load(html))).toBeUndefined();
+	});
+
+	it('links every result of the live district list and keeps the district through the pager', () => {
+		const list = live('nrpzs-list-okres-brno-mesto.html');
+		expect(list(NRPZS_SOURCE.detailLinkSelector)).toHaveLength(30);
+		expect(list(NRPZS_SOURCE.listLinkSelector).attr('href')).toContain('okres=CZ0642');
 	});
 
 	it('links every result of the live list by its button, and pages with the arrow', () => {
@@ -84,7 +119,7 @@ describe('extractProviderCandidate on live pages', () => {
 
 describe('extractProviderCandidate on the fixture site', () => {
 	it('reads a full detail page into the provider.record.v1 shape', () => {
-		expect(extractProviderCandidate(site('detail-1001-ordinace-praktickeho-lekare-hlavni.html'))).toEqual({
+		expect(extractProviderCandidate(site('detail-1001-ordinace-praktickeho-lekare-hlavni.html'), PRAHA)).toEqual({
 			ico: '00064165',
 			place_of_care_id: '1001',
 			name: 'Ordinace praktického lékaře Hlavní',
@@ -119,7 +154,9 @@ describe('extractProviderCandidate on the fixture site', () => {
 	});
 
 	it('normalizes a postal code written with an inner space', () => {
-		expect(extractProviderCandidate(site('detail-1002-kardiologicka-ambulance-brno.html'))['address']).toMatchObject({
+		expect(
+			extractProviderCandidate(site('detail-1002-kardiologicka-ambulance-brno.html'), PRAHA)['address'],
+		).toMatchObject({
 			postal_code: '60200',
 		});
 	});
@@ -135,7 +172,7 @@ describe('extractProviderCandidate on the fixture site', () => {
 			'detail-1002-kardiologicka-ambulance-brno.html',
 			'detail-1003-detska-poliklinika-ostrava.html',
 		]) {
-			expect(validate(extractProviderCandidate(site(file)))).toMatchObject({ valid: true });
+			expect(validate(extractProviderCandidate(site(file), PRAHA))).toMatchObject({ valid: true });
 		}
 	});
 });
@@ -191,5 +228,40 @@ describe('extractProviderCandidate on hostile pages', () => {
 		const started = performance.now();
 		extractProviderCandidate($);
 		expect(performance.now() - started).toBeLessThan(200);
+	});
+});
+
+describe('REGION_BY_DISTRICT_CODE', () => {
+	const form = live('nrpzs-list.html');
+	const regionOfCode = new Map(
+		form('select[name="okres"] option[data-krajcode]')
+			.map(
+				(_, option) => [[form(option).attr('value') ?? '', `CZ${form(option).attr('data-krajcode') ?? ''}`]] as const,
+			)
+			.get(),
+	);
+
+	it('has every district the live search form offers, and no other', () => {
+		expect(new Set(REGION_BY_DISTRICT_CODE.keys())).toEqual(new Set(regionOfCode.keys()));
+		expect(REGION_BY_DISTRICT_CODE.size).toBe(77);
+	});
+
+	it('names the region the form names for each district', () => {
+		const regionName = new Map(
+			form('select[name="kraj"] option')
+				.map((_, option) => [[form(option).attr('value') ?? '', form(option).text().trim()]] as const)
+				.get(),
+		);
+		for (const [code, region] of REGION_BY_DISTRICT_CODE) {
+			expect(region).toBe(regionName.get(regionOfCode.get(code) ?? ''));
+		}
+	});
+
+	it('follows the code rule: a district code starts with the NUTS 3 code of its region', () => {
+		for (const code of REGION_BY_DISTRICT_CODE.keys()) {
+			expect(code).toMatch(/^CZ[0-9]{3}[0-9A-Z]$/);
+			expect(regionOfCode.get(code)).toBe(code.slice(0, 5));
+		}
+		expect(new Set(REGION_BY_DISTRICT_CODE.values()).size).toBe(14);
 	});
 });

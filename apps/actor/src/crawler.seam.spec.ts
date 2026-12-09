@@ -67,6 +67,13 @@ describe('crawler through the rotator and a proxy upstream pool', () => {
 		expect(summary.recordsPushed).toBe(5);
 	});
 
+	it('carries the district of the list into every record, with its region from the table', () => {
+		expect(records).toHaveLength(5);
+		for (const record of records) {
+			expect(record.address).toMatchObject({ district: 'Hlavní město Praha', region: 'Hlavní město Praha' });
+		}
+	});
+
 	it('counts and logs the invalid records without their values, and does not push them', () => {
 		expect(summary.recordsInvalid).toBe(2);
 		const rejections = warnings.filter((warning) => warning.message.includes('provider.record.v1'));

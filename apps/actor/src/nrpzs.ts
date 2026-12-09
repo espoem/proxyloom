@@ -1,5 +1,6 @@
 import type { CheerioAPI } from 'cheerio';
 import type { SourceAdapter } from './crawler.js';
+import { REGION_BY_DISTRICT_CODE } from './nrpzs-districts.js';
 import { labelled, setIfPresent, squash, textOf, type Selection } from './page-fields.js';
 
 /** What the extractor hands to the validator: the shape of `ProviderRecord`, with no promise that it is valid. */
@@ -11,6 +12,23 @@ const LAT_LNG = /L\.latLng\(\s*(-?[0-9.]+)\s*,\s*(-?[0-9.]+)\s*\)/;
 const MAILTO = /Mailto\(\s*"([^"]*)"\s*,\s*"([^"]*)"\s*\)/;
 /** `16000 Praha 6`: the postal code (with the space the site sometimes writes) and the municipality. */
 const POSTAL_LINE = /^([0-9]{3} ?[0-9]{2}) (.+)$/;
+
+/** What a per-district result list says about each provider it links, which the detail page does not. */
+export interface SearchContext {
+	readonly district?: string;
+	readonly region?: string;
+}
+
+/**
+ * The district a result list was filtered to: the selected option of its `okres` filter. The region comes from the
+ * committed district table by the option's code. A list with no district selected (a free-text search) carries nothing.
+ */
+export function districtOfList($: CheerioAPI): Record<string, string> | undefined {
+	const option = $('select[name="okres"] option[selected]').first();
+	const district = squash(option.text());
+	const region = REGION_BY_DISTRICT_CODE.get(option.attr('value') ?? '');
+	return district === '' || region === undefined ? undefined : { district, region };
+}
 
 /** The lines of a paragraph that a `br` breaks, squashed, with blank lines dropped. */
 function linesOf($: CheerioAPI, paragraph: Selection): string[] {
@@ -39,13 +57,13 @@ function splitStreet(line: string): { street: string; houseNumber: string } {
  * The address block of the page: the street line (optional) and the last line, `PSČ municipality`. A line that does not
  * fit stays whole in `municipality` and a missing postal code stays empty, so the validator is the one to reject it.
  */
-function readAddress($: CheerioAPI): Record<string, unknown> {
+function readAddress($: CheerioAPI, context: SearchContext): Record<string, unknown> {
 	const lines = linesOf($, labelled($, 'Adresa poskytování'));
 	const last = lines.at(-1) ?? '';
 	const postal = POSTAL_LINE.exec(last);
 	const address: Record<string, unknown> = {
-		region: textOf(labelled($, 'Kraj')),
-		district: textOf(labelled($, 'Okres')),
+		region: context.region ?? '',
+		district: context.district ?? '',
 		municipality: postal?.[2] ?? last,
 		postal_code: (postal?.[1] ?? '').replace(' ', ''),
 		country_code: 'CZ',
@@ -114,10 +132,10 @@ function readContacts($: CheerioAPI): Record<string, unknown> | undefined {
  * It normalizes only what the layout implies (whitespace, the postal code's inner space, the street and the number
  * that share a line) and never drops a malformed value, so the record validator is the one place that rejects bad data.
  *
- * `Kraj:` and `Okres:` are read when the page prints them. The live detail page of 2026-12-09 prints neither, so a
- * live record lacks `address.region` and `address.district` and fails validation (see `docs/runbooks/actor.md`).
+ * The live detail page prints no region and no district, so they come from `context`, the district filter of the
+ * result list the page was linked from (`districtOfList`). Without it the record lacks both and the validator rejects it.
  */
-export function extractProviderCandidate($: CheerioAPI): ProviderCandidate {
+export function extractProviderCandidate($: CheerioAPI, context: SearchContext = {}): ProviderCandidate {
 	const care = readCare($);
 	const candidate: ProviderCandidate = {
 		ico: textOf(labelled($, 'IČO')),
@@ -126,7 +144,7 @@ export function extractProviderCandidate($: CheerioAPI): ProviderCandidate {
 		provider_type: textOf(labelled($, 'Druh zařízení')) || textOf(labelled($, 'Druh poskytovatele')),
 		specialties: care.specialties,
 		care_forms: care.careForms,
-		address: readAddress($),
+		address: readAddress($, context),
 	};
 	setIfPresent(candidate, 'legal_name', textOf(labelled($, 'Název poskytovatele')));
 	const geo = readGeo($);
@@ -157,5 +175,6 @@ export const NRPZS_SOURCE: SourceAdapter = {
 		'address.district',
 		'address.postal_code',
 	],
-	extract: ($) => extractProviderCandidate($),
+	listContext: districtOfList,
+	extract: ($, _pageUrl, context) => extractProviderCandidate($, context),
 };

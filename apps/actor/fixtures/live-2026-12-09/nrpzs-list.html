@@ -7,6 +7,105 @@
 <body>
 <div class="row"><div class="columns" id="body-inner" role="main">
 <h1>Pro veřejnost</h1>
+<form action="index.php?pg=vyhledavani-poskytovatele--pro-verejnost" method="get">
+<select name="kraj" id="select_kraj">
+              <option value=""></option>
+                <option value="CZ010">Hlavní město Praha</option>
+  <option value="CZ020">Středočeský kraj</option>
+  <option value="CZ031">Jihočeský kraj</option>
+  <option value="CZ032">Plzeňský kraj</option>
+  <option value="CZ041">Karlovarský kraj</option>
+  <option value="CZ042">Ústecký kraj</option>
+  <option value="CZ051">Liberecký kraj</option>
+  <option value="CZ052">Královéhradecký kraj</option>
+  <option value="CZ053">Pardubický kraj</option>
+  <option value="CZ063">Kraj Vysočina</option>
+  <option value="CZ064">Jihomoravský kraj</option>
+  <option value="CZ071">Olomoucký kraj</option>
+  <option value="CZ072">Zlínský kraj</option>
+  <option value="CZ080">Moravskoslezský kraj</option>
+            </select>
+<select name="okres" id="select_okres">
+              <option value=""></option>
+                <option value="CZ0201" data-krajcode="020">Benešov</option>
+  <option value="CZ0202" data-krajcode="020">Beroun</option>
+  <option value="CZ0641" data-krajcode="064">Blansko</option>
+  <option value="CZ0642" data-krajcode="064">Brno-město</option>
+  <option value="CZ0643" data-krajcode="064">Brno-venkov</option>
+  <option value="CZ0801" data-krajcode="080">Bruntál</option>
+  <option value="CZ0644" data-krajcode="064">Břeclav</option>
+  <option value="CZ0511" data-krajcode="051">Česká Lípa</option>
+  <option value="CZ0311" data-krajcode="031">České Budějovice</option>
+  <option value="CZ0312" data-krajcode="031">Český Krumlov</option>
+  <option value="CZ0321" data-krajcode="032">Domažlice</option>
+  <option value="CZ0421" data-krajcode="042">Děčín</option>
+  <option value="CZ0802" data-krajcode="080">Frýdek-Místek</option>
+  <option value="CZ0631" data-krajcode="063">Havlíčkův Brod</option>
+  <option value="CZ0100" data-krajcode="010">Hlavní město Praha</option>
+  <option value="CZ0645" data-krajcode="064">Hodonín</option>
+  <option value="CZ0521" data-krajcode="052">Hradec Králové</option>
+  <option value="CZ0411" data-krajcode="041">Cheb</option>
+  <option value="CZ0422" data-krajcode="042">Chomutov</option>
+  <option value="CZ0531" data-krajcode="053">Chrudim</option>
+  <option value="CZ0512" data-krajcode="051">Jablonec nad Nisou</option>
+  <option value="CZ0711" data-krajcode="071">Jeseník</option>
+  <option value="CZ0632" data-krajcode="063">Jihlava</option>
+  <option value="CZ0313" data-krajcode="031">Jindřichův Hradec</option>
+  <option value="CZ0522" data-krajcode="052">Jičín</option>
+  <option value="CZ0412" data-krajcode="041">Karlovy Vary</option>
+  <option value="CZ0803" data-krajcode="080">Karviná</option>
+  <option value="CZ0203" data-krajcode="020">Kladno</option>
+  <option value="CZ0322" data-krajcode="032">Klatovy</option>
+  <option value="CZ0204" data-krajcode="020">Kolín</option>
+  <option value="CZ0721" data-krajcode="072">Kroměříž</option>
+  <option value="CZ0205" data-krajcode="020">Kutná Hora</option>
+  <option value="CZ0513" data-krajcode="051">Liberec</option>
+  <option value="CZ0423" data-krajcode="042">Litoměřice</option>
+  <option value="CZ0424" data-krajcode="042">Louny</option>
+  <option value="CZ0207" data-krajcode="020">Mladá Boleslav</option>
+  <option value="CZ0425" data-krajcode="042">Most</option>
+  <option value="CZ0206" data-krajcode="020">Mělník</option>
+  <option value="CZ0804" data-krajcode="080">Nový Jičín</option>
+  <option value="CZ0208" data-krajcode="020">Nymburk</option>
+  <option value="CZ0523" data-krajcode="052">Náchod</option>
+  <option value="CZ0712" data-krajcode="071">Olomouc</option>
+  <option value="CZ0805" data-krajcode="080">Opava</option>
+  <option value="CZ0806" data-krajcode="080">Ostrava-město</option>
+  <option value="CZ0532" data-krajcode="053">Pardubice</option>
+  <option value="CZ0633" data-krajcode="063">Pelhřimov</option>
+  <option value="CZ0324" data-krajcode="032">Plzeň-jih</option>
+  <option value="CZ0323" data-krajcode="032">Plzeň-město</option>
+  <option value="CZ0325" data-krajcode="032">Plzeň-sever</option>
+  <option value="CZ0315" data-krajcode="031">Prachatice</option>
+  <option value="CZ0209" data-krajcode="020">Praha-východ</option>
+  <option value="CZ020A" data-krajcode="020">Praha-západ</option>
+  <option value="CZ0713" data-krajcode="071">Prostějov</option>
+  <option value="CZ0314" data-krajcode="031">Písek</option>
+  <option value="CZ0714" data-krajcode="071">Přerov</option>
+  <option value="CZ020B" data-krajcode="020">Příbram</option>
+  <option value="CZ020C" data-krajcode="020">Rakovník</option>
+  <option value="CZ0326" data-krajcode="032">Rokycany</option>
+  <option value="CZ0524" data-krajcode="052">Rychnov nad Kněžnou</option>
+  <option value="CZ0514" data-krajcode="051">Semily</option>
+  <option value="CZ0413" data-krajcode="041">Sokolov</option>
+  <option value="CZ0316" data-krajcode="031">Strakonice</option>
+  <option value="CZ0533" data-krajcode="053">Svitavy</option>
+  <option value="CZ0715" data-krajcode="071">Šumperk</option>
+  <option value="CZ0327" data-krajcode="032">Tachov</option>
+  <option value="CZ0426" data-krajcode="042">Teplice</option>
+  <option value="CZ0525" data-krajcode="052">Trutnov</option>
+  <option value="CZ0317" data-krajcode="031">Tábor</option>
+  <option value="CZ0634" data-krajcode="063">Třebíč</option>
+  <option value="CZ0722" data-krajcode="072">Uherské Hradiště</option>
+  <option value="CZ0427" data-krajcode="042">Ústí nad Labem</option>
+  <option value="CZ0534" data-krajcode="053">Ústí nad Orlicí</option>
+  <option value="CZ0723" data-krajcode="072">Vsetín</option>
+  <option value="CZ0646" data-krajcode="064">Vyškov</option>
+  <option value="CZ0724" data-krajcode="072">Zlín</option>
+  <option value="CZ0647" data-krajcode="064">Znojmo</option>
+  <option value="CZ0635" data-krajcode="063">Žďár nad Sázavou</option>
+            </select>
+</form>
 <div class="medium-12 columns text-center"><ul class="pagination">
 <li class="current"><a href="index.php?pg=vyhledavani-poskytovatele--pro-verejnost&amp;page=1&amp;q=ordinace&amp;kraj=&amp;okres=&amp;obec=&amp;ulice=&amp;obvod=&amp;smisto_typ=0&amp;centrum=&amp;obor=&amp;forma=&amp;druh=">1</a></li>
 <li><a href="index.php?pg=vyhledavani-poskytovatele--pro-verejnost&amp;page=2&amp;q=ordinace&amp;kraj=&amp;okres=&amp;obec=&amp;ulice=&amp;obvod=&amp;smisto_typ=0&amp;centrum=&amp;obor=&amp;forma=&amp;druh=">2</a></li>

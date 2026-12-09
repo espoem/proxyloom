@@ -11,6 +11,7 @@ function summary(overrides: Partial<CrawlSummary>): CrawlSummary {
 		skippedByRobots: [],
 		emptyListPages: 0,
 		driftedDetailPages: 0,
+		rateLimited: false,
 		...overrides,
 	};
 }
@@ -30,6 +31,7 @@ describe('evaluateOutcome', () => {
 			true,
 		],
 		['a list page that linked nothing, though records came from the others', summary({ emptyListPages: 1 }), true],
+		['a Source that answered 429', summary({ rateLimited: true }), true],
 		['no detail page with its required fields', summary({ recordsPushed: 0, driftedDetailPages: 3 }), true],
 		['a few drifted detail pages among many records', summary({ driftedDetailPages: 2 }), false],
 	])('%s', (_name, input, failed) => {

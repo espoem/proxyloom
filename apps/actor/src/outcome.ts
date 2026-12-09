@@ -22,6 +22,12 @@ export function evaluateOutcome(summary: CrawlSummary, stopped: boolean): RunOut
 	if (stopped) {
 		return { failed: false, statusMessage: `Stopped early: ${totals}` };
 	}
+	if (summary.rateLimited) {
+		return {
+			failed: true,
+			statusMessage: `Failed: the Source answered 429 Too Many Requests and the crawl stopped; ${totals}`,
+		};
+	}
 	if (requestsSucceeded === 0) {
 		return {
 			failed: true,

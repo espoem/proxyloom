@@ -19,11 +19,11 @@ Through the rotator (tinyproxy pool, per-host rates `nrpzs.uzis.cz=1/s` and `www
 | `www.ema.europa.eu` | `/en/search?f[0]=content:ema_medicines_and_related&...` (the EMA medicines search)                                                        | 403, body "Disallowed by robots.txt" |
 | `www.ema.europa.eu` | `/en/medicines/field_ema_web_categories%3Aname_field/Human/ema_group_types/ema_medicine`                                                  | 404                                  |
 
-That is 5 requests to NRPZS and 7 to EMA, 12 in all. The plan was one list page per Source: EMA has no list page a crawler can read, so three guesses were needed to learn that, 2 above the plan.
+A second capture the same day (the per-district list `nrpzs-list-okres-brno-mesto.html`, `okres=CZ0642`) was 1 more NRPZS request, 200. That is 6 requests to NRPZS and 7 to EMA, 13 in all. The plan was one list page per Source: EMA has no list page a crawler can read, so three guesses were needed to learn that, 2 above the plan.
 
 ## What the captures show
 
 - NRPZS list: a result is a `div.row.result`; its provider is linked by `a.button` ("Zobrazit detail"), the pager's next link is `ul.pagination li.arrow a`.
-- NRPZS detail: values sit in `label` + `p` pairs ("IČO:", "Adresa poskytování:", "ID záznamu:"); the care table has "Forma péče" in `th` and "Obor péče" in `td`; the e-mail is written by a script (`Mailto("name", "domain")`). The page prints no `Kraj:` and no `Okres:`.
+- NRPZS detail: values sit in `label` + `p` pairs ("IČO:", "Adresa poskytování:", "ID záznamu:"); the care table has "Forma péče" in `th` and "Obor péče" in `td`; the e-mail is written by a script (`Mailto("name", "domain")`). The page prints no `Kraj:` and no `Okres:`: the district comes from the list's selected `okres` option (`nrpzs-list-okres-brno-mesto.html`; `data-krajcode` of each option names its region).
 - EMA EPAR: values sit in `dt` + `dd` pairs ("EMA product number", "Marketing authorisation holder"); the status is `data-medicine-status` in the banner; dates are `dd/mm/yyyy`.
 - EMA list: none. `/en/medicines/human/EPAR` is a 404 and the medicines search is refused to crawlers, so the Actor takes the EPAR pages it should read as input (`emaEparUrls`).

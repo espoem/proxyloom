@@ -17,8 +17,13 @@ export interface SourceAdapter {
 	readonly listLinkSelector: string;
 	/** Dot paths of the fields a page must yield (`address.postal_code`). A blank one means the layout drifted. */
 	readonly requiredFields: readonly string[];
-	/** Reads a detail page into the shape of the contract, with no promise that it is valid. */
-	extract($: CheerioAPI, pageUrl: string): unknown;
+	/**
+	 * What a list page says about every record it links and a detail page does not (the district a search was filtered
+	 * to). It travels with each detail request. Absent: nothing is carried.
+	 */
+	listContext?($: CheerioAPI): Record<string, string> | undefined;
+	/** Reads a detail page into the shape of the contract, with no promise that it is valid. `context` is the list page's. */
+	extract($: CheerioAPI, pageUrl: string, context: Readonly<Record<string, string>>): unknown;
 }
 
 /** Where valid records go. In the Actor this is the default dataset. */
@@ -69,6 +74,8 @@ export interface CrawlSummary {
 	readonly emptyListPages: number;
 	/** Detail pages that lacked a required field: the layout drifted. */
 	readonly driftedDetailPages: number;
+	/** The Source answered 429 and the crawl stopped there. */
+	readonly rateLimited: boolean;
 }
 
 /**
@@ -83,6 +90,13 @@ function countLayoutDrift(source: string, page: 'list' | 'detail'): void {
 				'Pages whose layout no longer matches the extractor: a list page with no detail links, or a detail page missing a required field.',
 		})
 		.add(1, { source, page });
+}
+
+/** The context a list page attached to a detail request: strings only, whatever else the queue stored. */
+function asContext(userData: Readonly<Record<string, unknown>>): Readonly<Record<string, string>> {
+	return Object.fromEntries(
+		Object.entries(userData).filter((entry): entry is [string, string] => typeof entry[1] === 'string'),
+	);
 }
 
 function valueAt(candidate: unknown, path: string): unknown {
@@ -109,6 +123,7 @@ export async function crawlSource<T>(source: SourceAdapter, options: CrawlOption
 	let requestsSucceeded = 0;
 	let emptyListPages = 0;
 	let driftedDetailPages = 0;
+	let rateLimited = false;
 	const skippedByRobots = new Set<string>();
 
 	// The crawler takes either a proxy configuration or its own session pool. This pool is needed for the empty
@@ -130,6 +145,10 @@ export async function crawlSource<T>(source: SourceAdapter, options: CrawlOption
 		respectRobotsTxtFile: { userAgent },
 		maxConcurrency: options.maxConcurrency ?? 4,
 		maxRequestRetries: 2,
+		// 429 reaches the request handler, which stops the crawl: Crawlee would otherwise retire the session and ask again.
+		// The other blocked statuses (401, 403) keep their default handling.
+		blockedStatusCodes: [401, 403],
+		ignoreHttpErrorStatusCodes: [429],
 		...(options.minRequestIntervalSecs === undefined ? {} : { sameDomainDelaySecs: options.minRequestIntervalSecs }),
 		...(options.maxRequests === undefined ? {} : { maxRequestsPerCrawl: options.maxRequests }),
 		navigationTimeoutSecs: 60,
@@ -141,14 +160,25 @@ export async function crawlSource<T>(source: SourceAdapter, options: CrawlOption
 		},
 		// A request counts as succeeded only once its handler finishes: a throw (a sink outage, say) sends it to a
 		// retry and finally to failedRequestHandler, and must not count on both sides.
-		async requestHandler({ request, $, enqueueLinks, log }) {
+		async requestHandler({ request, response, $, enqueueLinks, log }) {
+			if (response.status === 429) {
+				// A Source that answers 429 is asked to slow down, not hammered: no retry, and the crawl stops.
+				rateLimited = true;
+				requestsFailed += 1;
+				logger.warning('Source answered 429 Too Many Requests, stopping the crawl', {
+					source: source.name,
+					url: new URL(request.url).pathname,
+				});
+				await crawler.stop();
+				return;
+			}
 			if (recordsPushed >= maxRecords) {
 				requestsSucceeded += 1;
 				await crawler.stop();
 				return;
 			}
 			if (request.label === LABEL_DETAIL) {
-				const candidate = source.extract($, request.url);
+				const candidate = source.extract($, request.url, asContext(request.userData));
 				const missing = source.requiredFields.filter((path) => isBlank(valueAt(candidate, path)));
 				if (missing.length > 0) {
 					driftedDetailPages += 1;
@@ -190,7 +220,12 @@ export async function crawlSource<T>(source: SourceAdapter, options: CrawlOption
 					detailLinks: 0,
 				});
 			}
-			await enqueueLinks({ selector: source.detailLinkSelector, label: LABEL_DETAIL, strategy: sameOrigin });
+			await enqueueLinks({
+				selector: source.detailLinkSelector,
+				label: LABEL_DETAIL,
+				strategy: sameOrigin,
+				userData: source.listContext?.($) ?? {},
+			});
 			await enqueueLinks({ selector: source.listLinkSelector, label: LABEL_LIST, strategy: sameOrigin });
 			requestsSucceeded += 1;
 		},
@@ -219,6 +254,7 @@ export async function crawlSource<T>(source: SourceAdapter, options: CrawlOption
 		skippedByRobots: skippedByRobots.size,
 		emptyListPages,
 		driftedDetailPages,
+		rateLimited,
 	});
 	return {
 		recordsPushed,
@@ -228,5 +264,6 @@ export async function crawlSource<T>(source: SourceAdapter, options: CrawlOption
 		skippedByRobots: [...skippedByRobots],
 		emptyListPages,
 		driftedDetailPages,
+		rateLimited,
 	};
 }

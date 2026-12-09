@@ -1,0 +1,713 @@
+<!doctype html>
+<html lang="cs">
+<head>
+<meta charset="utf-8" />
+<title>Vyhledávání poskytovatele</title>
+</head>
+<body>
+<div class="row"><div class="columns" id="body-inner" role="main">
+<h1>Pro veřejnost</h1>
+<form action="index.php?pg=vyhledavani-poskytovatele--pro-verejnost" method="get">
+<select name="kraj" id="select_kraj">
+              <option value=""></option>
+                <option value="CZ010">Hlavní město Praha</option>
+  <option value="CZ020">Středočeský kraj</option>
+  <option value="CZ031">Jihočeský kraj</option>
+  <option value="CZ032">Plzeňský kraj</option>
+  <option value="CZ041">Karlovarský kraj</option>
+  <option value="CZ042">Ústecký kraj</option>
+  <option value="CZ051">Liberecký kraj</option>
+  <option value="CZ052">Královéhradecký kraj</option>
+  <option value="CZ053">Pardubický kraj</option>
+  <option value="CZ063">Kraj Vysočina</option>
+  <option value="CZ064">Jihomoravský kraj</option>
+  <option value="CZ071">Olomoucký kraj</option>
+  <option value="CZ072">Zlínský kraj</option>
+  <option value="CZ080">Moravskoslezský kraj</option>
+            </select>
+<select name="okres" id="select_okres">
+              <option value=""></option>
+                <option value="CZ0201" data-krajcode="020">Benešov</option>
+  <option value="CZ0202" data-krajcode="020">Beroun</option>
+  <option value="CZ0641" data-krajcode="064">Blansko</option>
+  <option value="CZ0642" selected="selected" data-krajcode="064">Brno-město</option>
+  <option value="CZ0643" data-krajcode="064">Brno-venkov</option>
+  <option value="CZ0801" data-krajcode="080">Bruntál</option>
+  <option value="CZ0644" data-krajcode="064">Břeclav</option>
+  <option value="CZ0511" data-krajcode="051">Česká Lípa</option>
+  <option value="CZ0311" data-krajcode="031">České Budějovice</option>
+  <option value="CZ0312" data-krajcode="031">Český Krumlov</option>
+  <option value="CZ0321" data-krajcode="032">Domažlice</option>
+  <option value="CZ0421" data-krajcode="042">Děčín</option>
+  <option value="CZ0802" data-krajcode="080">Frýdek-Místek</option>
+  <option value="CZ0631" data-krajcode="063">Havlíčkův Brod</option>
+  <option value="CZ0100" data-krajcode="010">Hlavní město Praha</option>
+  <option value="CZ0645" data-krajcode="064">Hodonín</option>
+  <option value="CZ0521" data-krajcode="052">Hradec Králové</option>
+  <option value="CZ0411" data-krajcode="041">Cheb</option>
+  <option value="CZ0422" data-krajcode="042">Chomutov</option>
+  <option value="CZ0531" data-krajcode="053">Chrudim</option>
+  <option value="CZ0512" data-krajcode="051">Jablonec nad Nisou</option>
+  <option value="CZ0711" data-krajcode="071">Jeseník</option>
+  <option value="CZ0632" data-krajcode="063">Jihlava</option>
+  <option value="CZ0313" data-krajcode="031">Jindřichův Hradec</option>
+  <option value="CZ0522" data-krajcode="052">Jičín</option>
+  <option value="CZ0412" data-krajcode="041">Karlovy Vary</option>
+  <option value="CZ0803" data-krajcode="080">Karviná</option>
+  <option value="CZ0203" data-krajcode="020">Kladno</option>
+  <option value="CZ0322" data-krajcode="032">Klatovy</option>
+  <option value="CZ0204" data-krajcode="020">Kolín</option>
+  <option value="CZ0721" data-krajcode="072">Kroměříž</option>
+  <option value="CZ0205" data-krajcode="020">Kutná Hora</option>
+  <option value="CZ0513" data-krajcode="051">Liberec</option>
+  <option value="CZ0423" data-krajcode="042">Litoměřice</option>
+  <option value="CZ0424" data-krajcode="042">Louny</option>
+  <option value="CZ0207" data-krajcode="020">Mladá Boleslav</option>
+  <option value="CZ0425" data-krajcode="042">Most</option>
+  <option value="CZ0206" data-krajcode="020">Mělník</option>
+  <option value="CZ0804" data-krajcode="080">Nový Jičín</option>
+  <option value="CZ0208" data-krajcode="020">Nymburk</option>
+  <option value="CZ0523" data-krajcode="052">Náchod</option>
+  <option value="CZ0712" data-krajcode="071">Olomouc</option>
+  <option value="CZ0805" data-krajcode="080">Opava</option>
+  <option value="CZ0806" data-krajcode="080">Ostrava-město</option>
+  <option value="CZ0532" data-krajcode="053">Pardubice</option>
+  <option value="CZ0633" data-krajcode="063">Pelhřimov</option>
+  <option value="CZ0324" data-krajcode="032">Plzeň-jih</option>
+  <option value="CZ0323" data-krajcode="032">Plzeň-město</option>
+  <option value="CZ0325" data-krajcode="032">Plzeň-sever</option>
+  <option value="CZ0315" data-krajcode="031">Prachatice</option>
+  <option value="CZ0209" data-krajcode="020">Praha-východ</option>
+  <option value="CZ020A" data-krajcode="020">Praha-západ</option>
+  <option value="CZ0713" data-krajcode="071">Prostějov</option>
+  <option value="CZ0314" data-krajcode="031">Písek</option>
+  <option value="CZ0714" data-krajcode="071">Přerov</option>
+  <option value="CZ020B" data-krajcode="020">Příbram</option>
+  <option value="CZ020C" data-krajcode="020">Rakovník</option>
+  <option value="CZ0326" data-krajcode="032">Rokycany</option>
+  <option value="CZ0524" data-krajcode="052">Rychnov nad Kněžnou</option>
+  <option value="CZ0514" data-krajcode="051">Semily</option>
+  <option value="CZ0413" data-krajcode="041">Sokolov</option>
+  <option value="CZ0316" data-krajcode="031">Strakonice</option>
+  <option value="CZ0533" data-krajcode="053">Svitavy</option>
+  <option value="CZ0715" data-krajcode="071">Šumperk</option>
+  <option value="CZ0327" data-krajcode="032">Tachov</option>
+  <option value="CZ0426" data-krajcode="042">Teplice</option>
+  <option value="CZ0525" data-krajcode="052">Trutnov</option>
+  <option value="CZ0317" data-krajcode="031">Tábor</option>
+  <option value="CZ0634" data-krajcode="063">Třebíč</option>
+  <option value="CZ0722" data-krajcode="072">Uherské Hradiště</option>
+  <option value="CZ0427" data-krajcode="042">Ústí nad Labem</option>
+  <option value="CZ0534" data-krajcode="053">Ústí nad Orlicí</option>
+  <option value="CZ0723" data-krajcode="072">Vsetín</option>
+  <option value="CZ0646" data-krajcode="064">Vyškov</option>
+  <option value="CZ0724" data-krajcode="072">Zlín</option>
+  <option value="CZ0647" data-krajcode="064">Znojmo</option>
+  <option value="CZ0635" data-krajcode="063">Žďár nad Sázavou</option>
+            </select>
+</form>
+<div class="medium-12 columns text-center"><ul class="pagination">
+<li class="current"><a href="index.php?pg=vyhledavani-poskytovatele--pro-verejnost&amp;page=1&amp;q=*&amp;kraj=&amp;okres=CZ0642&amp;obec=&amp;ulice=&amp;obvod=&amp;smisto_typ=0&amp;centrum=&amp;obor=&amp;forma=0&amp;druh=">1</a></li>
+<li><a href="index.php?pg=vyhledavani-poskytovatele--pro-verejnost&amp;page=2&amp;q=*&amp;kraj=&amp;okres=CZ0642&amp;obec=&amp;ulice=&amp;obvod=&amp;smisto_typ=0&amp;centrum=&amp;obor=&amp;forma=0&amp;druh=">2</a></li>
+<li><a href="index.php?pg=vyhledavani-poskytovatele--pro-verejnost&amp;page=3&amp;q=*&amp;kraj=&amp;okres=CZ0642&amp;obec=&amp;ulice=&amp;obvod=&amp;smisto_typ=0&amp;centrum=&amp;obor=&amp;forma=0&amp;druh=">3</a></li>
+<li><a href="index.php?pg=vyhledavani-poskytovatele--pro-verejnost&amp;page=4&amp;q=*&amp;kraj=&amp;okres=CZ0642&amp;obec=&amp;ulice=&amp;obvod=&amp;smisto_typ=0&amp;centrum=&amp;obor=&amp;forma=0&amp;druh=">4</a></li>
+<li><a href="index.php?pg=vyhledavani-poskytovatele--pro-verejnost&amp;page=5&amp;q=*&amp;kraj=&amp;okres=CZ0642&amp;obec=&amp;ulice=&amp;obvod=&amp;smisto_typ=0&amp;centrum=&amp;obor=&amp;forma=0&amp;druh=">5</a></li>
+<li><a href="index.php?pg=vyhledavani-poskytovatele--pro-verejnost&amp;page=6&amp;q=*&amp;kraj=&amp;okres=CZ0642&amp;obec=&amp;ulice=&amp;obvod=&amp;smisto_typ=0&amp;centrum=&amp;obor=&amp;forma=0&amp;druh=">6</a></li>
+<li><a href="index.php?pg=vyhledavani-poskytovatele--pro-verejnost&amp;page=7&amp;q=*&amp;kraj=&amp;okres=CZ0642&amp;obec=&amp;ulice=&amp;obvod=&amp;smisto_typ=0&amp;centrum=&amp;obor=&amp;forma=0&amp;druh=">7</a></li>
+<li><a href="index.php?pg=vyhledavani-poskytovatele--pro-verejnost&amp;page=8&amp;q=*&amp;kraj=&amp;okres=CZ0642&amp;obec=&amp;ulice=&amp;obvod=&amp;smisto_typ=0&amp;centrum=&amp;obor=&amp;forma=0&amp;druh=">8</a></li>
+<li><a href="index.php?pg=vyhledavani-poskytovatele--pro-verejnost&amp;page=9&amp;q=*&amp;kraj=&amp;okres=CZ0642&amp;obec=&amp;ulice=&amp;obvod=&amp;smisto_typ=0&amp;centrum=&amp;obor=&amp;forma=0&amp;druh=">9</a></li>
+<li><a href="index.php?pg=vyhledavani-poskytovatele--pro-verejnost&amp;page=10&amp;q=*&amp;kraj=&amp;okres=CZ0642&amp;obec=&amp;ulice=&amp;obvod=&amp;smisto_typ=0&amp;centrum=&amp;obor=&amp;forma=0&amp;druh=">10</a></li>
+<li><a href="index.php?pg=vyhledavani-poskytovatele--pro-verejnost&amp;page=11&amp;q=*&amp;kraj=&amp;okres=CZ0642&amp;obec=&amp;ulice=&amp;obvod=&amp;smisto_typ=0&amp;centrum=&amp;obor=&amp;forma=0&amp;druh=">11</a></li>
+<li class="arrow"><a href="index.php?pg=vyhledavani-poskytovatele--pro-verejnost&amp;page=2&amp;q=*&amp;kraj=&amp;okres=CZ0642&amp;obec=&amp;ulice=&amp;obvod=&amp;smisto_typ=0&amp;centrum=&amp;obor=&amp;forma=0&amp;druh=">&raquo;</a></li>
+</ul>
+</div>
+<div class="medium-12 columns">
+<div class="row result">
+<div class="small-6 columns">
+<h5>"TOP Orto s.r.o."</h5>
+<p>ortodoncie, zubní lékařství
+</p>
+</div>
+      <div class="small-2 columns">
+  <label>ADRESA:</label>
+  <p>
+      Jana Babáka 2733/11<br />
+   61200 Brno
+  </p>
+  </div>
+<div class="small-2 columns">
+ <span>IČO&nbsp;03125688</span></div>
+      <div class="small-2 columns">
+  <a href="detail-180506-top-orto-s-r-o.html" class="button tiny expand radius">Zobrazit detail</a>
+  </div>
+</div>
+<div class="row result">
+<div class="small-6 columns">
+<h5>#thousand_reasons s.r.o.</h5>
+<p>zubní lékařství
+</p>
+</div>
+      <div class="small-2 columns">
+  <label>ADRESA:</label>
+  <p>
+      Jana Babáka 2733/11<br />
+   61200 Brno
+  </p>
+  </div>
+<div class="small-2 columns">
+ <span>IČO&nbsp;11898330</span></div>
+      <div class="small-2 columns">
+  <a href="detail-183687-thousand-reasons-s-r-o.html" class="button tiny expand radius">Zobrazit detail</a>
+  </div>
+</div>
+<div class="row result">
+<div class="small-6 columns">
+<h5>1. Židenická, s.r.o.</h5>
+<p>všeobecné praktické lékařství
+</p>
+</div>
+      <div class="small-2 columns">
+  <label>ADRESA:</label>
+  <p>
+      Viniční 4049/235<br />
+   61500 Brno
+  </p>
+  </div>
+<div class="small-2 columns">
+ <span>IČO&nbsp;29374936</span></div>
+      <div class="small-2 columns">
+  <a href="detail-68951-1-zidenicka-s-r-o.html" class="button tiny expand radius">Zobrazit detail</a>
+  </div>
+</div>
+<div class="row result">
+<div class="small-6 columns">
+<h5>24-LÉKÁRNA s.r.o.</h5>
+<p>praktické lékárenství
+</p>
+</div>
+      <div class="small-2 columns">
+  <label>ADRESA:</label>
+  <p>
+      Gorkého 70/22<br />
+   60200 Brno
+  </p>
+  </div>
+<div class="small-2 columns">
+ <span>IČO&nbsp;02133997</span></div>
+      <div class="small-2 columns">
+  <a href="detail-82602-24-lekarna-s-r-o.html" class="button tiny expand radius">Zobrazit detail</a>
+  </div>
+</div>
+<div class="row result">
+<div class="small-6 columns">
+<h5>4D FYZIOTERAPIE s.r.o.</h5>
+<p>Fyzioterapeut
+</p>
+</div>
+      <div class="small-2 columns">
+  <label>ADRESA:</label>
+  <p>
+      Masarykova 506/37<br />
+   60200 Brno
+  </p>
+  </div>
+<div class="small-2 columns">
+ <span>IČO&nbsp;05871930</span></div>
+      <div class="small-2 columns">
+  <a href="detail-131524-4d-fyzioterapie-s-r-o.html" class="button tiny expand radius">Zobrazit detail</a>
+  </div>
+</div>
+<div class="row result">
+<div class="small-6 columns">
+<h5>4D medica s.r.o.</h5>
+<p>radiologie a zobrazovací metody
+</p>
+</div>
+      <div class="small-2 columns">
+  <label>ADRESA:</label>
+  <p>
+      U pošty 402/14<br />
+   62500 Brno
+  </p>
+  </div>
+<div class="small-2 columns">
+ <span>IČO&nbsp;29443903</span></div>
+      <div class="small-2 columns">
+  <a href="detail-65952-4d-medica-s-r-o.html" class="button tiny expand radius">Zobrazit detail</a>
+  </div>
+</div>
+<div class="row result">
+<div class="small-6 columns">
+<h5>A - ORTO s.r.o.</h5>
+<p>Ortotik-protetik
+</p>
+</div>
+      <div class="small-2 columns">
+  <label>ADRESA:</label>
+  <p>
+      Olomoucká 648/29<br />
+   61800 Brno
+  </p>
+  </div>
+<div class="small-2 columns">
+ <span>IČO&nbsp;26907721</span></div>
+      <div class="small-2 columns">
+  <a href="detail-136326-a-orto-s-r-o.html" class="button tiny expand radius">Zobrazit detail</a>
+  </div>
+</div>
+<div class="row result">
+<div class="small-6 columns">
+<h5>A D O N I A, v.o.s., Lékárna ADONIS</h5>
+<p>praktické lékárenství
+</p>
+</div>
+      <div class="small-2 columns">
+  <label>ADRESA:</label>
+  <p>
+      Palackého třída 477/90<br />
+   61200 Brno
+  </p>
+  </div>
+<div class="small-2 columns">
+ <span>IČO&nbsp;25307746</span></div>
+      <div class="small-2 columns">
+  <a href="detail-8852-a-d-o-n-i-a-v-o-s-lekarna-adonis.html" class="button tiny expand radius">Zobrazit detail</a>
+  </div>
+</div>
+<div class="row result">
+<div class="small-6 columns">
+<h5>A.H.MEDIA s.r.o.</h5>
+<p>otorinolaryngologie a chirurgie hlavy a krku
+</p>
+</div>
+      <div class="small-2 columns">
+  <label>ADRESA:</label>
+  <p>
+      Bratislavská 183/2<br />
+   60200 Brno
+  </p>
+  </div>
+<div class="small-2 columns">
+ <span>IČO&nbsp;29278678</span></div>
+      <div class="small-2 columns">
+  <a href="detail-65124-a-h-media-s-r-o.html" class="button tiny expand radius">Zobrazit detail</a>
+  </div>
+</div>
+<div class="row result">
+<div class="small-6 columns">
+<h5>AB MEDI s.r.o.</h5>
+<p>všeobecné praktické lékařství
+</p>
+</div>
+      <div class="small-2 columns">
+  <label>ADRESA:</label>
+  <p>
+      Kuklenská 2221/31<br />
+   61500 Brno
+  </p>
+  </div>
+<div class="small-2 columns">
+ <span>IČO&nbsp;29306345</span></div>
+      <div class="small-2 columns">
+  <a href="detail-64259-ab-medi-s-r-o.html" class="button tiny expand radius">Zobrazit detail</a>
+  </div>
+</div>
+<div class="row result">
+<div class="small-6 columns">
+<h5>AB Zubní ordinace, s.r.o.</h5>
+<p>zubní lékařství
+</p>
+</div>
+      <div class="small-2 columns">
+  <label>ADRESA:</label>
+  <p>
+      Vránova 1500/172<br />
+   62100 Brno
+  </p>
+  </div>
+<div class="small-2 columns">
+ <span>IČO&nbsp;28298543</span></div>
+      <div class="small-2 columns">
+  <a href="detail-57242-ab-zubni-ordinace-s-r-o.html" class="button tiny expand radius">Zobrazit detail</a>
+  </div>
+</div>
+<div class="row result">
+<div class="small-6 columns">
+<h5>ABC alergologie s.r.o.</h5>
+<p>alergologie a klinická imunologie
+</p>
+</div>
+      <div class="small-2 columns">
+  <label>ADRESA:</label>
+  <p>
+      Zahradníkova 494/2<br />
+   60200 Brno
+  </p>
+  </div>
+<div class="small-2 columns">
+ <span>IČO&nbsp;29370973</span></div>
+      <div class="small-2 columns">
+  <a href="detail-68685-abc-alergologie-s-r-o.html" class="button tiny expand radius">Zobrazit detail</a>
+  </div>
+</div>
+<div class="row result">
+<div class="small-6 columns">
+<h5>Adamantina s.r.o.</h5>
+<p>zubní lékařství
+</p>
+</div>
+      <div class="small-2 columns">
+  <label>ADRESA:</label>
+  <p>
+      Skorkovského 2644/58<br />
+   63600 Brno
+  </p>
+  </div>
+<div class="small-2 columns">
+ <span>IČO&nbsp;29286034</span></div>
+      <div class="small-2 columns">
+  <a href="detail-63965-adamantina-s-r-o.html" class="button tiny expand radius">Zobrazit detail</a>
+  </div>
+</div>
+<div class="row result">
+<div class="small-6 columns">
+<h5>Addent, s.r.o.</h5>
+<p>zubní lékařství
+</p>
+</div>
+      <div class="small-2 columns">
+  <label>ADRESA:</label>
+  <p>
+      Rybnická 261/51<br />
+   63400 Brno
+  </p>
+  </div>
+<div class="small-2 columns">
+ <span>IČO&nbsp;29198313</span></div>
+      <div class="small-2 columns">
+  <a href="detail-64551-addent-s-r-o.html" class="button tiny expand radius">Zobrazit detail</a>
+  </div>
+</div>
+<div class="row result">
+<div class="small-6 columns">
+<h5>AdEma Medical s.r.o.</h5>
+<p>anesteziologie a intenzivní medicína
+</p>
+</div>
+      <div class="small-2 columns">
+  <label>ADRESA:</label>
+  <p>
+      Masarykova 318/12<br />
+   60200 Brno
+  </p>
+  </div>
+<div class="small-2 columns">
+ <span>IČO&nbsp;04883942</span></div>
+      <div class="small-2 columns">
+  <a href="detail-150001-adema-medical-s-r-o.html" class="button tiny expand radius">Zobrazit detail</a>
+  </div>
+</div>
+<div class="row result">
+<div class="small-6 columns">
+<h5>adicare s.r.o.</h5>
+<p>dětská a dorostová psychiatrie, Klinický psycholog, psychiatrie
+</p>
+</div>
+      <div class="small-2 columns">
+  <label>ADRESA:</label>
+  <p>
+      Údolní 392/16<br />
+   60200 Brno
+  </p>
+  </div>
+<div class="small-2 columns">
+ <span>IČO&nbsp;63668548</span></div>
+      <div class="small-2 columns">
+  <a href="detail-176164-adicare-s-r-o.html" class="button tiny expand radius">Zobrazit detail</a>
+  </div>
+</div>
+<div class="row result">
+<div class="small-6 columns">
+<h5>Aesthetic Phlebology s.r.o.</h5>
+<p>angiologie, chirurgie, vnitřní lékařství
+</p>
+</div>
+      <div class="small-2 columns">
+  <label>ADRESA:</label>
+  <p>
+      Božetěchova 2737/79<br />
+   61200 Brno
+  </p>
+  </div>
+<div class="small-2 columns">
+ <span>IČO&nbsp;29288037</span></div>
+      <div class="small-2 columns">
+  <a href="detail-67634-aesthetic-phlebology-s-r-o.html" class="button tiny expand radius">Zobrazit detail</a>
+  </div>
+</div>
+<div class="row result">
+<div class="small-6 columns">
+<h5>Affidea Brno s.r.o.</h5>
+<p>radiologie a zobrazovací metody
+</p>
+</div>
+      <div class="small-2 columns">
+  <label>ADRESA:</label>
+  <p>
+      Křižíkova 3011/68i<br />
+   61200 Brno
+  </p>
+  </div>
+<div class="small-2 columns">
+ <span>IČO&nbsp;27845907</span></div>
+      <div class="small-2 columns">
+  <a href="detail-58414-affidea-brno-s-r-o.html" class="button tiny expand radius">Zobrazit detail</a>
+  </div>
+</div>
+<div class="row result">
+<div class="small-6 columns">
+<h5>Agentura domácí péče Pomoc, s.r.o.</h5>
+<p>Všeobecná sestra
+</p>
+</div>
+      <div class="small-2 columns">
+  <label>ADRESA:</label>
+  <p>
+      Halasovo náměstí 597/1<br />
+   63800 Brno
+  </p>
+  </div>
+<div class="small-2 columns">
+ <span>IČO&nbsp;06506500</span></div>
+      <div class="small-2 columns">
+  <a href="detail-132404-agentura-domaci-pece-pomoc-s-r-o.html" class="button tiny expand radius">Zobrazit detail</a>
+  </div>
+</div>
+<div class="row result">
+<div class="small-6 columns">
+<h5>Agentura VĚTRNÍK, s.r.o.</h5>
+<p>Porodní asistentka
+</p>
+</div>
+      <div class="small-2 columns">
+  <label>ADRESA:</label>
+  <p>
+      Nerudova 321/7<br />
+   60200 Brno
+  </p>
+  </div>
+<div class="small-2 columns">
+ <span>IČO&nbsp;25592441</span></div>
+      <div class="small-2 columns">
+  <a href="detail-183187-agentura-vetrnik-s-r-o.html" class="button tiny expand radius">Zobrazit detail</a>
+  </div>
+</div>
+<div class="row result">
+<div class="small-6 columns">
+<h5>AJ-MED s.r.o.</h5>
+<p>psychiatrie
+</p>
+</div>
+      <div class="small-2 columns">
+  <label>ADRESA:</label>
+  <p>
+      Žerotínovo náměstí 533/6<br />
+   60200 Brno
+  </p>
+  </div>
+<div class="small-2 columns">
+ <span>IČO&nbsp;02006626</span></div>
+      <div class="small-2 columns">
+  <a href="detail-70148-aj-med-s-r-o.html" class="button tiny expand radius">Zobrazit detail</a>
+  </div>
+</div>
+<div class="row result">
+<div class="small-6 columns">
+<h5>AJAKLA s.r.o.</h5>
+<p>praktické lékařství pro děti a dorost
+</p>
+</div>
+      <div class="small-2 columns">
+  <label>ADRESA:</label>
+  <p>
+      Porhajmova 922/18<br />
+   61800 Brno
+  </p>
+  </div>
+<div class="small-2 columns">
+ <span>IČO&nbsp;02430258</span></div>
+      <div class="small-2 columns">
+  <a href="detail-71377-ajakla-s-r-o.html" class="button tiny expand radius">Zobrazit detail</a>
+  </div>
+</div>
+<div class="row result">
+<div class="small-6 columns">
+<h5>AJEM s.r.o.</h5>
+<p>endokrinologie a diabetologie, urologie
+</p>
+</div>
+      <div class="small-2 columns">
+  <label>ADRESA:</label>
+  <p>
+      Kamenice 811/32<br />
+   62500 Brno
+  </p>
+  </div>
+<div class="small-2 columns">
+ <span>IČO&nbsp;27759709</span></div>
+      <div class="small-2 columns">
+  <a href="detail-55743-ajem-s-r-o.html" class="button tiny expand radius">Zobrazit detail</a>
+  </div>
+</div>
+<div class="row result">
+<div class="small-6 columns">
+<h5>AKI, spol. s r. o.</h5>
+<p>alergologie a klinická imunologie
+</p>
+</div>
+      <div class="small-2 columns">
+  <label>ADRESA:</label>
+  <p>
+      Horníkova 2485/34<br />
+   62800 Brno
+  </p>
+  </div>
+<div class="small-2 columns">
+ <span>IČO&nbsp;60701153</span></div>
+      <div class="small-2 columns">
+  <a href="detail-95210-aki-spol-s-r-o.html" class="button tiny expand radius">Zobrazit detail</a>
+  </div>
+</div>
+<div class="row result">
+<div class="small-6 columns">
+<h5>AKI, spol. s r. o.</h5>
+<p>alergologie a klinická imunologie, dětské lékařství, Fyzioterapeut, gastroenterologie, klinická biochemie, lékařská mikrobiologie,...
+</p>
+</div>
+      <div class="small-2 columns">
+  <label>ADRESA:</label>
+  <p>
+      Vinohrady 476/8<br />
+   63900 Brno
+  </p>
+  </div>
+<div class="small-2 columns">
+ <span>IČO&nbsp;60701153</span></div>
+      <div class="small-2 columns">
+  <a href="detail-47067-aki-spol-s-r-o.html" class="button tiny expand radius">Zobrazit detail</a>
+  </div>
+</div>
+<div class="row result">
+<div class="small-6 columns">
+<h5>AKIMED s.r.o.</h5>
+<p>alergologie a klinická imunologie
+</p>
+</div>
+      <div class="small-2 columns">
+  <label>ADRESA:</label>
+  <p>
+      Božetěchova 2737/79<br />
+   61200 Brno
+  </p>
+  </div>
+<div class="small-2 columns">
+ <span>IČO&nbsp;29290112</span></div>
+      <div class="small-2 columns">
+  <a href="detail-63484-akimed-s-r-o.html" class="button tiny expand radius">Zobrazit detail</a>
+  </div>
+</div>
+<div class="row result">
+<div class="small-6 columns">
+<h5>Aklimap industry s.r.o.</h5>
+<p>chirurgie
+</p>
+</div>
+      <div class="small-2 columns">
+  <label>ADRESA:</label>
+  <p>
+      Prostějovská 1159/13<br />
+   62700 Brno
+  </p>
+  </div>
+<div class="small-2 columns">
+ <span>IČO&nbsp;09538666</span></div>
+      <div class="small-2 columns">
+  <a href="detail-177372-aklimap-industry-s-r-o.html" class="button tiny expand radius">Zobrazit detail</a>
+  </div>
+</div>
+<div class="row result">
+<div class="small-6 columns">
+<h5>Akuterapie s.r.o.</h5>
+<p>traumatologie
+</p>
+</div>
+      <div class="small-2 columns">
+  <label>ADRESA:</label>
+  <p>
+      Trnkova 3104/117c<br />
+   62800 Brno
+  </p>
+  </div>
+<div class="small-2 columns">
+ <span>IČO&nbsp;05952638</span></div>
+      <div class="small-2 columns">
+  <a href="detail-131525-akuterapie-s-r-o.html" class="button tiny expand radius">Zobrazit detail</a>
+  </div>
+</div>
+<div class="row result">
+<div class="small-6 columns">
+<h5>ALDENTA, s.r.o.</h5>
+<p>Dentální hygienistka, zubní lékařství
+</p>
+</div>
+      <div class="small-2 columns">
+  <label>ADRESA:</label>
+  <p>
+      Palackého třída 659/11<br />
+   61200 Brno
+  </p>
+  </div>
+<div class="small-2 columns">
+ <span>IČO&nbsp;28320948</span></div>
+      <div class="small-2 columns">
+  <a href="detail-57493-aldenta-s-r-o.html" class="button tiny expand radius">Zobrazit detail</a>
+  </div>
+</div>
+<div class="row result">
+<div class="small-6 columns">
+<h5>ALENSA MEDICAL s.r.o.</h5>
+<p>oftalmologie, Optometrista
+</p>
+</div>
+      <div class="small-2 columns">
+  <label>ADRESA:</label>
+  <p>
+      Masarykova 412/32<br />
+   60200 Brno
+  </p>
+  </div>
+<div class="small-2 columns">
+ <span>IČO&nbsp;04486919</span></div>
+      <div class="small-2 columns">
+  <a href="detail-174238-alensa-medical-s-r-o.html" class="button tiny expand radius">Zobrazit detail</a>
+  </div>
+</div>
+<div class="medium-12 columns text-center"><ul class="pagination">
+<li class="current"><a href="index.php?pg=vyhledavani-poskytovatele--pro-verejnost&amp;page=1&amp;q=*&amp;kraj=&amp;okres=CZ0642&amp;obec=&amp;ulice=&amp;obvod=&amp;smisto_typ=0&amp;centrum=&amp;obor=&amp;forma=0&amp;druh=">1</a></li>
+<li><a href="index.php?pg=vyhledavani-poskytovatele--pro-verejnost&amp;page=2&amp;q=*&amp;kraj=&amp;okres=CZ0642&amp;obec=&amp;ulice=&amp;obvod=&amp;smisto_typ=0&amp;centrum=&amp;obor=&amp;forma=0&amp;druh=">2</a></li>
+<li><a href="index.php?pg=vyhledavani-poskytovatele--pro-verejnost&amp;page=3&amp;q=*&amp;kraj=&amp;okres=CZ0642&amp;obec=&amp;ulice=&amp;obvod=&amp;smisto_typ=0&amp;centrum=&amp;obor=&amp;forma=0&amp;druh=">3</a></li>
+<li><a href="index.php?pg=vyhledavani-poskytovatele--pro-verejnost&amp;page=4&amp;q=*&amp;kraj=&amp;okres=CZ0642&amp;obec=&amp;ulice=&amp;obvod=&amp;smisto_typ=0&amp;centrum=&amp;obor=&amp;forma=0&amp;druh=">4</a></li>
+<li><a href="index.php?pg=vyhledavani-poskytovatele--pro-verejnost&amp;page=5&amp;q=*&amp;kraj=&amp;okres=CZ0642&amp;obec=&amp;ulice=&amp;obvod=&amp;smisto_typ=0&amp;centrum=&amp;obor=&amp;forma=0&amp;druh=">5</a></li>
+<li><a href="index.php?pg=vyhledavani-poskytovatele--pro-verejnost&amp;page=6&amp;q=*&amp;kraj=&amp;okres=CZ0642&amp;obec=&amp;ulice=&amp;obvod=&amp;smisto_typ=0&amp;centrum=&amp;obor=&amp;forma=0&amp;druh=">6</a></li>
+<li><a href="index.php?pg=vyhledavani-poskytovatele--pro-verejnost&amp;page=7&amp;q=*&amp;kraj=&amp;okres=CZ0642&amp;obec=&amp;ulice=&amp;obvod=&amp;smisto_typ=0&amp;centrum=&amp;obor=&amp;forma=0&amp;druh=">7</a></li>
+<li><a href="index.php?pg=vyhledavani-poskytovatele--pro-verejnost&amp;page=8&amp;q=*&amp;kraj=&amp;okres=CZ0642&amp;obec=&amp;ulice=&amp;obvod=&amp;smisto_typ=0&amp;centrum=&amp;obor=&amp;forma=0&amp;druh=">8</a></li>
+<li><a href="index.php?pg=vyhledavani-poskytovatele--pro-verejnost&amp;page=9&amp;q=*&amp;kraj=&amp;okres=CZ0642&amp;obec=&amp;ulice=&amp;obvod=&amp;smisto_typ=0&amp;centrum=&amp;obor=&amp;forma=0&amp;druh=">9</a></li>
+<li><a href="index.php?pg=vyhledavani-poskytovatele--pro-verejnost&amp;page=10&amp;q=*&amp;kraj=&amp;okres=CZ0642&amp;obec=&amp;ulice=&amp;obvod=&amp;smisto_typ=0&amp;centrum=&amp;obor=&amp;forma=0&amp;druh=">10</a></li>
+<li><a href="index.php?pg=vyhledavani-poskytovatele--pro-verejnost&amp;page=11&amp;q=*&amp;kraj=&amp;okres=CZ0642&amp;obec=&amp;ulice=&amp;obvod=&amp;smisto_typ=0&amp;centrum=&amp;obor=&amp;forma=0&amp;druh=">11</a></li>
+<li class="arrow"><a href="index.php?pg=vyhledavani-poskytovatele--pro-verejnost&amp;page=2&amp;q=*&amp;kraj=&amp;okres=CZ0642&amp;obec=&amp;ulice=&amp;obvod=&amp;smisto_typ=0&amp;centrum=&amp;obor=&amp;forma=0&amp;druh=">&raquo;</a></li>
+</ul>
+</div>
+</div>
+</div></div>
+</body>
+</html>
