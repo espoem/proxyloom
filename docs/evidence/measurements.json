@@ -5,7 +5,7 @@
 		"crawlCommand": "pnpm dlx apify-cli@1.14.0 run --purge",
 		"evalCommand": "python -c \"from datetime import date; from proxyloom_accuracy_eval.handler import handler; handler({'run_id': f'real-{date.today()}'})\"",
 		"environment": "Darwin 25.6.0 arm64, Apple M1 Pro, 8 cores, Node v26.13.1; crawl through two tinyproxy upstreams, PostgreSQL 18.7 and floci 2.5.0 in Podman containers, loopback only",
-		"note": "Each live Source answered its start page through the rotator (1 request each, both succeeded) and the Actor pushed 0 records: its extractors read the fixture layout (data-part attributes and the a.detail and a.epar-link links), which the live pages do not have. So every ground-truth key is missing and every field accuracy is n/a. Completeness here measures what the Actor reads from the live Sources today: nothing (ADR 0011). The Actor run followed robots.txt and the host limits of 1 request per second for NRPZS and 10 per minute for EMA; the manual requests that preceded it were not rate-limited (ADR 0011).",
+		"note": "The Actor crawled one NRPZS district list (Brno-město, okres CZ0642) and one EMA EPAR page (Ozempic) through the rotator: 5 NRPZS and 1 EMA records were valid and reached the database through ingest and the normalizer. EMA matched its 1 official row with every field equal. None of the 5 NRPZS keys is in the official file of the same day (5 extra keys, 0 matched), so NRPZS field accuracy is n/a; completeness is low because 6 records were crawled, not because the crawl failed.",
 		"crawlRaw": "docs/evidence/crawl-raw.json",
 		"eventRaw": "docs/evidence/accuracy-raw.json"
 	}

@@ -11,6 +11,7 @@ metadata:
 data:
   INPUT.json: |
     {{- $input := dict "startUrl" .Values.actor.startUrl "maxRecords" (int .Values.actor.maxRecords) "hostRates" .Values.actor.hostRates }}
+    {{- if .Values.actor.allowFastHostRates }}{{ $_ := set $input "allowFastHostRates" true }}{{ end }}
     {{- if .Values.actor.emaStartUrl }}{{ $_ := set $input "emaStartUrl" .Values.actor.emaStartUrl }}{{ end }}
     {{ toJson $input }}
 ---

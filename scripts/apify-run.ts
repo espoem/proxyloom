@@ -58,6 +58,11 @@ const Builds = z.object({ data: z.object({ items: z.array(z.object({ status: z.s
 export function runInput(env: { ACTOR_START_URL: string; INGEST_URL: string; INGEST_TOKEN: string }) {
 	const host = new URL(env.ACTOR_START_URL).hostname;
 	if (host !== 'nrpzs.uzis.cz') throw new Error(`The allowlist is nrpzs.uzis.cz only, the start URL is on ${host}`);
+	if (!/^CZ[0-9A-Z]{4}$/.test(new URL(env.ACTOR_START_URL).searchParams.get('okres') ?? '')) {
+		throw new Error(
+			'The start URL must be a per-district NRPZS list: its okres parameter is a district code, for example CZ0642',
+		);
+	}
 	return {
 		startUrl: env.ACTOR_START_URL,
 		maxRecords: MAX_RECORDS,

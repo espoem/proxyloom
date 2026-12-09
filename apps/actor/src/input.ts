@@ -1,5 +1,6 @@
 import { normalizeHost, parseHostRates } from '@proxyloom/rotator';
 import * as z from 'zod/mini';
+import { DISTRICT_BY_CODE } from './nrpzs-districts.js';
 
 /**
  * Used when the run supplies no `hostRates`. Each Source has a limit of its own: one request per second to NRPZS,
@@ -19,6 +20,10 @@ const httpUrlSchema = z.pipe(
 );
 
 const DEFAULT_MAX_RECORDS = 1_000;
+/** A run that names no `maxRequests` still sends at most this many page requests per Source, retries included. */
+export const DEFAULT_MAX_REQUESTS = 50;
+/** The register whose search lists the Actor crawls per district. */
+const NRPZS_HOST = 'nrpzs.uzis.cz';
 
 /**
  * The base URL of the ingest API: no credentials, query or fragment, and no path beyond a trailing slash, so the sink
@@ -62,6 +67,16 @@ function isValidHostRates(value: string): boolean {
 	}
 }
 
+/** The least time between two requests to a host that a rate list may ask for, unless the operator allows more. */
+const MIN_INTERVAL_SECS = 1;
+
+/** Whether every entry of the rate list keeps at least `MIN_INTERVAL_SECS` between two requests. */
+function isSlowEnough(value: string): boolean {
+	return [...parseHostRates(value).values()].every(
+		(policy) => policy.periodMs / policy.rate / 1000 >= MIN_INTERVAL_SECS,
+	);
+}
+
 const hostRatesSchema = z.string().check(
 	z.maxLength(500),
 	z.refine(isValidHostRates, {
@@ -72,15 +87,21 @@ const hostRatesSchema = z.string().check(
 /** Whether the rate list has an entry for the host of `url`, so a Source is never crawled under the rotator's default rate. */
 function hasRateFor(hostRates: string, url: string): boolean {
 	// An unparseable URL or rate list is reported by its own field's check, so this one has nothing to add.
-	if (!URL.canParse(url) || !isValidHostRates(hostRates)) {
-		return true;
-	}
-	return parseHostRates(hostRates).has(normalizeHost(new URL(url).hostname));
+	const host = hostKeyOf(url);
+	return host === undefined || !isValidHostRates(hostRates) || parseHostRates(hostRates).has(host);
 }
 
 /** The rate-list key of a URL's host, or undefined when the URL does not parse (its own field reports that). */
-function hostKeyOf(url: string): string | undefined {
+export function hostKeyOf(url: string): string | undefined {
 	return URL.canParse(url) ? normalizeHost(new URL(url).hostname) : undefined;
+}
+
+/**
+ * Whether `url` is on the NRPZS host and lacks a known `okres` code. The detail pages print no region or district, so a
+ * list that is not filtered to one yields no valid record. Another host (the fixture site) is not judged here.
+ */
+function isNrpzsUrlWithoutDistrict(url: string): boolean {
+	return hostKeyOf(url) === NRPZS_HOST && !DISTRICT_BY_CODE.has(new URL(url).searchParams.get('okres') ?? '');
 }
 
 /**
@@ -96,11 +117,33 @@ const inputSchema = z
 	.object({
 		startUrl: httpUrlSchema,
 		emaStartUrl: z.optional(httpUrlSchema),
+		emaEparUrls: z.optional(z.array(httpUrlSchema).check(z.minLength(1), z.maxLength(100))),
 		maxRecords: z.optional(z.int().check(z.gte(1), z.lte(100_000))),
+		maxRequests: z.optional(z.int().check(z.gte(1), z.lte(1_000_000))),
 		hostRates: z.optional(hostRatesSchema),
+		allowFastHostRates: z.optional(z.boolean()),
 		ingestUrl: z.optional(ingestUrlSchema),
 		ingestToken: z.optional(ingestTokenSchema),
 	})
+	.check(
+		z.refine(
+			({ hostRates, allowFastHostRates }) =>
+				allowFastHostRates === true ||
+				hostRates === undefined ||
+				!isValidHostRates(hostRates) ||
+				isSlowEnough(hostRates),
+			{
+				error: `must keep at least ${MIN_INTERVAL_SECS} s between two requests to a host (for example 1/s); set allowFastHostRates to ask for more`,
+				path: ['hostRates'],
+			},
+		),
+	)
+	.check(
+		z.refine(({ startUrl }) => !isNrpzsUrlWithoutDistrict(startUrl), {
+			error: 'must be a per-district list of NRPZS: its okres parameter must be a district code (for example CZ0642)',
+			path: ['startUrl'],
+		}),
+	)
 	.check(
 		z.refine(({ ingestUrl, ingestToken }) => (ingestUrl === undefined) === (ingestToken === undefined), {
 			error: 'ingestUrl and ingestToken go together: set both or neither',
@@ -109,15 +152,35 @@ const inputSchema = z
 	)
 	.check(
 		z.refine(
-			({ emaStartUrl, hostRates }) =>
-				emaStartUrl === undefined || hasRateFor(hostRates ?? DEFAULT_HOST_RATES, emaStartUrl),
-			{ error: 'must list a rate for the host of emaStartUrl, so EMA has its own limit', path: ['hostRates'] },
+			({ startUrl, emaStartUrl, emaEparUrls, hostRates }) =>
+				[startUrl, emaStartUrl, ...(emaEparUrls ?? [])].every(
+					(url) => url === undefined || hasRateFor(hostRates ?? DEFAULT_HOST_RATES, url),
+				),
+			{
+				error:
+					'must list a rate for the host of startUrl, emaStartUrl and emaEparUrls, so every Source has its own limit',
+				path: ['hostRates'],
+			},
 		),
 	)
 	.check(
 		z.refine(
-			({ startUrl, emaStartUrl }) => emaStartUrl === undefined || sourcesUseDifferentHosts(startUrl, emaStartUrl),
-			{ error: 'must be on another host than startUrl: each Source needs a host of its own', path: ['emaStartUrl'] },
+			({ startUrl, emaStartUrl, emaEparUrls }) =>
+				[emaStartUrl, ...(emaEparUrls ?? [])].every(
+					(url) => url === undefined || sourcesUseDifferentHosts(startUrl, url),
+				),
+			{
+				error: 'must be on another host than startUrl: each Source needs a host of its own',
+				path: ['emaStartUrl'],
+			},
+		),
+	)
+	.check(
+		z.refine(
+			({ emaStartUrl, emaEparUrls }) =>
+				new Set([emaStartUrl, ...(emaEparUrls ?? [])].flatMap((url) => (url === undefined ? [] : [hostKeyOf(url)])))
+					.size <= 1,
+			{ error: 'must all be on one host: EMA is one Source with one limit', path: ['emaEparUrls'] },
 		),
 	);
 
@@ -125,8 +188,12 @@ export interface ActorInput {
 	readonly startUrl: string;
 	/** First EMA EPAR list page. Absent: the run crawls NRPZS only. */
 	readonly emaStartUrl?: string;
+	/** EPAR pages to read directly. The live EMA has no crawlable list, so a run names the EPARs it wants. */
+	readonly emaEparUrls?: readonly string[];
 	/** Applies to each Source on its own. */
 	readonly maxRecords: number;
+	/** Page requests sent per Source, retries included. Applies to each Source on its own. */
+	readonly maxRequests: number;
 	readonly hostRates: string;
 	/** Where valid records are delivered, with the token that authorizes it. Both absent: the dataset only. */
 	readonly ingest?: { readonly baseUrl: string; readonly token: string };
@@ -141,11 +208,14 @@ export function parseActorInput(raw: unknown): ActorInput {
 	if (!result.success) {
 		throw new RangeError(`Invalid Actor input: ${z.prettifyError(result.error)}`);
 	}
-	const { startUrl, emaStartUrl, maxRecords, hostRates, ingestUrl, ingestToken } = result.data;
+	const { startUrl, emaStartUrl, emaEparUrls, maxRecords, maxRequests, hostRates, ingestUrl, ingestToken } =
+		result.data;
 	return {
 		startUrl,
 		...(emaStartUrl === undefined ? {} : { emaStartUrl }),
+		...(emaEparUrls === undefined ? {} : { emaEparUrls }),
 		maxRecords: maxRecords ?? DEFAULT_MAX_RECORDS,
+		maxRequests: maxRequests ?? DEFAULT_MAX_REQUESTS,
 		hostRates: hostRates ?? DEFAULT_HOST_RATES,
 		...(ingestUrl === undefined || ingestToken === undefined
 			? {}

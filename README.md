@@ -49,22 +49,22 @@ Completeness is the share of the official file's keys that the normalized databa
 
 Crawl: `pnpm dlx apify-cli@1.14.0 run --purge`. Evaluation: `python -c "from datetime import date; from proxyloom_accuracy_eval.handler import handler; handler({'run_id': f'real-{date.today()}'})"`. Environment: Darwin 25.6.0 arm64, Apple M1 Pro, 8 cores, Node v26.13.1; crawl through two tinyproxy upstreams, PostgreSQL 18.7 and floci 2.5.0 in Podman containers, loopback only. Run `real-2026-12-09`. Raw files: [crawl OUTPUT](docs/evidence/crawl-raw.json) and [accuracy.evaluated.v1 event](docs/evidence/accuracy-raw.json).
 
-Each live Source answered its start page through the rotator (1 request each, both succeeded) and the Actor pushed 0 records: its extractors read the fixture layout (data-part attributes and the a.detail and a.epar-link links), which the live pages do not have. So every ground-truth key is missing and every field accuracy is n/a. Completeness here measures what the Actor reads from the live Sources today: nothing (ADR 0011). The Actor run followed robots.txt and the host limits of 1 request per second for NRPZS and 10 per minute for EMA; the manual requests that preceded it were not rate-limited (ADR 0011).
+The Actor crawled one NRPZS district list (Brno-město, okres CZ0642) and one EMA EPAR page (Ozempic) through the rotator: 5 NRPZS and 1 EMA records were valid and reached the database through ingest and the normalizer. EMA matched its 1 official row with every field equal. None of the 5 NRPZS keys is in the official file of the same day (5 extra keys, 0 matched), so NRPZS field accuracy is n/a; completeness is low because 6 records were crawled, not because the crawl failed.
 
 | Source | Requests ok | Requests failed | Records pushed | Records invalid |
 | ------ | ----------- | --------------- | -------------- | --------------- |
-| NRPZS  | 1           | 0               | 0              | 0               |
-| EMA    | 1           | 0               | 0              | 0               |
+| NRPZS  | 7           | 0               | 5              | 0               |
+| EMA    | 1           | 0               | 1              | 0               |
 
-| Source | Ground-truth keys | Rejected rows | Matched | Completeness | Field accuracy                                                                                                                                              | Freshness in run window |
-| ------ | ----------------- | ------------- | ------- | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- |
-| NRPZS  | 41,190            | 9             | 0       | 0.0%         | address.district: n/a, address.municipality: n/a, address.postal_code: n/a, address.region: n/a, name: n/a, provider_type: n/a                              | n/a (0 of 0)            |
-| EMA    | 2,243             | 524           | 0       | 0.0%         | active_substance: n/a, atc_code: n/a, authorisation_status: n/a, authorised_on: n/a, marketing_authorisation_holder: n/a, name: n/a, therapeutic_areas: n/a | n/a (0 of 0)            |
+| Source | Ground-truth keys | Rejected rows | Matched | Completeness | Field accuracy                                                                                                                                                                   | Freshness in run window |
+| ------ | ----------------- | ------------- | ------- | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- |
+| NRPZS  | 41,190            | 9             | 0       | 0.0%         | address.district: n/a, address.municipality: n/a, address.postal_code: n/a, address.region: n/a, name: n/a, provider_type: n/a                                                   | 100.0% (5 of 5)         |
+| EMA    | 2,243             | 524           | 1       | 0.0%         | active_substance: 100.0%, atc_code: 100.0%, authorisation_status: 100.0%, authorised_on: 100.0%, marketing_authorisation_holder: 100.0%, name: 100.0%, therapeutic_areas: 100.0% | 100.0% (1 of 1)         |
 
 | Ground truth | File                                                                                                                           | Retrieved at                | Size    | SHA-256                                                                   |
 | ------------ | ------------------------------------------------------------------------------------------------------------------------------ | --------------------------- | ------- | ------------------------------------------------------------------------- |
-| NRPZS        | <https://datanzis.uzis.gov.cz/data/NR-01-NRPZS/NR-01-06/Otevrena-data-NR-01-06-nrpzs-mista-poskytovani-zdravotnich-sluzeb.csv> | 2026-12-09T11:22:30.274177Z | 28.5 MB | `sha256:e13480083557c99add4ec5289dcefd372e5267a343cf466eddcf1143527600c0` |
-| EMA          | <https://www.ema.europa.eu/en/documents/report/medicines-output-medicines-report_en.xlsx>                                      | 2026-12-09T11:22:32.755949Z | 0.9 MB  | `sha256:25582d5944d382823f99fcdb6aa0e70cae251159e088d8b646c28f252999c68a` |
+| NRPZS        | <https://datanzis.uzis.gov.cz/data/NR-01-NRPZS/NR-01-06/Otevrena-data-NR-01-06-nrpzs-mista-poskytovani-zdravotnich-sluzeb.csv> | 2026-12-09T19:30:50.607177Z | 28.5 MB | `sha256:e13480083557c99add4ec5289dcefd372e5267a343cf466eddcf1143527600c0` |
+| EMA          | <https://www.ema.europa.eu/en/documents/report/medicines-output-medicines-report_en.xlsx>                                      | 2026-12-09T19:30:51.338436Z | 0.9 MB  | `sha256:6410e345f6d08b5ea551e18a58b4a1707aa29852793951758ac476ccdde6c841` |
 
 ### Not measured
 

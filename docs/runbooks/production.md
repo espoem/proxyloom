@@ -107,8 +107,9 @@ Do this before the first deploy. The first job of `deploy.yml` (`armed`) refuses
 ```sh
 gh variable set AWS_DEPLOY_ROLE_ARN --body "arn:aws:iam::${ACCOUNT}:role/proxyloom-github-deploy"
 gh variable set AWS_TEARDOWN_ROLE_ARN --body "arn:aws:iam::${ACCOUNT}:role/proxyloom-github-teardown"
-# The NRPZS list page the platform run starts from (the host must be nrpzs.uzis.cz).
-gh variable set ACTOR_START_URL --body "<the NRPZS list URL>"
+# The NRPZS list page the platform run starts from: host nrpzs.uzis.cz, filtered to one district by its okres code
+# (the detail pages print no region or district, so a list without okres yields no valid record). docs/runbooks/actor.md, section 8.
+gh variable set ACTOR_START_URL --body "https://nrpzs.uzis.cz/index.php?pg=vyhledavani-poskytovatele--pro-verejnost&q=&kraj=&okres=CZ0642&obec=&ulice=&obvod=&smisto_typ=0&centrum=&obor=&forma=&druh=&Submit=Hledat"
 # Optional: a teleward bus that receives a copy of provider.upserted. Leave unset to deploy alone.
 # gh variable set TELEWARD_EVENT_BUS_ARN --body "arn:aws:events:eu-north-1:${ACCOUNT}:event-bus/teleward-demo"
 # production: the owner approves; main only

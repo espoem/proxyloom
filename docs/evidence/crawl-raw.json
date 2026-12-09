@@ -1,14 +1,23 @@
 {
-	"recordsPushed": 0,
+	"recordsPushed": 5,
 	"recordsInvalid": 0,
-	"requestsSucceeded": 1,
+	"requestsSucceeded": 7,
 	"requestsFailed": 0,
 	"skippedByRobots": [],
+	"emptyListPages": 0,
+	"driftedDetailPages": 0,
+	"rateLimited": false,
 	"ema": {
-		"recordsPushed": 0,
+		"recordsPushed": 1,
 		"recordsInvalid": 0,
 		"requestsSucceeded": 1,
 		"requestsFailed": 0,
-		"skippedByRobots": []
+		"skippedByRobots": [],
+		"emptyListPages": 0,
+		"driftedDetailPages": 0,
+		"rateLimited": false
+	},
+	"ingest": {
+		"recordsDelivered": 6
 	}
 }

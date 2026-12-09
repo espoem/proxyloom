@@ -88,7 +88,7 @@ A real evaluation appends one JSON line per run to `RESULT_PATH` (default `/tmp/
 
 ## 7. Refresh the evidence
 
-The accuracy block of `README.md` is rendered from `docs/evidence/measurements.json` and two raw files next to it (`crawl-raw.json`, the Actor's `OUTPUT`, and `accuracy-raw.json`, the `accuracy.evaluated.v1` event); see [ADR 11](../adr/0011-regenerated-evidence.md). A refresh crawls the two live Sources and is kept short: one start page per Source, at most 5 records, `robots.txt` honoured by Crawlee, all traffic through the rotator, with `hostRates` of 1 request per second for `nrpzs.uzis.cz` and 10 per minute for `www.ema.europa.eu`. Those rates are not guaranteed to hold. The rotator counts CONNECT tunnels, not requests: one HTTPS tunnel carries several requests, so a burst inside a tunnel is not paced (live, 6 NRPZS pages arrived in 2.2 s under a 1/s limit, and EMA answered 429; gap G-30 in `teleward/.wayfinder/mvp/log/gaps.md`). Per-host pacing in the crawler is the layer meant to enforce the limit, and this branch does not have it yet (ticket G-29 adds it). Until then keep `maxRecords` low, as in step 2, and do not repeat a refresh in a loop. It downloads the official NRPZS CSV (28.5 MB) and the EMA report (0.9 MB) once. It makes no AWS and no Apify call: the database and the event bus are local containers. Run it from the repository root.
+The accuracy block of `README.md` is rendered from `docs/evidence/measurements.json` and two raw files next to it (`crawl-raw.json`, the Actor's `OUTPUT`, and `accuracy-raw.json`, the `accuracy.evaluated.v1` event); see [ADR 11](../adr/0011-regenerated-evidence.md). A refresh crawls the two live Sources and is kept short: one per-district NRPZS list (the detail pages print no district, so the list must be filtered to one by its `okres` code) and one EPAR page of EMA (EMA has no list a crawler can read), at most 5 records, at most 8 NRPZS and 3 EMA page requests (`maxRequests`, retries included), `robots.txt` honoured by Crawlee, all traffic through the rotator, with `hostRates` of 1 request per second for `nrpzs.uzis.cz` and 10 per minute for `www.ema.europa.eu`. Those rates are not guaranteed to hold. The rotator counts CONNECT tunnels, not requests: one HTTPS tunnel carries several requests, so a burst inside a tunnel is not paced (live, 6 NRPZS pages arrived in 2.2 s under a 1/s limit, and EMA answered 429; gap G-30 in `teleward/.wayfinder/mvp/log/gaps.md`). The crawler's own pacing is what enforces the limit: it keeps the interval of the host's `hostRates` entry between two requests to the host, and the Actor's rotator retries nothing by default, so a 429 stops the crawl (the [actor runbook](actor.md), section 8). Keep `maxRequests` low, as in step 2, and do not repeat a refresh in a loop. It downloads the official NRPZS CSV (28.5 MB) and the EMA report (0.9 MB) once. It makes no AWS and no Apify call: the database and the event bus are local containers. Run it from the repository root.
 
 1. Start the upstream pool, a database and an emulator, all on loopback. The PostgreSQL and floci containers have names of their own. The step needs host ports 5440 and 4599 free, and moves the two tinyproxy upstreams to 18881 and 18882 (the compose defaults 8881 and 8882 are the ones the [actor runbook](actor.md) uses). Wait until the database accepts connections, then apply the migrations.
 
@@ -103,23 +103,31 @@ The accuracy block of `README.md` is rendered from `docs/evidence/measurements.j
    until podman exec evidence-postgres pg_isready -U proxyloom; do sleep 1; done
    DATABASE_URL=postgresql://proxyloom:proxyloom@localhost:5440/proxyloom \
      mise exec -- uv run --no-sync python -m proxyloom_normalizer.migrate
+   mkdir -p tmp/evidence
+   AWS_ENDPOINT_URL=http://localhost:4599 INGEST_TOKEN=dev-ingest-token scripts/bootstrap-ingest.sh > tmp/evidence/ingest.env
    ```
 
-2. Crawl. The input starts NRPZS at one search result list and EMA at the EPAR list. The Actor writes its summary to `OUTPUT`.
+2. Crawl. The records reach the database only through the ingest API and the normalizer, so start both first, then run the Actor with `ingestUrl` and `ingestToken` in its input. The input starts NRPZS at one per-district list (take the code of a district from the `okres` select of the NRPZS search form; the Actor refuses an NRPZS `startUrl` without a known one) and names one EPAR page of EMA in `emaEparUrls`. `maxRequests` is 8, which the Actor applies to each Source alone: NRPZS sends at most 8 requests (the list and up to 5 details need 6), and EMA's one EPAR URL needs 1 request and at most 3 with retries, inside the 3-request budget of a refresh. The Actor writes its summary to `OUTPUT`.
 
    ```sh
+   set -a && . tmp/evidence/ingest.env && set +a
+   export AWS_ENDPOINT_URL=http://localhost:4599 AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test AWS_DEFAULT_REGION=eu-north-1
+   export DATABASE_URL=postgresql://proxyloom:proxyloom@localhost:5440/proxyloom
+   (cd apps/ingest && exec mise exec -- uv run --no-sync uvicorn proxyloom_ingest.main:app --host 127.0.0.1 --port 8080 > ../../tmp/evidence/ingest.log 2>&1) &
+   QUEUE_URL="${MAIN_QUEUE_URL}" mise exec -- uv run --no-sync python -m proxyloom_normalizer.worker > tmp/evidence/normalizer.log 2>&1 &
+   curl --retry 10 --retry-connrefused --retry-all-errors --retry-delay 1 -fsS http://127.0.0.1:8080/health
    mise exec -- pnpm nx run actor:build
    cd apps/actor
    rm -rf storage
    mkdir -p storage/key_value_stores/default
-   printf '%s\n' '{"startUrl":"https://nrpzs.uzis.cz/index.php?pg=vyhledavani-poskytovatele--pro-verejnost&q=ordinace&Submit=Hledat","emaStartUrl":"https://www.ema.europa.eu/en/medicines/human/EPAR","maxRecords":5,"hostRates":"nrpzs.uzis.cz=1/s,www.ema.europa.eu=10/m:burst=1"}' > storage/key_value_stores/default/INPUT.json
+   printf '%s\n' '{"startUrl":"https://nrpzs.uzis.cz/index.php?pg=vyhledavani-poskytovatele--pro-verejnost&q=&kraj=&okres=CZ0642&obec=&ulice=&obvod=&smisto_typ=0&centrum=&obor=&forma=&druh=&Submit=Hledat","emaEparUrls":["https://www.ema.europa.eu/en/medicines/human/EPAR/ozempic"],"maxRecords":5,"maxRequests":8,"hostRates":"nrpzs.uzis.cz=1/s,www.ema.europa.eu=10/m:burst=1","ingestUrl":"http://127.0.0.1:8080","ingestToken":"dev-ingest-token"}' > storage/key_value_stores/default/INPUT.json
    ROTATOR_UPSTREAMS=http://127.0.0.1:18881,http://127.0.0.1:18882 APIFY_CLI_DISABLE_TELEMETRY=1 \
      mise exec -- pnpm dlx apify-cli@1.14.0 run --purge
    cat storage/key_value_stores/default/OUTPUT
    cd ../..
    ```
 
-   The records reach the database only through the ingest API and the normalizer ([ingest runbook](ingest.md), sections 1 to 3, with `ingestUrl` and `ingestToken` in the input). While the Actor pushes 0 records, as the README shows, there is nothing to deliver and the database stays empty.
+   Give the normalizer a few seconds to drain the queue (`tail tmp/evidence/normalizer.log`), then stop the two background services (`kill %1 %2`, or find them with `pgrep -f proxyloom_ingest.main` and `pgrep -f proxyloom_normalizer.worker`). A run that pushes 0 valid records has failed (the Actor exits 1): read the `Layout drift` lines in its log before anything else.
 
 3. Evaluate against the official files. The run id is the day, so a second run on one day needs another id.
 
