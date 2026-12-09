@@ -12,7 +12,7 @@ import {
 import { INGEST_FUNCTION_URL } from './proxyloom-names.ts';
 
 const env = {
-	ACTOR_START_URL: 'https://nrpzs.uzis.cz/index.php',
+	ACTOR_START_URL: 'https://nrpzs.uzis.cz/index.php?pg=vyhledavani-poskytovatele--pro-verejnost&okres=CZ0642',
 	INGEST_URL: 'https://abc.lambda-url.eu-north-1.on.aws/',
 	INGEST_TOKEN: 'a'.repeat(32),
 };
@@ -37,6 +37,15 @@ describe('runInput', () => {
 			ingestToken: env.INGEST_TOKEN,
 		});
 	});
+
+	it.each([
+		'https://nrpzs.uzis.cz/index.php',
+		'https://nrpzs.uzis.cz/index.php?q=ordinace',
+		'https://nrpzs.uzis.cz/index.php?okres=',
+		'https://nrpzs.uzis.cz/index.php?okres=064',
+	])('refuses the NRPZS start URL %s, which names no district', (startUrl) =>
+		expect(() => runInput({ ...env, ACTOR_START_URL: startUrl })).toThrow('per-district'),
+	);
 
 	it.each(['https://www.ema.europa.eu/en', 'https://nrpzs.uzis.cz.evil.example/', 'https://example.com/'])(
 		'refuses a start URL outside the allowlist: %s',

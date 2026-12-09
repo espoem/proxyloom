@@ -129,6 +129,7 @@ describe('Actor against tinyproxy and the fixture site in containers', () => {
 			input: {
 				startUrl: 'http://fixture:8080/poskytovatele/',
 				emaStartUrl: 'http://ema-fixture:8080/en/medicines/human/EPAR/',
+				allowFastHostRates: true,
 				hostRates: 'fixture=5/s,ema-fixture=2/s',
 			},
 			// ROTATOR_ALLOW_PRIVATE_TARGETS: the rotator passes the name `fixture` to tinyproxy, which resolves it.
@@ -234,7 +235,7 @@ describe('Actor process lifecycle', () => {
 
 	it('exits 1 on a failed start, with a fixed message and no credentials in the output', async () => {
 		const result = await runActor({
-			input: { startUrl: `${fixture.origin}/poskytovatele/` },
+			input: { startUrl: `${fixture.origin}/poskytovatele/`, allowFastHostRates: true, hostRates: '127.0.0.1=20/s' },
 			env: { APIFY_PROXY_PASSWORD: 'hunter2-secret' },
 		});
 		try {
@@ -262,7 +263,7 @@ describe('Actor process lifecycle', () => {
 	it('takes the Apify in-platform proxy variables as its upstream and keeps the password out of the output', async () => {
 		const { port } = new URL(upstream.url);
 		const result = await runActor({
-			input: { startUrl: `${fixture.origin}/poskytovatele/`, hostRates: '127.0.0.1=20/s' },
+			input: { startUrl: `${fixture.origin}/poskytovatele/`, allowFastHostRates: true, hostRates: '127.0.0.1=20/s' },
 			env: {
 				APIFY_PROXY_HOSTNAME: '127.0.0.1',
 				APIFY_PROXY_PORT: port,
@@ -289,6 +290,7 @@ describe('Actor process lifecycle', () => {
 			input: {
 				startUrl: `${fixture.origin}/poskytovatele/`,
 				emaStartUrl: `http://localhost:${port}/en/medicines/human/EPAR/`,
+				allowFastHostRates: true,
 				hostRates: '127.0.0.1=20/s,localhost=20/s',
 			},
 			env: { ROTATOR_UPSTREAMS: upstream.url, ROTATOR_ALLOW_PRIVATE_TARGETS: 'true' },
@@ -310,6 +312,7 @@ describe('Actor process lifecycle', () => {
 			input: {
 				startUrl: `${fixture.origin}/poskytovatele/`,
 				emaStartUrl: 'https://www.ema.europa.eu/',
+				allowFastHostRates: true,
 				hostRates: '127.0.0.1=20/s',
 			},
 			env: { ROTATOR_UPSTREAMS: upstream.url },
@@ -352,7 +355,7 @@ describe('Actor process lifecycle', () => {
 
 	it('exits 1 with a failed status when every request fails', async () => {
 		const result = await runActor({
-			input: { startUrl: `${fixture.origin}/poskytovatele/`, hostRates: '127.0.0.1=20/s' },
+			input: { startUrl: `${fixture.origin}/poskytovatele/`, allowFastHostRates: true, hostRates: '127.0.0.1=20/s' },
 			// Nothing listens on port 9 (discard): the robots.txt fetch fails with a 5xx, which means "disallow everything".
 			env: {
 				APIFY_PROXY_HOSTNAME: '127.0.0.1',

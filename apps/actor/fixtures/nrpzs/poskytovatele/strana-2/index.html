@@ -1,49 +1,109 @@
 <!doctype html>
 <html lang="cs">
-	<head>
-		<meta charset="utf-8" />
-		<meta name="viewport" content="width=device-width, initial-scale=1" />
-		<title>Poskytovatelé, strana 2 | Fixture NRPZS</title>
-	</head>
-	<body>
-		<header><a href="/poskytovatele/">Národní registr poskytovatelů zdravotních služeb (fixture)</a></header>
-		<main>
-			<h1>Poskytovatelé zdravotních služeb</h1>
-			<table class="seznam">
-				<thead>
-					<tr>
-						<th>Název</th>
-						<th>IČO</th>
-						<th>Obec</th>
-					</tr>
-				</thead>
-				<tbody>
-					<tr>
-						<td><a class="detail" href="/poskytovatel/27082512-2001/">Zubní ordinace Plzeň</a></td>
-						<td>27082512</td>
-						<td>Plzeň</td>
-					</tr>
-					<tr>
-						<td><a class="detail" href="/poskytovatel/60949121-2002/">Oční centrum Olomouc</a></td>
-						<td>60949121</td>
-						<td>Olomouc</td>
-					</tr>
-					<tr>
-						<td><a class="detail" href="/poskytovatel/12345678-2003/">Ordinace s chybným IČO</a></td>
-						<td>12345678</td>
-						<td>Liberec</td>
-					</tr>
-					<tr>
-						<td><a class="detail" href="/poskytovatel/00064165-2004/">(bez názvu)</a></td>
-						<td>00064165</td>
-						<td>Liberec</td>
-					</tr>
-				</tbody>
-			</table>
-			<nav>
-				<a rel="prev" href="/poskytovatele/">Předchozí</a>
-				<a class="export" href="/interni/export/">Export (interní)</a>
-			</nav>
-		</main>
-	</body>
+<head>
+<meta charset="utf-8" />
+<title>Poskytovatelé, strana 2 | Fixture NRPZS</title>
+</head>
+<body>
+<div class="row"><div class="columns" id="body-inner" role="main">
+<h1>Pro veřejnost</h1>
+<form action="index.php?pg=vyhledavani-poskytovatele--pro-verejnost" method="get">
+<select name="okres" id="select_okres">
+<option value=""></option>
+<option value="CZ0100" selected="selected" data-krajcode="010">Hlavní město Praha</option>
+</select>
+</form>
+<div class="medium-12 columns text-center"><ul class="pagination">
+<li class="arrow"><a href="/interni/export/">&raquo;</a></li>
+</ul>
+</div>
+<div class="medium-12 columns">
+
+<div class="row result">
+<div class="small-6 columns">
+<h5>Zubní ordinace Plzeň</h5>
+<p>zubní lékařství
+</p>
+</div>
+      <div class="small-2 columns">
+  <label>ADRESA:</label>
+  <p>
+      Americká 3<br />
+   30100 Plzeň
+  </p>
+  </div>
+<div class="small-2 columns">
+ <span>IČO&nbsp;27082512</span></div>
+      <div class="small-2 columns">
+  <a href="/detail-2001-zubni-ordinace-plzen.html" class="button tiny expand radius">Zobrazit detail</a>
+  </div>
+</div>
+
+<div class="row result">
+<div class="small-6 columns">
+<h5>Oční centrum Olomouc</h5>
+<p>oftalmologie
+</p>
+</div>
+      <div class="small-2 columns">
+  <label>ADRESA:</label>
+  <p>
+      Hynaisova 8<br />
+   77900 Olomouc
+  </p>
+  </div>
+<div class="small-2 columns">
+ <span>IČO&nbsp;60949121</span></div>
+      <div class="small-2 columns">
+  <a href="/detail-2002-ocni-centrum-olomouc.html" class="button tiny expand radius">Zobrazit detail</a>
+  </div>
+</div>
+
+<div class="row result">
+<div class="small-6 columns">
+<h5>Ordinace s chybným IČO</h5>
+<p>praktické lékařství
+</p>
+</div>
+      <div class="small-2 columns">
+  <label>ADRESA:</label>
+  <p>
+      <br />
+   46001 Liberec
+  </p>
+  </div>
+<div class="small-2 columns">
+ <span>IČO&nbsp;12345678</span></div>
+      <div class="small-2 columns">
+  <a href="/detail-2003-ordinace-s-chybnym-ico.html" class="button tiny expand radius">Zobrazit detail</a>
+  </div>
+</div>
+
+<div class="row result">
+<div class="small-6 columns">
+<h5></h5>
+<p>praktické lékařství
+</p>
+</div>
+      <div class="small-2 columns">
+  <label>ADRESA:</label>
+  <p>
+      <br />
+   46001 Liberec
+  </p>
+  </div>
+<div class="small-2 columns">
+ <span>IČO&nbsp;00064165</span></div>
+      <div class="small-2 columns">
+  <a href="/detail-2004-bez-nazvu.html" class="button tiny expand radius">Zobrazit detail</a>
+  </div>
+</div>
+
+</div>
+<div class="medium-12 columns text-center"><ul class="pagination">
+<li class="arrow"><a href="/interni/export/">&raquo;</a></li>
+</ul>
+</div>
+</div></div>
+</body>
 </html>

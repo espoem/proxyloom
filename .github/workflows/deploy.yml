@@ -53,8 +53,8 @@ jobs:
           ACTOR_START_URL: ${{ vars.ACTOR_START_URL }}
         run: |
           # The Apify run crawls this one host and nothing else (scripts/apify-run.ts says the same); a typo is found now, not after the deploy.
-          if [[ ! "${ACTOR_START_URL}" =~ ^https://nrpzs\.uzis\.cz/[^[:space:]]*$ ]]; then
-            echo "The repository variable ACTOR_START_URL must be an https://nrpzs.uzis.cz/ URL (docs/runbooks/actor.md); nothing has been created yet." >&2
+          if [[ ! "${ACTOR_START_URL}" =~ ^https://nrpzs\.uzis\.cz/[^[:space:]#]*[?\&]okres=CZ[0-9A-Z]{4}([\&#][^[:space:]]*)?$ ]]; then
+            echo "The repository variable ACTOR_START_URL must be a per-district NRPZS list: an https://nrpzs.uzis.cz/ URL whose okres parameter is a district code such as CZ0642 (docs/runbooks/actor.md); nothing has been created yet." >&2
             exit 1
           fi
           if [[ ! "${TEARDOWN_ROLE_ARN}" =~ ^arn:aws:iam::[0-9]{12}:role/proxyloom-github-teardown$ ]]; then

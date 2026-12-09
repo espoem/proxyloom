@@ -174,7 +174,13 @@ def _run_actor(ingest_url: str, otlp_url: str | None) -> dict[str, Any]:
 			_node_process(["fixtures/upstream-proxy.ts"], base_env, "upstream listening on ") as upstream,
 		):
 			kv.joinpath("INPUT.json").write_text(
-				json.dumps({"startUrl": f"{fixture}/poskytovatele/", "hostRates": "127.0.0.1=5/s"})
+				json.dumps(
+					{
+						"startUrl": f"{fixture}/poskytovatele/",
+						"hostRates": "127.0.0.1=5/s",
+						"allowFastHostRates": True,
+					}
+				)
 			)
 			env = {
 				**base_env,

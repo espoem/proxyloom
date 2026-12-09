@@ -1,12 +1,12 @@
 import { log } from '@crawlee/cheerio';
 import { context, SpanStatusCode, trace, type Span } from '@opentelemetry/api';
-import { formatSafeError } from '@proxyloom/rotator';
+import { formatSafeError, parseHostRates } from '@proxyloom/rotator';
 import { Actor } from 'apify';
 import { crawlSource, type CrawlSummary } from './crawler.js';
 import { EMA_SOURCE } from './ema.js';
 import { IngestSink } from './ingest-sink.js';
 import { parseIngestTarget } from './ingest.js';
-import { parseActorInput } from './input.js';
+import { hostKeyOf, parseActorInput } from './input.js';
 import { NRPZS_SOURCE } from './nrpzs.js';
 import { evaluateOutcome } from './outcome.js';
 import { createMedicineValidator, createRecordValidator } from './record-validator.js';
@@ -21,6 +21,9 @@ const NOTHING_CRAWLED: CrawlSummary = {
 	requestsSucceeded: 0,
 	requestsFailed: 0,
 	skippedByRobots: [],
+	emptyListPages: 0,
+	driftedDetailPages: 0,
+	rateLimited: false,
 };
 
 /** The per-Source summaries of one run. `ema` is absent when the input gave no `emaStartUrl`. */
@@ -39,6 +42,19 @@ function sinkFor(ingest: IngestSink | undefined): { push(record: object): Promis
 			await ingest?.push(record);
 		},
 	};
+}
+
+/**
+ * The emission interval of the host's entry in the rate list, in seconds: `1/s` is 1, `10/m` is 6. The input check
+ * guarantees an entry for every crawled host, so a missing one is a defect and the run stops rather than crawl unpaced.
+ */
+function intervalSecsFor(hostRates: string, url: string): number {
+	const host = hostKeyOf(url);
+	const policy = host === undefined ? undefined : parseHostRates(hostRates).get(host);
+	if (policy === undefined) {
+		throw new Error(`hostRates has no entry for the host of ${new URL(url).origin}: the crawl would run unpaced`);
+	}
+	return policy.periodMs / policy.rate / 1000;
 }
 
 async function crawl(signal: AbortSignal, crawledAt: Date): Promise<RunSummary> {
@@ -65,6 +81,7 @@ async function crawl(signal: AbortSignal, crawledAt: Date): Promise<RunSummary> 
 		const common = {
 			proxyUrl: rotator.url,
 			maxRecords: input.maxRecords,
+			maxRequests: input.maxRequests,
 			logger: {
 				info: (message: string, data?: Record<string, unknown>) => log.info(message, data),
 				warning: (message: string, data?: Record<string, unknown>) => log.warning(message, data),
@@ -75,17 +92,26 @@ async function crawl(signal: AbortSignal, crawledAt: Date): Promise<RunSummary> 
 		const nrpzs = await crawlSource(NRPZS_SOURCE, {
 			...common,
 			startUrl: input.startUrl,
+			minRequestIntervalSecs: intervalSecsFor(input.hostRates, input.startUrl),
 			validate: createRecordValidator(),
 			sink: sinkFor(providerIngest),
 		});
 		// A stopped run still delivers what it had validated: SIGTERM drains instead of dropping the buffer.
 		await providerIngest?.flush();
-		if (input.emaStartUrl === undefined || signal.aborted) {
+		if ((input.emaStartUrl === undefined && input.emaEparUrls === undefined) || signal.aborted) {
 			return { nrpzs, ...(target ? { ingested: delivered() } : {}) };
 		}
+		// One Source that says to slow down ends the run: the run has failed, and the others are not asked meanwhile.
+		if (nrpzs.rateLimited) {
+			log.warning('NRPZS answered 429 Too Many Requests, so EMA is not crawled in this run');
+			return { nrpzs, ...(target ? { ingested: delivered() } : {}) };
+		}
+		const emaUrl = input.emaStartUrl ?? input.emaEparUrls?.[0] ?? '';
 		const ema = await crawlSource(EMA_SOURCE, {
 			...common,
-			startUrl: input.emaStartUrl,
+			...(input.emaStartUrl === undefined ? {} : { startUrl: input.emaStartUrl }),
+			...(input.emaEparUrls === undefined ? {} : { detailUrls: input.emaEparUrls }),
+			minRequestIntervalSecs: intervalSecsFor(input.hostRates, emaUrl),
 			validate: createMedicineValidator(),
 			sink: sinkFor(medicineIngest),
 		});

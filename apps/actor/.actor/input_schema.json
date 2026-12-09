@@ -6,7 +6,7 @@
 		"startUrl": {
 			"title": "First list page",
 			"type": "string",
-			"description": "URL of the first NRPZS provider list page. Only this host is crawled. robots.txt of the host is honoured.",
+			"description": "URL of the first NRPZS provider list page. Only this host is crawled. robots.txt of the host is honoured. On nrpzs.uzis.cz it must be a per-district list: its okres parameter must be a district code (for example CZ0642), because the detail pages print no region or district.",
 			"editor": "textfield",
 			"prefill": "http://fixture:8080/poskytovatele/"
 		},
@@ -17,6 +17,13 @@
 			"editor": "textfield",
 			"prefill": "http://ema-fixture:8080/en/medicines/human/EPAR/"
 		},
+		"emaEparUrls": {
+			"title": "EMA EPAR pages (optional)",
+			"type": "array",
+			"description": "EPAR pages to read directly, for example https://www.ema.europa.eu/en/medicines/human/EPAR/ozempic. The live EMA has no crawlable list (its search is disallowed for robots and /en/medicines/human/EPAR is a 404), so a run names the EPARs it wants. They must share one host, which needs its own entry in hostRates.",
+			"editor": "stringList",
+			"maxItems": 100
+		},
 		"maxRecords": {
 			"title": "Maximum records",
 			"type": "integer",
@@ -25,12 +32,26 @@
 			"minimum": 1,
 			"maximum": 100000
 		},
+		"maxRequests": {
+			"title": "Maximum page requests",
+			"type": "integer",
+			"description": "Each crawl sends at most this many page requests, retries included (list and detail pages; robots.txt is not counted). NRPZS and EMA count separately.",
+			"default": 50,
+			"minimum": 1,
+			"maximum": 1000000
+		},
 		"hostRates": {
 			"title": "Per-host rate limits",
 			"type": "string",
 			"description": "Rotator rate limits as `host=rate/unit[:burst=N]`, comma separated, units s, m or h. Each Source has an entry of its own. Example: nrpzs.uzis.cz=1/s,www.ema.europa.eu=10/m:burst=1",
 			"default": "nrpzs.uzis.cz=1/s,www.ema.europa.eu=10/m:burst=1",
 			"editor": "textfield"
+		},
+		"allowFastHostRates": {
+			"title": "Allow rates above 1 request per second",
+			"type": "boolean",
+			"description": "The Actor refuses a rate that asks for more than one request per second to a host. Set this only for your own site or a local fixture.",
+			"default": false
 		},
 		"ingestUrl": {
 			"title": "Ingest API base URL (optional)",
@@ -43,7 +64,7 @@
 		"ingestToken": {
 			"title": "Ingest token (optional)",
 			"type": "string",
-			"description": "The bearer token the ingest API expects: 16 to 512 visible ASCII characters. Stored encrypted by Apify and never logged.",
+			"description": "The bearer token the ingest API expects: 16 to 512 visible ASCII characters (the Actor checks this when it starts; apify-cli refuses `pattern` and length limits on a secret field). Stored encrypted by Apify and never logged.",
 			"editor": "textfield",
 			"isSecret": true
 		}

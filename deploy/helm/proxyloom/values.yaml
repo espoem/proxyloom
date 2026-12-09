@@ -119,6 +119,8 @@ actor:
   emaStartUrl: ""
   maxRecords: 100
   hostRates: fixture=20/s
+  # The Actor refuses more than 1 request per second to a host unless this is true; the fixture site is ours.
+  allowFastHostRates: true
   # Other tinyproxy-style upstreams, comma separated. The local profile uses the in-cluster tinyproxy.
   upstreams: ""
 

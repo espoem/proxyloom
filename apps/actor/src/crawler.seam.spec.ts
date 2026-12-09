@@ -67,19 +67,52 @@ describe('crawler through the rotator and a proxy upstream pool', () => {
 		expect(summary.recordsPushed).toBe(5);
 	});
 
+	it('carries the district of the list into every record, with its region from the table', () => {
+		expect(records).toHaveLength(5);
+		for (const record of records) {
+			expect(record.address).toMatchObject({ district: 'Hlavní město Praha', region: 'Hlavní město Praha' });
+		}
+	});
+
 	it('counts and logs the invalid records without their values, and does not push them', () => {
 		expect(summary.recordsInvalid).toBe(2);
-		expect(warnings).toHaveLength(2);
-		const logged = JSON.stringify(warnings);
+		const rejections = warnings.filter((warning) => warning.message.includes('provider.record.v1'));
+		expect(rejections).toHaveLength(2);
+		const logged = JSON.stringify(rejections);
 		expect(logged).toContain('checksum');
 		expect(logged).not.toContain('Ordinace s chybným IČO');
-		for (const { data } of warnings) {
+		for (const { data } of rejections) {
 			expect(Object.keys(data ?? {}).toSorted()).toEqual(['issues', 'url']);
 			for (const issue of (data?.['issues'] as object[] | undefined) ?? []) {
 				expect(Object.keys(issue).toSorted()).toEqual(['path', 'rule']);
 			}
 		}
 		expect(records.some((record) => record.ico === '12345678')).toBe(false);
+	});
+
+	it('reports the page without a name as layout drift, once, by path and field name only', () => {
+		// 2004 is a page whose required `name` is blank: the guard cannot tell data from layout, so it reports both.
+		const drift = warnings.filter((warning) => warning.message === 'Layout drift');
+		expect(drift).toEqual([
+			{
+				message: 'Layout drift',
+				data: { source: 'NRPZS', page: 'detail', url: '/detail-2004-bez-nazvu.html', missingFields: ['name'] },
+			},
+		]);
+		expect(summary).toMatchObject({ driftedDetailPages: 1, emptyListPages: 0 });
+	});
+
+	it('warns about optional fields a page lacks, by name only, and does not count it as drift', () => {
+		const optional = warnings.filter((warning) => warning.message === 'Layout drift in optional fields');
+		expect(optional.length).toBeGreaterThan(0);
+		for (const { data } of optional) {
+			expect(Object.keys(data ?? {}).toSorted()).toEqual(['missingFields', 'page', 'source', 'url']);
+			for (const field of (data?.['missingFields'] as string[]) ?? []) {
+				expect(NRPZS_SOURCE.optionalFields).toContain(field);
+			}
+		}
+		// Page 2004 is the only drifted page; the pages that lack contacts or geo are valid records.
+		expect(summary.driftedDetailPages).toBe(1);
 	});
 
 	it('fetches robots.txt and never requests the disallowed path', () => {

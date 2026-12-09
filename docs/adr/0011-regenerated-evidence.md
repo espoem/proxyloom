@@ -26,8 +26,8 @@ Finding that out took manual requests outside the Actor and the rotator, so no r
 
 ## Consequences
 
-- The first refresh after the extractors are fixed must keep `maxRecords` low. The rotator counts CONNECT tunnels, not requests inside one (gap G-30), and this branch has no per-host pacing in the crawler (G-29 adds it), so the host limits are not guaranteed for a crawl of more than a start page. The runbook says so.
+- A refresh keeps `maxRecords` and `maxRequests` low. The rotator counts CONNECT tunnels, not requests inside one (gap G-30), so the crawler's own per-host pacing (G-29) is what holds the host limit; the Actor's rotator retries nothing by default, so a 429 stops the crawl. The runbook says so.
 - A new measurement means running the commands of the runbook ("Refresh the evidence"), `node scripts/evidence.ts record`, then committing the changed JSON and the README together.
-- Until the extractors read the live layout, a refresh shows 0 records. The live detail page labels its fields in `label` elements (`Název poskytovatele`, `IČO`, `ID záznamu`) instead of the fixture's attributes, so the extractors and their mapping to a Place of care record need their own decision. That is a separate ticket.
+- The extractors read the live layout (G-29): a refresh starts NRPZS at a per-district list and names EMA's EPAR pages in `emaEparUrls`, because the detail pages print no district and EMA has no list a crawler can read. A refresh whose Actor pushes no valid record has failed, and the measurement is not recorded as a real run.
 - The two ADRs that were numbered 0003 are now 0003 (rotator) and 0010 (supply chain). The index test fails on a gap or a duplicate.
 - `markdown-it` and `github-slugger` are dev dependencies of `scripts`. [ADR 12](0012-apify-secret-input-schema.md) records the Apify schema change made in the same slice.
