@@ -727,21 +727,15 @@ export function boundaryPolicy(account: string): PolicyDocument {
 				Resource: arn('events', account, 'event-bus/proxyloom-*'),
 			},
 			{
-				// The one bridge to teleward: only the event the contract names, only on teleward's buses.
+				// The one bridge to teleward: only the event the contract names, only on teleward's buses. `events:detail-type`
+				// is multi-valued (one per entry of a PutEvents call), so ForAllValues refuses a call that carries any other type.
+				// It also matches when EventBridge supplies no type (a rule's target role delivering to another bus); the bus
+				// ARN alone decides then.
 				Sid: 'PublishTheUpsertedEventToTheTelewardBus',
 				Effect: 'Allow',
 				Action: ['events:PutEvents'],
 				Resource: arn('events', account, `event-bus/${OTHER_PROJECT}-*`),
-				Condition: { StringEquals: { 'events:detail-type': PROVIDER_UPSERTED_TYPE } },
-			},
-			{
-				// EventBridge may not supply `events:detail-type` when a rule's target role delivers to another bus; the two
-				// statements together allow the right type, or no type at all, and still refuse any other type.
-				Sid: 'PublishToTheTelewardBusWhenTheTypeIsNotSupplied',
-				Effect: 'Allow',
-				Action: ['events:PutEvents'],
-				Resource: arn('events', account, `event-bus/${OTHER_PROJECT}-*`),
-				Condition: { Null: { 'events:detail-type': 'true' } },
+				Condition: { 'ForAllValues:StringEquals': { 'events:detail-type': [PROVIDER_UPSERTED_TYPE] } },
 			},
 			{
 				Sid: 'TheRawPayloadBuckets',

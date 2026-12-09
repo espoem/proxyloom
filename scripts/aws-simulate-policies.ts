@@ -712,6 +712,9 @@ export const cases = (account: string): Case[] => {
 	];
 };
 
+/** Condition keys IAM evaluates as lists, so the simulator must pass them as `stringList`. */
+const MULTI_VALUED_KEYS = new Set(['events:detail-type']);
+
 const documents = (account: string): Record<Case['policy'], PolicyDocument[]> => ({
 	execution: executionPolicies(account).map((policy) => policy.document),
 	boundary: [boundaryPolicy(account)],
@@ -721,7 +724,8 @@ const documents = (account: string): Record<Case['policy'], PolicyDocument[]> =>
 
 function decision(account: string, test: Case): string {
 	const context = Object.entries(test.context ?? {}).map(
-		([key, value]) => `ContextKeyName=${key},ContextKeyValues=${value},ContextKeyType=string`,
+		([key, value]) =>
+			`ContextKeyName=${key},ContextKeyValues=${value},ContextKeyType=${MULTI_VALUED_KEYS.has(key) ? 'stringList' : 'string'}`,
 	);
 	const out = execFileSync(
 		'aws',
