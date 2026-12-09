@@ -89,7 +89,7 @@ async function publishedAt(id: string): Promise<Date> {
 	const version = id.slice(at + 1);
 	for (let attempt = 1; ; attempt++) {
 		try {
-			const response = await fetch(`https://registry.npmjs.org/${name.replace('/', '%2F')}`, {
+			const response = await fetch(`https://registry.npmjs.org/${name.replaceAll('/', '%2F')}`, {
 				signal: AbortSignal.timeout(60_000),
 			});
 			if (!response.ok) throw new Error(`registry answered ${response.status}`);
