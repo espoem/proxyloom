@@ -101,18 +101,19 @@ row 9, shared strings, dates as `DD/MM/YYYY` text. Both formats are recorded as 
   `packages/runtime`; the last one gives accuracy-eval the same tracer and forced flush the normalizer has.
   `GroundTruthFormatError`, the `ParseStats` counter and the one control-character pattern live in
   `ground_truth_format.py` and are imported by both parsers. The natural-key builders, place-ID validation and
-  product-number validation come from `proxyloom_contracts`. The result-file default and the README's no-run text
-  live in `proxyloom_accuracy_eval.result`, imported by both Settings and the renderer. There is no duplicated
-  driver wiring, version lookup, parser error class, natural key, result path or no-run message.
+  product-number validation come from `proxyloom_contracts`. The result-file default lives in
+  `proxyloom_accuracy_eval.result`, imported by Settings. There is no duplicated driver wiring, version lookup,
+  parser error class, natural key or result path.
 - **Contract parity.** `Count` refuses booleans and numeric strings, `Ratio` reports an out-of-range or
   unrepresentable number as a validation error, and the `GroundTruthUrl` schema pattern refuses the control and
   whitespace characters that Pydantic and python-jsonschema refuse. Pydantic models, python-jsonschema and strict
   Ajv run one shared hostile table. `GroundTruthFile.url`'s pattern is a new v1 field, so tightening it is additive.
-- **README table.** `scripts/render_accuracy_table.py` reads the last valid line of the append-only JSONL written
-  by a real evaluation and replaces only a marked block in the README. A garbage or truncated final line falls
-  back to the previous valid line, or to the explicit "No accuracy evaluation has run yet" text when there is no
-  valid line. Fixture numbers are never committed to the README; the first real run (deploy slice 24) fills it.
-  The fixture event under `packages/contracts/examples` is a contract example, not a README result.
+- **README table.** `scripts/evidence.ts` ([ADR 11](0011-regenerated-evidence.md)) reads the last valid line of the
+  append-only JSONL written by a real evaluation, commits it as a raw file and replaces only a marked block in the
+  README. A garbage or truncated final line falls back to the previous valid line. Fixture numbers are never
+  committed to the README. The fixture event under `packages/contracts/examples` is a contract example, not a README
+  result. (This was first `scripts/render_accuracy_table.py`, with a "No accuracy evaluation has run yet" text; the
+  script and the text are gone.)
 - **Seam.** The existing pipeline seam (Testcontainers, Postgres 18.7 and floci 2.5.0) now posts recorded crawl
   records at their crawl times, drains the ingest queue through the normalizer, runs accuracy-eval against the
   two fixture files served over loopback (with the test-only setting), and validates the emitted event through

@@ -61,7 +61,7 @@ class Settings(BaseSettings):
 	result_path: Path = Field(
 		default=DEFAULT_RESULT_PATH,
 		description=(
-			"Append-only JSONL of emitted results, read by scripts/render_accuracy_table.py. "
+			"Append-only JSONL of emitted results, read by scripts/evidence.ts. "
 			"Defaults to a Lambda-writable path; best-effort when it cannot be written."
 		),
 	)

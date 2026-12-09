@@ -187,6 +187,8 @@ gh workflow run deploy.yml --ref main -f ttl_hours=1
 gh run watch "$(gh run list --workflow deploy.yml --limit 1 --json databaseId --jq '.[0].databaseId')"
 ```
 
+The Apify input schema has not been through an `apify push`: `ingestToken` is `isSecret` without a length or pattern because the CLI refuses those on a secret ([ADR 12](../adr/0012-apify-secret-input-schema.md)), and whether the platform accepts the schema is unverified. If the `apify-push` job rejects it, read the message first. The token is checked by the Actor at the start of the run, not by the form.
+
 The first job, `armed`, fails at once unless step 5 is complete (it also checks `ACTOR_START_URL`). The second, `deploy`, waits for the owner's approval of the `production` environment. Then it validates `ttl_hours`, assumes the deploy role, checks the teardown role exists and both SSM parameters exist, deploys `proxyloom-demo-registry`, builds and pushes the two images tagged with the commit (the normalizer from `apps/normalizer/Dockerfile.lambda`), deploys `proxyloom-demo` (renewing the AWS session before every long phase), runs the migration function, runs the smoke and starts the clock. After it, `apify-push` builds the Actor bundle and pushes it with the `apify-cli` that `tools/apify/pnpm-lock.yaml` pins (a workspace that accepts nothing younger than 14 days), in a job with the Apify token and no AWS credential at all (a failing Actor build is found here, with the deployment already up: the TTL removes it), and `apify-run` runs the Actor once. The smoke:
 
 - `GET /health` answers; `POST /ingest` without a token and with a wrong token answers 401;
