@@ -23,6 +23,8 @@ A second capture the same day (round 2: the per-district list `nrpzs-list-okres-
 
 The request count, stated plainly: 7 requests to NRPZS and 7 to EMA, 14 in all, against a plan of 1 list and 3 details per Source (8). The overrun is in the EMA guesses: EMA has no list page a crawler can read, and learning that took 3 guesses (`/en/medicines/human/EPAR` 404, the search 403, a category path 404), where one would have done. The search answered 403 "Disallowed by robots.txt": the rotator, not the crawler, was the gate. No request was answered 429.
 
+Requests to a third host, for the district table's second source (fix round 1, 2026-12-09), all without a result worth keeping, with the Actor's user agent: `apl.czso.cz` `/iSMS/cisexp.jsp?kodcis=108&...` GET 302 and HEAD 302 (redirect to `apl2.czso.cz`); `apl2.czso.cz` `/iSMS/cisexp.jsp?kodcis=108&...` 404, `/iSMS/cisexp.jsp?kodcis=109&...` 404, `/iSMS/en/cisdata.jsp?kodcis=109` 200 (the page of the code list, no data), `/iSMS/soubor?id=873` 200 (a Word description of the list, no data). That is 6 requests, not the 4 that the fix-round-1 report counted. They were outside the G-29 request budget, which names NRPZS and EMA only; no CZSO file was committed.
+
 The `robots.txt` bodies of both hosts (line endings normalised to LF) are kept as `nrpzs-robots.txt` and `ema-robots.txt`. Neither sets a `Crawl-delay`, which Crawlee's `respectRobotsTxtFile` would not honour anyway; the crawler's own interval (`hostRates`) is what paces the hosts.
 
 ## What the captures show
