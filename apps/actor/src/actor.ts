@@ -81,7 +81,7 @@ async function crawl(signal: AbortSignal, crawledAt: Date): Promise<RunSummary> 
 		const common = {
 			proxyUrl: rotator.url,
 			maxRecords: input.maxRecords,
-			...(input.maxRequests === undefined ? {} : { maxRequests: input.maxRequests }),
+			maxRequests: input.maxRequests,
 			logger: {
 				info: (message: string, data?: Record<string, unknown>) => log.info(message, data),
 				warning: (message: string, data?: Record<string, unknown>) => log.warning(message, data),

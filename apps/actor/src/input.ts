@@ -1,5 +1,6 @@
 import { normalizeHost, parseHostRates } from '@proxyloom/rotator';
 import * as z from 'zod/mini';
+import { DISTRICT_BY_CODE } from './nrpzs-districts.js';
 
 /**
  * Used when the run supplies no `hostRates`. Each Source has a limit of its own: one request per second to NRPZS,
@@ -19,6 +20,10 @@ const httpUrlSchema = z.pipe(
 );
 
 const DEFAULT_MAX_RECORDS = 1_000;
+/** A run that names no `maxRequests` still sends at most this many page requests per Source, retries included. */
+export const DEFAULT_MAX_REQUESTS = 50;
+/** The register whose search lists the Actor crawls per district. */
+const NRPZS_HOST = 'nrpzs.uzis.cz';
 
 /**
  * The base URL of the ingest API: no credentials, query or fragment, and no path beyond a trailing slash, so the sink
@@ -62,6 +67,16 @@ function isValidHostRates(value: string): boolean {
 	}
 }
 
+/** The least time between two requests to a host that a rate list may ask for, unless the operator allows more. */
+const MIN_INTERVAL_SECS = 1;
+
+/** Whether every entry of the rate list keeps at least `MIN_INTERVAL_SECS` between two requests. */
+function isSlowEnough(value: string): boolean {
+	return [...parseHostRates(value).values()].every(
+		(policy) => policy.periodMs / policy.rate / 1000 >= MIN_INTERVAL_SECS,
+	);
+}
+
 const hostRatesSchema = z.string().check(
 	z.maxLength(500),
 	z.refine(isValidHostRates, {
@@ -82,6 +97,14 @@ export function hostKeyOf(url: string): string | undefined {
 }
 
 /**
+ * Whether `url` is on the NRPZS host and lacks a known `okres` code. The detail pages print no region or district, so a
+ * list that is not filtered to one yields no valid record. Another host (the fixture site) is not judged here.
+ */
+function isNrpzsUrlWithoutDistrict(url: string): boolean {
+	return hostKeyOf(url) === NRPZS_HOST && !DISTRICT_BY_CODE.has(new URL(url).searchParams.get('okres') ?? '');
+}
+
+/**
  * A host belongs to one Source: its extractor reads that host's pages and its limit is that host's. Two Sources on one
  * host would run the second Source's extractor over the first Source's pages and share one limit.
  */
@@ -98,9 +121,29 @@ const inputSchema = z
 		maxRecords: z.optional(z.int().check(z.gte(1), z.lte(100_000))),
 		maxRequests: z.optional(z.int().check(z.gte(1), z.lte(1_000_000))),
 		hostRates: z.optional(hostRatesSchema),
+		allowFastHostRates: z.optional(z.boolean()),
 		ingestUrl: z.optional(ingestUrlSchema),
 		ingestToken: z.optional(ingestTokenSchema),
 	})
+	.check(
+		z.refine(
+			({ hostRates, allowFastHostRates }) =>
+				allowFastHostRates === true ||
+				hostRates === undefined ||
+				!isValidHostRates(hostRates) ||
+				isSlowEnough(hostRates),
+			{
+				error: `must keep at least ${MIN_INTERVAL_SECS} s between two requests to a host (for example 1/s); set allowFastHostRates to ask for more`,
+				path: ['hostRates'],
+			},
+		),
+	)
+	.check(
+		z.refine(({ startUrl }) => !isNrpzsUrlWithoutDistrict(startUrl), {
+			error: 'must be a per-district list of NRPZS: its okres parameter must be a district code (for example CZ0642)',
+			path: ['startUrl'],
+		}),
+	)
 	.check(
 		z.refine(({ ingestUrl, ingestToken }) => (ingestUrl === undefined) === (ingestToken === undefined), {
 			error: 'ingestUrl and ingestToken go together: set both or neither',
@@ -149,8 +192,8 @@ export interface ActorInput {
 	readonly emaEparUrls?: readonly string[];
 	/** Applies to each Source on its own. */
 	readonly maxRecords: number;
-	/** Applies to each Source on its own. Absent: the crawl is bounded by its records and its links only. */
-	readonly maxRequests?: number;
+	/** Page requests sent per Source, retries included. Applies to each Source on its own. */
+	readonly maxRequests: number;
 	readonly hostRates: string;
 	/** Where valid records are delivered, with the token that authorizes it. Both absent: the dataset only. */
 	readonly ingest?: { readonly baseUrl: string; readonly token: string };
@@ -172,7 +215,7 @@ export function parseActorInput(raw: unknown): ActorInput {
 		...(emaStartUrl === undefined ? {} : { emaStartUrl }),
 		...(emaEparUrls === undefined ? {} : { emaEparUrls }),
 		maxRecords: maxRecords ?? DEFAULT_MAX_RECORDS,
-		...(maxRequests === undefined ? {} : { maxRequests }),
+		maxRequests: maxRequests ?? DEFAULT_MAX_REQUESTS,
 		hostRates: hostRates ?? DEFAULT_HOST_RATES,
 		...(ingestUrl === undefined || ingestToken === undefined
 			? {}

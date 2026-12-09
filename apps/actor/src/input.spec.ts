@@ -1,25 +1,59 @@
 import { readFileSync } from 'node:fs';
 import { parseHostRates } from '@proxyloom/rotator';
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_HOST_RATES, parseActorInput } from './input.js';
+import { DEFAULT_HOST_RATES, DEFAULT_MAX_REQUESTS, parseActorInput } from './input.js';
+
+// A per-district list of the live register: the only kind of NRPZS start URL the input accepts.
+const NRPZS_LIST = 'https://nrpzs.uzis.cz/index.php?pg=vyhledavani-poskytovatele--pro-verejnost&okres=CZ0642';
 
 describe('parseActorInput', () => {
 	it('fills defaults for the optional fields', () => {
-		expect(parseActorInput({ startUrl: 'https://nrpzs.uzis.cz/' })).toEqual({
-			startUrl: 'https://nrpzs.uzis.cz/',
+		expect(parseActorInput({ startUrl: NRPZS_LIST })).toEqual({
+			startUrl: NRPZS_LIST,
 			maxRecords: 1_000,
+			maxRequests: 50,
 			hostRates: DEFAULT_HOST_RATES,
 		});
 	});
 
+	it.each([
+		['no okres', 'https://nrpzs.uzis.cz/index.php?pg=vyhledavani-poskytovatele--pro-verejnost&q=ordinace'],
+		['an empty okres', 'https://nrpzs.uzis.cz/index.php?okres='],
+		['an unknown okres', 'https://nrpzs.uzis.cz/index.php?okres=CZ9999'],
+		['the home page', 'https://nrpzs.uzis.cz/'],
+		['a mixed-case host without okres', 'https://NRPZS.uzis.cz/index.php?kraj=CZ064'],
+	])('refuses an NRPZS start URL with %s, whose records would lack region and district', (_name, startUrl) => {
+		expect(() => parseActorInput({ startUrl })).toThrow(/per-district.*startUrl/s);
+	});
+
+	it('takes the okres of any listed district', () => {
+		expect(parseActorInput({ startUrl: 'https://nrpzs.uzis.cz/index.php?okres=CZ020A' }).startUrl).toContain('CZ020A');
+	});
+
+	it.each(['nrpzs.uzis.cz=2/s', 'nrpzs.uzis.cz=61/m', 'nrpzs.uzis.cz=1/s,www.ema.europa.eu=3/s:burst=1'])(
+		'refuses the rate %s, above one request per second, unless the operator allows it',
+		(hostRates) => {
+			expect(() => parseActorInput({ startUrl: NRPZS_LIST, hostRates })).toThrow(/allowFastHostRates.*hostRates/s);
+			expect(parseActorInput({ startUrl: NRPZS_LIST, hostRates, allowFastHostRates: true }).hostRates).toBe(hostRates);
+		},
+	);
+
+	it.each(['nrpzs.uzis.cz=1/s', 'nrpzs.uzis.cz=60/m', 'nrpzs.uzis.cz=1/m', 'nrpzs.uzis.cz=5/h:burst=3'])(
+		'accepts the rate %s, at most one request per second',
+		(hostRates) => {
+			expect(parseActorInput({ startUrl: NRPZS_LIST, hostRates }).hostRates).toBe(hostRates);
+		},
+	);
+
 	it('refuses a startUrl whose host has no rate, so the crawl is never unpaced', () => {
 		expect(() => parseActorInput({ startUrl: 'http://fixture:8080/poskytovatele/' })).toThrow(/startUrl.*hostRates/s);
-		expect(() =>
-			parseActorInput({ startUrl: 'https://nrpzs.uzis.cz/', hostRates: 'www.ema.europa.eu=10/m:burst=1' }),
-		).toThrow(/hostRates/);
-		expect(parseActorInput({ startUrl: 'http://fixture:8080/', hostRates: 'FIXTURE=5/s' }).hostRates).toBe(
-			'FIXTURE=5/s',
+		expect(() => parseActorInput({ startUrl: NRPZS_LIST, hostRates: 'www.ema.europa.eu=10/m:burst=1' })).toThrow(
+			/hostRates/,
 		);
+		expect(
+			parseActorInput({ startUrl: 'http://fixture:8080/', hostRates: 'FIXTURE=5/s', allowFastHostRates: true })
+				.hostRates,
+		).toBe('FIXTURE=5/s');
 	});
 
 	it.each([
@@ -31,22 +65,16 @@ describe('parseActorInput', () => {
 		['a startUrl with a C1 control', { startUrl: 'https://nrpzs.uzis.cz/\u0085' }],
 		['a startUrl with a DEL', { startUrl: 'https://nrpzs.uzis.cz/\u007f' }],
 		['a startUrl with a trailing newline', { startUrl: 'https://nrpzs.uzis.cz/\n' }],
-		[
-			'a hostRates host with a control character',
-			{ startUrl: 'https://nrpzs.uzis.cz/', hostRates: 'nrpzs\u0001.uzis.cz=1/s' },
-		],
-		['maxRecords of zero', { startUrl: 'https://nrpzs.uzis.cz/', maxRecords: 0 }],
-		['a fractional maxRecords', { startUrl: 'https://nrpzs.uzis.cz/', maxRecords: 1.5 }],
-		['maxRecords above the cap', { startUrl: 'https://nrpzs.uzis.cz/', maxRecords: 100_001 }],
-		['a hostRates entry without a rate', { startUrl: 'https://nrpzs.uzis.cz/', hostRates: 'nrpzs.uzis.cz' }],
-		['a hostRates rate with an unknown unit', { startUrl: 'https://nrpzs.uzis.cz/', hostRates: 'nrpzs.uzis.cz=1/d' }],
-		['a hostRates entry with a port', { startUrl: 'https://nrpzs.uzis.cz/', hostRates: 'nrpzs.uzis.cz:8443=1/s' }],
-		[
-			'a hostRates value with a control character',
-			{ startUrl: 'https://nrpzs.uzis.cz/', hostRates: 'nrpzs.uzis.cz=1/s\u0001' },
-		],
-		['a non-string hostRates', { startUrl: 'https://nrpzs.uzis.cz/', hostRates: 5 }],
-		['an overlong hostRates', { startUrl: 'https://nrpzs.uzis.cz/', hostRates: 'a'.repeat(501) }],
+		['a hostRates host with a control character', { startUrl: NRPZS_LIST, hostRates: 'nrpzs\u0001.uzis.cz=1/s' }],
+		['maxRecords of zero', { startUrl: NRPZS_LIST, maxRecords: 0 }],
+		['a fractional maxRecords', { startUrl: NRPZS_LIST, maxRecords: 1.5 }],
+		['maxRecords above the cap', { startUrl: NRPZS_LIST, maxRecords: 100_001 }],
+		['a hostRates entry without a rate', { startUrl: NRPZS_LIST, hostRates: 'nrpzs.uzis.cz' }],
+		['a hostRates rate with an unknown unit', { startUrl: NRPZS_LIST, hostRates: 'nrpzs.uzis.cz=1/d' }],
+		['a hostRates entry with a port', { startUrl: NRPZS_LIST, hostRates: 'nrpzs.uzis.cz:8443=1/s' }],
+		['a hostRates value with a control character', { startUrl: NRPZS_LIST, hostRates: 'nrpzs.uzis.cz=1/s\u0001' }],
+		['a non-string hostRates', { startUrl: NRPZS_LIST, hostRates: 5 }],
+		['an overlong hostRates', { startUrl: NRPZS_LIST, hostRates: 'a'.repeat(501) }],
 		['no input at all', undefined],
 		['null input', null],
 	])('rejects %s', (_name, raw) => {
@@ -54,10 +82,10 @@ describe('parseActorInput', () => {
 	});
 
 	describe('maxRequests', () => {
-		const startUrl = 'https://nrpzs.uzis.cz/index.php';
+		const startUrl = NRPZS_LIST;
 
-		it('is optional and passed through', () => {
-			expect(parseActorInput({ startUrl })).not.toHaveProperty('maxRequests');
+		it('defaults to 50 and is passed through', () => {
+			expect(parseActorInput({ startUrl }).maxRequests).toBe(DEFAULT_MAX_REQUESTS);
 			expect(parseActorInput({ startUrl, maxRequests: 6 }).maxRequests).toBe(6);
 		});
 
@@ -67,7 +95,7 @@ describe('parseActorInput', () => {
 	});
 
 	describe('emaEparUrls', () => {
-		const startUrl = 'https://nrpzs.uzis.cz/index.php';
+		const startUrl = NRPZS_LIST;
 		const eparUrls = ['https://www.ema.europa.eu/en/medicines/human/EPAR/ozempic'];
 
 		it('is passed through and needs no emaStartUrl', () => {
@@ -91,7 +119,7 @@ describe('parseActorInput', () => {
 	});
 
 	describe('emaStartUrl', () => {
-		const startUrl = 'https://nrpzs.uzis.cz/';
+		const startUrl = NRPZS_LIST;
 		const emaStartUrl = 'https://www.ema.europa.eu/en/medicines/human/EPAR';
 
 		it('is optional and is left out of the result when absent', () => {
@@ -155,7 +183,7 @@ describe('parseActorInput', () => {
 
 	it('accepts several valid host rates', () => {
 		const hostRates = 'nrpzs.uzis.cz=1/s,fixture=10/m:burst=3';
-		expect(parseActorInput({ startUrl: 'https://nrpzs.uzis.cz/', hostRates }).hostRates).toBe(hostRates);
+		expect(parseActorInput({ startUrl: NRPZS_LIST, hostRates }).hostRates).toBe(hostRates);
 	});
 
 	it('does not echo the rejected value', () => {
@@ -172,7 +200,7 @@ describe('parseActorInput', () => {
 });
 
 describe('ingest delivery input', () => {
-	const startUrl = 'https://nrpzs.uzis.cz/';
+	const startUrl = NRPZS_LIST;
 	const ingestToken = 'a'.repeat(32);
 
 	it('takes the base URL and the token together', () => {
@@ -236,7 +264,7 @@ describe('the Apify input schema agrees with the model', () => {
 		const { pattern, minLength = 0, maxLength = Infinity } = schema.properties[field]!;
 		return value.length >= minLength && value.length <= maxLength && new RegExp(pattern ?? '.*', 'u').test(value);
 	};
-	const startUrl = 'https://nrpzs.uzis.cz/index.php';
+	const startUrl = NRPZS_LIST;
 	const token = 'a'.repeat(32);
 	const modelAccepts = (extra: object) => {
 		try {
