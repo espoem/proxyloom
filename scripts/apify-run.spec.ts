@@ -9,6 +9,7 @@ import {
 	type ApifyApi,
 	type Run,
 } from './apify-run.ts';
+import { INGEST_FUNCTION_URL } from './proxyloom-names.ts';
 
 const env = {
 	ACTOR_START_URL: 'https://nrpzs.uzis.cz/index.php',
@@ -16,6 +17,15 @@ const env = {
 	INGEST_TOKEN: 'a'.repeat(32),
 };
 const run = (status: string): Run => ({ id: 'r1', status, defaultKeyValueStoreId: 's1' });
+
+describe('the ingest URL', () => {
+	it.each([
+		'https://evil.example',
+		'http://abc.lambda-url.eu-north-1.on.aws',
+		'https://abc.lambda-url.eu-west-1.on.aws',
+		'https://abc.lambda-url.eu-north-1.on.aws.evil.example',
+	])('is refused for %s', (url) => expect(INGEST_FUNCTION_URL.test(url)).toBe(false));
+});
 
 describe('runInput', () => {
 	it('is one host, a few records and the ingest target without a trailing slash', () => {
@@ -100,6 +110,20 @@ describe('the run is bounded', () => {
 		platform.api.latestBuildStatus = async () => build;
 		await expect(execute(platform.api, {}, platform.clock, () => {})).rejects.toThrow(/not SUCCEEDED/);
 		expect(platform.calls).toEqual([]);
+	});
+
+	it('backs off when the API answers at once instead of hammering it for the whole deadline', async () => {
+		const platform = fakePlatform({ abortWorks: true });
+		let gets = 0;
+		let aborted = false;
+		platform.api.abort = async () => void (aborted = true);
+		platform.api.get = async () => {
+			gets += 1;
+			return { id: 'r1', status: aborted ? 'ABORTED' : 'RUNNING', defaultKeyValueStoreId: 's1' };
+		};
+		await execute(platform.api, {}, platform.clock, () => {});
+		// 1, 2, 4, 8 s, then 15 s steps: about 25 calls in 330 s, not hundreds.
+		expect(gets).toBeLessThan(40);
 	});
 
 	it('does not abort a run that finishes in time', async () => {

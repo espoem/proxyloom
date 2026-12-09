@@ -1,0 +1,12 @@
+# A workspace of its own: the `apify-push` job installs this tree next to the Apify token. pnpm refuses a lockfile entry
+# younger than 14 days (20160 minutes), on resolution and on every frozen install, so no package in it can be a release
+# from the last two weeks. The repository's own workspace is not held to that (docs/adr/0009-aws-and-apify-deploy.md).
+minimumReleaseAge: 20160
+
+# Its postinstall only prints an invitation to a Discord server.
+allowBuilds:
+  apify-cli: false
+
+# GHSA-c475-qrg2-pj4r (high): apify-cli reaches basic-ftp through get-uri; fixed in 6.2.1.
+overrides:
+  'basic-ftp@<6.2.1': ^6.2.1

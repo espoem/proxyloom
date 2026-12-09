@@ -1,6 +1,7 @@
 import { App, DefaultStackSynthesizer, Tags } from 'aws-cdk-lib';
 import * as iam from 'aws-cdk-lib/aws-iam';
 import * as z from 'zod/mini';
+import { STAGE } from '../../../scripts/proxyloom-names.ts';
 import { ProxyloomStack } from './proxyloom-stack.ts';
 import { RegistryStack } from './registry-stack.ts';
 import { EXPIRES_AT_TAG, expiresAt } from './ttl.ts';
@@ -19,8 +20,7 @@ export const BOUNDARY_POLICY_NAME = 'proxyloom-boundary';
 export const REGION = 'eu-north-1';
 
 const Context = z.object({
-	// `toolkit` would name a stack like the CDK bootstrap stack (`proxyloom-toolkit`).
-	stage: z.prefault(z.string().check(z.regex(/^(?!toolkit$)[a-z][a-z0-9]{0,11}$/)), 'demo'),
+	stage: z.prefault(z.string().check(z.regex(STAGE)), 'demo'),
 	ttlHours: z.prefault(z.string(), '1'),
 	/** Hours added to the expiry while a deploy runs; the last pass passes 0 so the ttl counts from completion. */
 	graceHours: z.prefault(z.string(), '0'),

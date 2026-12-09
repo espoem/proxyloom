@@ -127,7 +127,16 @@ for environment in production production-teardown apify; do
 done
 ```
 
-The last loop must print `main` three times. Then run the teardown once, so the heartbeat the deploy checks exists (a dry run counts; its `teardown` job must succeed, which proves the environment, the role and its trust). If that run cannot assume the role, suspect the `sub`, `ref` and `job_workflow_ref` conditions; nothing has been created yet. GitHub lists a workflow for dispatch only once its file is on `main`, so this follows the merge of `mvp` into `main`:
+The last loop must print `main` three times.
+
+Protect `main` too. Write access is the trust boundary for every workflow here (a workflow file on a branch cannot assume a role, but anyone who can push to `main` can change what runs there), so the branch needs a ruleset: pull request required, no force push, no deletion.
+
+```sh
+echo '{"name":"main","target":"branch","enforcement":"active","conditions":{"ref_name":{"include":["refs/heads/main"],"exclude":[]}},"rules":[{"type":"deletion"},{"type":"non_fast_forward"},{"type":"pull_request","parameters":{"required_approving_review_count":0,"dismiss_stale_reviews_on_push":false,"require_code_owner_review":false,"require_last_push_approval":false,"required_review_thread_resolution":false}}]}' | gh api -X POST repos/espoem/proxyloom/rulesets --input -
+gh api repos/espoem/proxyloom/rulesets --jq '.[].name'
+```
+
+Create the `apify` environment (the commands above) before the first dispatch: a job that names an environment that does not exist makes GitHub create it with no branch policy. Then run the teardown once, so the heartbeat the deploy checks exists (a dry run counts; its `teardown` job must succeed, which proves the environment, the role and its trust). If that run cannot assume the role, suspect the `sub`, `ref` and `job_workflow_ref` conditions; nothing has been created yet. GitHub lists a workflow for dispatch only once its file is on `main`, so this follows the merge of `mvp` into `main`:
 
 ```sh
 gh workflow run teardown.yml --ref main -f dry_run=true
@@ -143,13 +152,18 @@ CloudFormation cannot create a SecureString, so the deploy only checks the names
 # It is generated into a file only you can read, handed over by file:// and stdin, and never appears in a process list.
 umask 077
 secrets="$(mktemp -d)"
-openssl rand -hex 24 >"$secrets/database-password"
-openssl rand -hex 32 >"$secrets/ingest-token"
+# printf %s: no trailing newline (a file value is stored byte for byte; the code trims one, RDS would refuse it).
+printf %s "$(openssl rand -hex 24)" >"$secrets/database-password"
+printf %s "$(openssl rand -hex 32)" >"$secrets/ingest-token"
 for name in database-password ingest-token; do
   aws ssm put-parameter --name "/proxyloom/$name" --type SecureString --overwrite --value "file://$secrets/$name" --profile espoem --region eu-north-1 >/dev/null
 done
 gh secret set INGEST_TOKEN --env apify <"$secrets/ingest-token"
 rm -rf "$secrets"
+# Check the stored lengths: 48 and 64, with no newline in either.
+for name in database-password ingest-token; do
+  aws ssm get-parameter --name "/proxyloom/$name" --with-decryption --query 'length(Parameter.Value)' --profile espoem --region eu-north-1
+done
 # The Apify token (Apify console, Settings, API and integrations; it expires about 2027-02-26). It goes to GitHub, not AWS.
 gh secret set APIFY_TOKEN --env apify
 ```
@@ -173,7 +187,7 @@ gh workflow run deploy.yml --ref main -f ttl_hours=1
 gh run watch "$(gh run list --workflow deploy.yml --limit 1 --json databaseId --jq '.[0].databaseId')"
 ```
 
-The first job, `armed`, fails at once unless step 5 is complete (it also checks `ACTOR_START_URL`). The second, `apify-push`, builds the Actor bundle and pushes it with the `apify-cli` the lockfile pins, in a job with the Apify token and no AWS credential at all; a failing Actor build stops the run before anything is created in AWS. The third waits for the owner's approval of the `production` environment. Then it validates `ttl_hours`, assumes the deploy role, checks the teardown role exists and both SSM parameters exist, deploys `proxyloom-demo-registry`, builds and pushes the two images tagged with the commit, deploys `proxyloom-demo` (renewing the AWS session before every long phase), runs the migration function, and runs the smoke:
+The first job, `armed`, fails at once unless step 5 is complete (it also checks `ACTOR_START_URL`). The second, `deploy`, waits for the owner's approval of the `production` environment. Then it validates `ttl_hours`, assumes the deploy role, checks the teardown role exists and both SSM parameters exist, deploys `proxyloom-demo-registry`, builds and pushes the two images tagged with the commit (the normalizer from `apps/normalizer/Dockerfile.lambda`), deploys `proxyloom-demo` (renewing the AWS session before every long phase), runs the migration function, runs the smoke and starts the clock. After it, `apify-push` builds the Actor bundle and pushes it with the `apify-cli` that `tools/apify/pnpm-lock.yaml` pins (a workspace that accepts nothing younger than 14 days), in a job with the Apify token and no AWS credential at all (a failing Actor build is found here, with the deployment already up: the TTL removes it), and `apify-run` runs the Actor once. The smoke:
 
 - `GET /health` answers; `POST /ingest` without a token and with a wrong token answers 401;
 - a fixture batch with a unique place-of-care id (`SMOKE-<run>`) is accepted (202), its payload is in S3 under `raw/<sha256>.json` byte for byte, the normalizer applies it, and the `provider.upserted` event (version 1) arrives in the probe queue; the dead-letter queue is empty;
@@ -181,7 +195,7 @@ The first job, `armed`, fails at once unless step 5 is complete (it also checks 
 
 Limits of that run (`scripts/apify-run.ts`): platform timeout 300 s, memory 512 MB (a Cheerio crawl of one host; raise it only if a run dies out of memory), `maxItems` 20 and `maxTotalChargeUsd` 0.05 (the platform honours these two only for pay-per-result and pay-per-event Actors, so here they are a guard), a local deadline of 330 s after which the script aborts the run and checks that it reached a terminal state. Free plan (checked on apify.com/pricing, 2026-12-05): 5 USD of prepaid usage a month, 0.2 USD per compute unit (1 GB-hour), max 5 concurrent runs; the ceiling of one run is 0.5 GB x 300 s / 3600 x 0.2 = 0.0083 USD, so the monthly budget allows several hundred runs. The 512 MB figure is unmeasured until the first real run: read the cost the summary prints.
 
-The ingest URL is a CloudFormation output, so `cdk deploy` prints it in the job log (CDK offers no switch against that). It is not a secret: without the bearer token the Function URL answers 401, and its reserved concurrency of 5 caps what a flood can take from the account pool (see the ADR).
+The ingest URL is a CloudFormation output, so `cdk deploy` prints it in the job log (CDK offers no switch against that). It is not a secret: without the bearer token the Function URL answers 401, and its reserved concurrency of 5 caps what a flood can take. A flood is bounded, not prevented: throttled calls cost nothing, a 401 is about 0.6 USD per million requests, so at most 100 to 170 requests per second, roughly 0.3 to 0.5 USD an hour with logs and about 2 USD over a 4-hour deployment (an estimate from public prices; the ADR has the working). Its harm is that the five slots can be held and the smoke fail.
 
 The last step, `Start the clock`, deploys both stacks once more with no grace, so the stack expires `ttl_hours` after the deployment is complete. The synthetic provider (`SMOKE-...`) stays in the database until the teardown.
 
@@ -265,7 +279,7 @@ Every step of the deploy job has its own timeout and the sum (120 minutes) stays
 
 ## Refresh the RDS CA bundle
 
-`apps/normalizer/Dockerfile.lambda` pins the RDS CA bundle by sha256, so a changed file fails the build instead of changing what the connection trusts. To refresh: download `https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem` into a new directory, read the certificates (`openssl crl2pkcs7 -nocrl -certfile global-bundle.pem | openssl pkcs7 -print_certs -noout`), compute `shasum -a 256`, replace the checksum in the `ADD` line, and build the image (`scripts/build-images.sh`). Do it when the build fails on the checksum, or when AWS announces a rotation.
+`apps/normalizer/Dockerfile.lambda` pins the RDS CA bundle by sha256, so a changed file fails the build instead of changing what the connection trusts. To refresh: download `https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem` into a new directory, read the certificates (`openssl crl2pkcs7 -nocrl -certfile global-bundle.pem | openssl pkcs7 -print_certs -noout`), compute `shasum -a 256`, replace the checksum in the `ADD` line, and build and check the Lambda image: `docker build -f apps/normalizer/Dockerfile.lambda -t proxyloom-normalizer-lambda:ci . && CONTAINER_ENGINE=docker scripts/image-layout-check.sh proxyloom-normalizer-lambda:ci` (with Podman: `podman build ...` and `CONTAINER_ENGINE=podman`). `scripts/build-images.sh` builds the worker image, not this one. Do it when the build fails on the checksum, or when AWS announces a rotation.
 
 ## What was checked locally, and what only a deploy can check
 
@@ -274,7 +288,7 @@ Run from the repository root (CDK context is fake; nothing calls AWS):
 ```sh
 pnpm -C infra/cdk exec cdk synth '*' --quiet --no-version-reporting --no-notices -c imageTag=0123456789abcdef0123456789abcdef01234567 -c ttlHours=1
 FLOCI_ENDPOINT=http://localhost:4566 scripts/aws-teardown-floci.sh
-docker build -f apps/normalizer/Dockerfile -t proxyloom-normalizer:ci . && scripts/image-layout-check.sh proxyloom-normalizer:ci
+docker build -f apps/normalizer/Dockerfile.lambda -t proxyloom-normalizer-lambda:ci . && CONTAINER_ENGINE=docker scripts/image-layout-check.sh proxyloom-normalizer-lambda:ci
 scripts/actor-platform-bundle.sh
 ```
 

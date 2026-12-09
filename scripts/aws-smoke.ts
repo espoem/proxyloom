@@ -15,10 +15,10 @@ import { GetParameterCommand, SSMClient } from '@aws-sdk/client-ssm';
 import { createHash, randomUUID } from 'node:crypto';
 import { parseArgs } from 'node:util';
 import * as z from 'zod/mini';
+import { APP_STACK_NAME } from './proxyloom-names.ts';
 import { IngestAnswer, StackOutputs, isUpsertedEventOf, runIdOf, smokeBatch } from './aws-smoke-core.ts';
 
 const REGION = 'eu-north-1';
-const STACK_NAME = /^proxyloom-(?!toolkit$)[a-z][a-z0-9]{0,11}$/;
 const TOKEN_PARAMETER = '/proxyloom/ingest-token';
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -81,7 +81,8 @@ async function ingest(stack: string): Promise<void> {
 	const { Parameter } = await new SSMClient({ region: REGION }).send(
 		new GetParameterCommand({ Name: TOKEN_PARAMETER, WithDecryption: true }),
 	);
-	const token = Parameter?.Value;
+	// A value stored from a file ends in a newline (runbook step 6): the API trims it, so the smoke does too.
+	const token = Parameter?.Value?.trim();
 	if (!token) throw new Error('The ingest token parameter is empty');
 	// Hide the value in the workflow log before anything else can print it.
 	console.log(`::add-mask::${token}`);
@@ -168,7 +169,7 @@ export async function main(argv: string[]): Promise<number> {
 	});
 	const command = positionals[0];
 	const stack = values.stack ?? '';
-	if (!STACK_NAME.test(stack)) throw new Error(`Refusing stack name '${stack}'`);
+	if (!APP_STACK_NAME.test(stack)) throw new Error(`Refusing stack name '${stack}'`);
 	if (process.env['AWS_ENDPOINT_URL']) throw new Error('The smoke targets the real account; unset AWS_ENDPOINT_URL');
 	if (command === 'migrate') await migrate(stack);
 	else if (command === 'ingest') await ingest(stack);

@@ -18,7 +18,8 @@ def _read_password(region: str, endpoint_url: str | None, parameter: str) -> str
 	if endpoint_url:
 		kwargs["endpoint_url"] = endpoint_url
 	response = boto3.client("ssm", **kwargs).get_parameter(Name=parameter, WithDecryption=True)
-	return str(response["Parameter"]["Value"])
+	# A value stored from a file ends in a newline; RDS never accepts one in a master password, so it is not part of it.
+	return str(response["Parameter"]["Value"]).rstrip("\r\n")
 
 
 def connect(settings: Settings) -> Any:

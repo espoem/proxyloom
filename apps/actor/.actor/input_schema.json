@@ -37,7 +37,7 @@
 			"type": "string",
 			"description": "Base URL of the proxyloom ingest API (https:, or http: for localhost only; no path, query or credentials), for example the Function URL of the deployed ingest Lambda. When set with ingestToken, every valid record is also posted to it in batches of at most 100 (NRPZS to /ingest, EMA to /ingest/medicines). Without it, records go only to the dataset.",
 			"editor": "textfield",
-			"pattern": "^(https://[^/?#@\\s]+|http://(localhost|127\\.0\\.0\\.1|\\[::1\\])(:[0-9]+)?)/?$",
+			"pattern": "^(https://[A-Za-z0-9.-]+(:[0-9]{1,5})?|http://(localhost|127\\.0\\.0\\.1|\\[::1\\])(:[0-9]{1,5})?)/?$",
 			"maxLength": 512
 		},
 		"ingestToken": {
@@ -47,7 +47,8 @@
 			"minLength": 16,
 			"maxLength": 512,
 			"editor": "textfield",
-			"isSecret": true
+			"isSecret": true,
+			"pattern": "^[\\x21-\\x7e]{16,512}$"
 		}
 	},
 	"required": ["startUrl"]

@@ -14,6 +14,7 @@
 // RUN_MEMORY_MB / 1024 * RUN_TIMEOUT_SECONDS / 3600 * 0.2 USD (docs/runbooks/actor.md).
 import { appendFileSync } from 'node:fs';
 import * as z from 'zod/mini';
+import { INGEST_FUNCTION_URL } from './proxyloom-names.ts';
 
 const API = 'https://api.apify.com/v2';
 const ACTOR = '~proxyloom-crawler';
@@ -29,12 +30,16 @@ const MAX_TOTAL_CHARGE_USD = 0.05;
 /** This script stops waiting a little after the platform would, then aborts. */
 export const LOCAL_DEADLINE_SECONDS = RUN_TIMEOUT_SECONDS + 30;
 const ABORT_CHECK_SECONDS = 60;
+const MIN_PAUSE_MS = 1_000;
+const MAX_PAUSE_MS = 15_000;
 const POLL_SECONDS = 20;
 const LIVE = ['READY', 'RUNNING', 'ABORTING', 'TIMING-OUT'];
 
 const Env = z.object({
 	APIFY_TOKEN: z.string().check(z.minLength(10)),
-	INGEST_URL: z.url({ protocol: /^https$/ }),
+	INGEST_URL: z
+		.string()
+		.check(z.regex(INGEST_FUNCTION_URL, 'must be the https Function URL of the ingest Lambda in eu-north-1')),
 	INGEST_TOKEN: z.string().check(z.regex(/^[\x21-\x7e]{16,512}$/)),
 	ACTOR_START_URL: z.url({ protocol: /^https$/ }),
 });
@@ -134,7 +139,17 @@ export async function execute(api: ApifyApi, input: object, clock: Clock, log: (
 	log(`run ${run.id} started`);
 	try {
 		const stop = clock.now() + LOCAL_DEADLINE_SECONDS * 1000;
-		while (LIVE.includes(run.status) && clock.now() < stop) run = await api.get(run.id);
+		let pause = MIN_PAUSE_MS;
+		while (LIVE.includes(run.status) && clock.now() < stop) {
+			const began = clock.now();
+			run = await api.get(run.id);
+			// `waitForFinish` blocks on the server; a call that came back at once (a READY run, an ignored parameter) must not
+			// turn this loop into a request storm: pause, a little longer each time.
+			if (LIVE.includes(run.status) && clock.now() - began < MIN_PAUSE_MS) {
+				await clock.sleep(pause);
+				pause = Math.min(pause * 2, MAX_PAUSE_MS);
+			}
+		}
 		if (LIVE.includes(run.status)) log(`run ${run.id} is still ${run.status} at the local deadline; aborting`);
 	} finally {
 		run = await abortIfAlive(api, run, clock, log);

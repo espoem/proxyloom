@@ -27,14 +27,21 @@ import {
 	deletionOrder,
 	expiredStacks,
 	orphanStages,
-	STACK_NAME,
 	type LeftoverAction,
 	type ManagedArns,
 	type StackSummary,
 	type TaggedResource,
 } from './aws-teardown-core.ts';
+import { STACK_NAME } from './proxyloom-names.ts';
 import { GetResourcesCommand, ResourceGroupsTaggingAPIClient } from '@aws-sdk/client-resource-groups-tagging-api';
-import { outcomeOf, tearDownStack, type Backend, type StackReport } from './aws-teardown-run.ts';
+import {
+	isPause,
+	outcomeOf,
+	PAUSED_EXIT_CODE,
+	tearDownStack,
+	type Backend,
+	type StackReport,
+} from './aws-teardown-run.ts';
 
 const REGION = 'eu-north-1';
 
@@ -209,6 +216,8 @@ export async function main(argv: string[], env: NodeJS.ProcessEnv): Promise<numb
 			stack: { type: 'string', multiple: true, default: [] },
 			'dry-run': { type: 'boolean', default: false },
 			'deadline-minutes': { type: 'string', default: '45' },
+			// The role session lasts an hour: a pass stops waiting before that and the next pass (new session) goes on.
+			'budget-minutes': { type: 'string', default: '50' },
 		},
 		strict: true,
 	});
@@ -226,6 +235,11 @@ export async function main(argv: string[], env: NodeJS.ProcessEnv): Promise<numb
 	if (!Number.isInteger(deadlineMinutes) || deadlineMinutes < 1 || deadlineMinutes > 180)
 		throw new Error('--deadline-minutes must be 1..180');
 
+	const budgetMinutes = Number(values['budget-minutes']);
+	if (!Number.isInteger(budgetMinutes) || budgetMinutes < 1 || budgetMinutes > 55)
+		throw new Error('--budget-minutes must be 1..55');
+	const budgetEndsAt = Date.now() + budgetMinutes * 60_000;
+	let paused = false;
 	const backend = awsBackend(endpoint ? { endpoint } : {});
 	const all = await backend.listStacks();
 	const wanted = values.expired
@@ -254,11 +268,17 @@ export async function main(argv: string[], env: NodeJS.ProcessEnv): Promise<numb
 					pollMs: 15_000,
 					retryPauseMs: 240_000,
 					requireDue: values.expired,
+					budgetEndsAt,
 					clock: { now: () => Date.now(), sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)) },
 					log: (line) => console.log(line),
 				}),
 			);
 		} catch (error) {
+			if (isPause(error)) {
+				paused = true;
+				console.error(`${name}: ${error instanceof Error ? error.message : String(error)}; the next pass continues`);
+				break;
+			}
 			failed = true;
 			console.error(`${name}: ${error instanceof Error ? error.message : String(error)}`);
 		}
@@ -276,7 +296,8 @@ export async function main(argv: string[], env: NodeJS.ProcessEnv): Promise<numb
 			}),
 		);
 	}
-	return failed ? 1 : 0;
+	if (failed) return 1;
+	return paused ? PAUSED_EXIT_CODE : 0;
 }
 
 if (import.meta.main) {

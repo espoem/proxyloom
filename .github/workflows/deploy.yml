@@ -83,9 +83,11 @@ jobs:
           echo "The teardown is armed (last proof ${proven})."
 
   apify-push:
-    needs: armed
+    # After the deploy job, so after the owner's approval of `production`: nobody with write access can publish a build to the
+    # Apify account before the reviewer was asked. The cost: a build that fails leaves the deployment to its TTL.
+    needs: deploy
+    if: ${{ github.repository == 'espoem/proxyloom' && github.ref == 'refs/heads/main' && needs.deploy.result == 'success' }}
     name: push the Actor to Apify
-    if: ${{ github.repository == 'espoem/proxyloom' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     # Holds the Apify token and no AWS credential: no `id-token`, so no job step can mint an AWS session. The environment
@@ -114,16 +116,20 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Build the Actor bundle (the platform never uploads node_modules)
         run: scripts/actor-platform-bundle.sh
-      # `apify-cli` is the version the lockfile pins (scripts/package.json), run from node_modules: no action, no package
-      # runner, no fetch of a newer CLI at run time. The token is in the environment of this one step.
+      # `apify-cli` is the version tools/apify/pnpm-lock.yaml pins; that workspace refuses any package younger than 14 days
+      # (minimumReleaseAge), on every frozen install. Run from node_modules: no action, no package runner, no fetch of a newer
+      # CLI at run time. The token is in the environment of this one step, and of no install step.
+      - name: Install the Apify CLI (its own lockfile, nothing younger than 14 days)
+        working-directory: tools/apify
+        run: pnpm install --frozen-lockfile
       - name: Push the Actor to Apify and wait for the build
         env:
           APIFY_TOKEN: ${{ secrets.APIFY_TOKEN }}
           APIFY_CLI_DISABLE_TELEMETRY: "1"
-        run: scripts/node_modules/.bin/apify push --dir tmp/actor-platform --force --wait-for-finish 900
+        run: tools/apify/node_modules/.bin/apify push --dir tmp/actor-platform --force --wait-for-finish 900
 
   deploy:
-    needs: [armed, apify-push]
+    needs: armed
     name: deploy and smoke
     # A fork has no role and no environment; the check keeps a copy of this workflow from even starting. Only `main` may
     # deploy: a branch could carry a changed workflow, script or CDK app (the environment's branch policy says the same).
@@ -209,6 +215,9 @@ jobs:
           registry="${account}.dkr.ecr.${AWS_REGION}.amazonaws.com"
           aws ecr get-login-password | docker login --username AWS --password-stdin "${registry}"
           for service in ingest normalizer; do
+            # The normalizer Lambda image is Dockerfile.lambda: apps/normalizer/Dockerfile is the SQS worker of the Helm chart.
+            dockerfile="apps/${service}/Dockerfile"
+            [[ "${service}" != "normalizer" ]] || dockerfile="apps/normalizer/Dockerfile.lambda"
             image="${registry}/proxyloom/${service}:${GITHUB_SHA}"
             # Tags are immutable: a rerun of the same commit reuses the image it already pushed.
             if aws ecr describe-images --repository-name "proxyloom/${service}" --image-ids "imageTag=${GITHUB_SHA}" >/dev/null 2>&1; then
@@ -216,7 +225,7 @@ jobs:
               continue
             fi
             # Lambda cannot run an image index: no provenance or SBOM attestation next to the image.
-            docker buildx build --platform linux/amd64 --provenance=false --sbom=false --load -f "apps/${service}/Dockerfile" -t "${image}" .
+            docker buildx build --platform linux/amd64 --provenance=false --sbom=false --load -f "${dockerfile}" -t "${image}" .
             docker push "${image}"
           done
       - name: Renew the AWS session (before the deploy)
@@ -302,9 +311,9 @@ jobs:
             --query "StackEvents[?contains(ResourceStatus, 'FAILED')].[LogicalResourceId,ResourceStatusReason]" --output text | head -40 || true
 
   apify-run:
-    needs: deploy
+    needs: [deploy, apify-push]
     name: run the Actor once on the platform
-    if: ${{ github.repository == 'espoem/proxyloom' && github.ref == 'refs/heads/main' && needs.deploy.result == 'success' }}
+    if: ${{ github.repository == 'espoem/proxyloom' && github.ref == 'refs/heads/main' && needs.deploy.result == 'success' && needs.apify-push.result == 'success' }}
     runs-on: ubuntu-latest
     # The run is bounded in scripts/apify-run.ts (platform timeout 300 s, local deadline 330 s, then an abort that is checked).
     timeout-minutes: 15

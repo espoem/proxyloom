@@ -421,10 +421,13 @@ describe('the boundary publishes events only where this project and the bridge n
 		expect(puts.map((s) => s.Resource)).toEqual([
 			'arn:aws:events:eu-north-1:111111111111:event-bus/proxyloom-*',
 			'arn:aws:events:eu-north-1:111111111111:event-bus/teleward-*',
+			'arn:aws:events:eu-north-1:111111111111:event-bus/teleward-*',
 		]);
 		expect(puts[1]?.Condition).toEqual({
 			StringEquals: { 'events:detail-type': 'cz.espoem.proxyloom.provider.upserted.v1' },
 		});
+		// No other event type gets through: the second statement applies only when the key is absent.
+		expect(puts[2]?.Condition).toEqual({ Null: { 'events:detail-type': 'true' } });
 	});
 });
 

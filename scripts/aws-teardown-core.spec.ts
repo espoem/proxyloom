@@ -9,11 +9,11 @@ import {
 	HARD_MAX_AGE_HOURS,
 	planLeftovers,
 	snapshotIdentifier,
-	STACK_NAME,
 	stillDue,
 	type ManagedArns,
 	type StackSummary,
 } from './aws-teardown-core.ts';
+import { STACK_NAME } from './proxyloom-names.ts';
 
 const NOW = new Date('2026-12-04T13:00:00Z');
 const stack = (name: string, tags: Record<string, string>, status = 'CREATE_COMPLETE'): StackSummary => ({

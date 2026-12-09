@@ -1,6 +1,7 @@
 // The decisions of the post-deploy smoke (aws-smoke.ts, .github/workflows/deploy.yml): what a stack's outputs must hold,
 // the batch the smoke posts, and how to recognize its `provider.upserted` event. No AWS client here, so each rule has a test.
 import * as z from 'zod/mini';
+import { SMOKE_NAME_PREFIX } from './proxyloom-names.ts';
 
 const Https = z.url({ protocol: /^https$/ });
 const HOST_ONLY = /^https:\/\/[a-z0-9.-]+\/?$/;
@@ -19,8 +20,6 @@ export const StackOutputs = z.object({
 });
 export type StackOutputs = z.infer<typeof StackOutputs>;
 
-/** The CDK stack filters the forward to teleward on this prefix (infra/cdk/lib/proxyloom-stack.ts). */
-export const SMOKE_NAME_PREFIX = 'proxyloom-smoke';
 export const SMOKE_ICO = '27082512';
 const PLACE_PREFIX = 'SMOKE-';
 

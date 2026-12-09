@@ -7,8 +7,6 @@ packages:
 
 # pnpm 12 runs no dependency build scripts unless listed here.
 allowBuilds:
-  # Its postinstall only prints an invitation to a Discord server.
-  apify-cli: false
   cpu-features: false
   nx: true
   protobufjs: false
@@ -35,8 +33,6 @@ minimumReleaseAgeExclude:
 overrides:
   'minimatch@>=7.0.0 <11.0.1': ^11.0.1
   'katex@>=0.11.0 <0.18.2': ^0.18.2
-  # GHSA-c475-qrg2-pj4r (high), pulled in by apify-cli through get-uri; fixed in 6.2.1.
-  'basic-ftp@<6.2.1': ^6.2.1
 
   # The AWS SDK and smithy packages publish every day. The ones below are the newest versions at least 14 days old that
   # resolve together with the pinned clients (resolved with minimumReleaseAge 20160 on 2026-12-04, docs/adr/0009-aws-and-apify-deploy.md).

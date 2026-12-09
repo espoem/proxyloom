@@ -6,7 +6,7 @@ import {
 	type StackSummary,
 	type TaggedResource,
 } from './aws-teardown-core.ts';
-import { outcomeOf, tearDownStack, type Backend, type Clock, type RunOptions } from './aws-teardown-run.ts';
+import { isPause, outcomeOf, tearDownStack, type Backend, type Clock, type RunOptions } from './aws-teardown-run.ts';
 
 const ACCOUNT = '111111111111';
 const arn = (service: string, resource: string) => `arn:aws:${service}:eu-north-1:${ACCOUNT}:${resource}`;
@@ -410,6 +410,71 @@ describe('the deploy lock holds for the whole run (an expiry run re-reads the st
 		const account = new FakeAccount();
 		changingAfter(account, 0, { tags: { ...TAGS, 'expires-at': '2099-01-01T00:00:00Z' } });
 		const report = await tearDownStack(account, 'proxyloom-demo', options());
+		expect(report.stackDeleted).toBe(true);
+	});
+});
+
+describe('a pass ends before its session does', () => {
+	it('pauses, not fails, when the budget is used up while waiting, and a second pass finishes the job', async () => {
+		const account = new FakeAccount();
+		account.deleteLag = 40;
+		const first = options();
+		await expect(tearDownStack(account, 'proxyloom-demo', { ...first, budgetEndsAt: 5 * 60_000 })).rejects.toSatisfy(
+			isPause,
+		);
+		expect(account.stack?.status).toBe('DELETE_IN_PROGRESS');
+		const second = options();
+		const report = await tearDownStack(account, 'proxyloom-demo', { ...second, deadlineMs: 20 * 60_000 });
+		expect(report.stackDeleted).toBe(true);
+		expect(account.live.size).toBe(0);
+	});
+
+	it.each(['ExpiredToken', 'ExpiredTokenException', 'RequestExpired'])(
+		'treats %s from a sweep as a pause, not as a refused delete',
+		async (name) => {
+			const account = new FakeAccount();
+			const original = account.deleteLeftover.bind(account);
+			account.deleteLeftover = async () => {
+				account.deleteLeftover = original;
+				throw new AwsError(name);
+			};
+			await expect(tearDownStack(account, 'proxyloom-demo', options())).rejects.toSatisfy(isPause);
+		},
+	);
+
+	it('is not a pause when AccessDenied refuses a delete', () =>
+		expect(isPause(new AwsError('AccessDenied'))).toBe(false));
+});
+
+describe('the lock is read again before the final sweep', () => {
+	it('leaves a recreated stack and its resources alone', async () => {
+		const account = new FakeAccount();
+		let time = Date.parse('2026-12-04T14:00:00Z');
+		const run = {
+			...options(),
+			requireDue: true,
+			clock: { now: () => time, sleep: async (ms: number) => void (time += ms) },
+		};
+		const original = account.describeStack.bind(account);
+		let seenGone = false;
+		account.describeStack = async (name) => {
+			const stack = await original(name);
+			if (stack) return stack;
+			// The first read that finds the stack gone ends the delete wait; then a deploy brings the stack back.
+			if (!seenGone) {
+				seenGone = true;
+				return undefined;
+			}
+			return {
+				name,
+				status: 'CREATE_IN_PROGRESS',
+				tags: TAGS,
+				outputs: {},
+				createdAt: new Date('2026-12-04T14:00:00Z'),
+			};
+		};
+		const report = await tearDownStack(account, 'proxyloom-demo', run);
+		expect(report.leftoversDeleted).toEqual([]);
 		expect(report.stackDeleted).toBe(true);
 	});
 });

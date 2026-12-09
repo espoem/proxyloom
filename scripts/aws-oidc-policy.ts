@@ -1,6 +1,8 @@
 // The IAM documents the one-time OIDC bootstrap creates (scripts/aws-bootstrap-oidc.ts, docs/runbooks/production.md).
 // Pure functions, so a test can read every statement before anyone runs the bootstrap, and `aws accessanalyzer
 // validate-policy` can check each document offline (the runbook lists the command).
+import { PROVIDER_UPSERTED_TYPE } from './proxyloom-names.ts';
+
 export const REGION = 'eu-north-1';
 export const REPOSITORY = 'espoem/proxyloom';
 const OIDC_HOST = 'token.actions.githubusercontent.com';
@@ -19,7 +21,6 @@ export const BOUNDARY_POLICY_NAME = 'proxyloom-boundary';
 export const DEPLOY_SUBJECT = 'environment:production';
 /** The workflow files that may assume each role, from `main` only (the `job_workflow_ref` claim). */
 /** The CloudEvent type (EventBridge detail-type) of the only event the bridge may publish to teleward. */
-export const PROVIDER_UPSERTED_TYPE = 'cz.espoem.proxyloom.provider.upserted.v1';
 
 export const DEPLOY_WORKFLOW = 'deploy.yml';
 export const TEARDOWN_WORKFLOW = 'teardown.yml';
@@ -732,6 +733,15 @@ export function boundaryPolicy(account: string): PolicyDocument {
 				Action: ['events:PutEvents'],
 				Resource: arn('events', account, `event-bus/${OTHER_PROJECT}-*`),
 				Condition: { StringEquals: { 'events:detail-type': PROVIDER_UPSERTED_TYPE } },
+			},
+			{
+				// EventBridge may not supply `events:detail-type` when a rule's target role delivers to another bus; the two
+				// statements together allow the right type, or no type at all, and still refuse any other type.
+				Sid: 'PublishToTheTelewardBusWhenTheTypeIsNotSupplied',
+				Effect: 'Allow',
+				Action: ['events:PutEvents'],
+				Resource: arn('events', account, `event-bus/${OTHER_PROJECT}-*`),
+				Condition: { Null: { 'events:detail-type': 'true' } },
 			},
 			{
 				Sid: 'TheRawPayloadBuckets',

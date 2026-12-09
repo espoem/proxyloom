@@ -1,10 +1,12 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { INGEST_FUNCTION_URL, INGEST_FUNCTION_URL_BASH, STACK_NAME_BASH } from './proxyloom-names.ts';
 
 const read = (name: string) => readFileSync(new URL(`../.github/workflows/${name}`, import.meta.url), 'utf8');
 const deploy = read('deploy.yml');
 const teardown = read('teardown.yml');
 /** The text of one job: from its key to the next job (or the end of the file). */
+const repo = (path: string) => new URL(`../${path}`, import.meta.url);
 const job = (name: string) => {
 	const start = deploy.indexOf(`\n  ${name}:\n`);
 	if (start < 0) throw new Error(`no job ${name}`);
@@ -35,8 +37,10 @@ describe('the AWS workflows', () => {
 		expect(deploy).toContain('^[1-4]$');
 	});
 
-	it('pushes the Actor in a job of its own before anything is created in AWS, and the deploy job waits for it', () => {
-		expect(deploy).toMatch(/\n {2}deploy:\n {4}needs: \[armed, apify-push\]\n/);
+	it('pushes the Actor in a job of its own that waits for the deploy job, so after the production approval', () => {
+		expect(job('apify-push')).toContain('needs: deploy');
+		expect(job('apify-run')).toContain('needs: [deploy, apify-push]');
+		expect(job('deploy')).toContain('needs: armed');
 		expect(job('apify-push')).toContain('--wait-for-finish');
 		expect(deploy).not.toContain('apify/push-actor-action');
 	});
@@ -53,10 +57,15 @@ describe('the AWS workflows', () => {
 
 	it('runs the pinned apify-cli from node_modules, not an action, npx or a global install', () => {
 		const push = job('apify-push');
-		expect(push).toContain('scripts/node_modules/.bin/apify push');
+		expect(push).toContain('tools/apify/node_modules/.bin/apify push');
+		// The CLI is installed from its own lockfile, before the step that holds the token.
+		expect(push.indexOf('working-directory: tools/apify')).toBeLessThan(push.indexOf('secrets.APIFY_TOKEN'));
 		expect(deploy).not.toMatch(/\bnpx |\bnpm (i|install) |\bdlx /);
-		const manifest = readFileSync(new URL('./package.json', import.meta.url), 'utf8');
+		const manifest = readFileSync(repo('tools/apify/package.json'), 'utf8');
 		expect(manifest).toMatch(/"apify-cli": "\d+\.\d+\.\d+"/);
+		// The tree is held to 14 days by pnpm itself, on every frozen install.
+		expect(readFileSync(repo('tools/apify/pnpm-workspace.yaml'), 'utf8')).toMatch(/^minimumReleaseAge: 20160$/m);
+		expect(readFileSync(repo('scripts/package.json'), 'utf8')).not.toContain('apify-cli');
 	});
 
 	it('hands each token over as the environment of one step, never on a command line or into the summary', () => {
@@ -89,7 +98,7 @@ describe('the AWS workflows', () => {
 describe('the deploy workflow arms the teardown first', () => {
 	it('runs the armed job before the deploy job, which waits for it', () => {
 		expect(deploy).toMatch(/\n {2}armed:\n/);
-		expect(job('apify-push')).toContain('needs: armed');
+		expect(job('deploy')).toContain('needs: armed');
 	});
 
 	it('refuses without the teardown variable, an active teardown workflow or a successful teardown run in 3 hours', () => {
@@ -155,5 +164,70 @@ describe('the expiry counts from the end of the deploy', () => {
 		// A run waiting for approval can wait for 30 days; it would silence every hourly teardown meanwhile.
 		expect(teardown).not.toMatch(/for status in [^;]*waiting/);
 		expect(teardown).toContain('--workflow deploy.yml');
+	});
+});
+
+describe('the deploy builds the images the stacks run', () => {
+	const step = job('deploy').slice(job('deploy').indexOf('Build and push the images'));
+
+	it('names for each service a Dockerfile that exists', () => {
+		const named = [...step.matchAll(/dockerfile="(apps\/[^"$]+|apps\/\$\{service\}\/Dockerfile)"/g)].map((m) => m[1]);
+		expect(named.length).toBeGreaterThanOrEqual(2);
+		expect(step).toContain('[[ "${service}" != "normalizer" ]] || dockerfile="apps/normalizer/Dockerfile.lambda"');
+		expect(step).toContain('-f "${dockerfile}"');
+	});
+
+	it('builds the normalizer from the Lambda image, not from the SQS worker of the Helm chart', () => {
+		const lambda = readFileSync(repo('apps/normalizer/Dockerfile.lambda'), 'utf8');
+		const worker = readFileSync(repo('apps/normalizer/Dockerfile'), 'utf8');
+		expect(existsSync(repo('apps/normalizer/Dockerfile.lambda'))).toBe(true);
+		expect(lambda).toMatch(/^FROM \$\{LAMBDA_PYTHON_IMAGE\}/m);
+		expect(lambda).toContain('public.ecr.aws/lambda/python');
+		expect(lambda).toContain('/opt/rds-global-bundle.pem');
+		expect(lambda).toContain('proxyloom_normalizer.handler.handler');
+		expect(worker).toContain('proxyloom_normalizer.worker');
+		expect(worker).not.toContain('public.ecr.aws/lambda');
+	});
+
+	it('builds the ingest API from the image with Lambda Web Adapter', () => {
+		const ingest = readFileSync(repo('apps/ingest/Dockerfile'), 'utf8');
+		expect(ingest).toContain('aws-lambda-adapter');
+	});
+
+	it('is the file the docs name for the image check', () => {
+		for (const doc of ['docs/runbooks/production.md', 'docs/adr/0009-aws-and-apify-deploy.md']) {
+			const text = readFileSync(repo(doc), 'utf8');
+			expect(text).not.toMatch(/-f apps\/normalizer\/Dockerfile\s/);
+		}
+	});
+});
+
+describe('the teardown renews its session between passes', () => {
+	it('assumes the role again before each later pass, and a pass stops before its session ends', () => {
+		expect(teardown.match(/configure-aws-credentials@/g)).toHaveLength(3);
+		for (const next of [2, 3]) expect(teardown).toContain(`Renew the teardown session (before pass ${next})`);
+		expect(teardown.match(/--budget-minutes 40/g)).toHaveLength(3);
+		expect(teardown.match(/role-duration-seconds: 3600/g)).toHaveLength(3);
+		// The budget plus the slack of one poll stays well inside the hour.
+		expect(teardown).toContain('"${code}" == "75"');
+	});
+
+	it('bounds the whole job by its passes', () => {
+		const jobMinutes = Number(
+			/\n {4}timeout-minutes: (\d+)\n {4}permissions:/.exec(teardown.slice(teardown.indexOf('\n  teardown:')))?.[1],
+		);
+		const passes = [...teardown.matchAll(/\n {8}timeout-minutes: (\d+)\n/g)].map((m) => Number(m[1]));
+		expect(passes).toHaveLength(3);
+		expect(passes.reduce((a, b) => a + b, 0)).toBeLessThan(jobMinutes);
+	});
+});
+
+describe('the workflows spell the shared patterns as proxyloom-names.ts does', () => {
+	it('uses the stack-name pattern of the teardown and the Function URL pattern of the deploy', () => {
+		expect(teardown).toContain(STACK_NAME_BASH);
+		expect(job('deploy')).toContain(INGEST_FUNCTION_URL_BASH);
+		expect('https://abc123.lambda-url.eu-north-1.on.aws/').toMatch(INGEST_FUNCTION_URL);
+		expect('https://abc123.lambda-url.eu-west-1.on.aws/').not.toMatch(INGEST_FUNCTION_URL);
+		expect('https://evil.example/').not.toMatch(INGEST_FUNCTION_URL);
 	});
 });

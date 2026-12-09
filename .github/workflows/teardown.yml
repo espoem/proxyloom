@@ -68,7 +68,8 @@ jobs:
     if: ${{ github.repository == 'espoem/proxyloom' && github.ref == 'refs/heads/main' && vars.AWS_TEARDOWN_ROLE_ARN != '' && needs.idle.outputs.busy != 'true' }}
     environment: production-teardown
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    # Three passes of at most 50 minutes, each with its own one-hour session.
+    timeout-minutes: 160
     permissions:
       contents: read # checkout
       packages: read # fetch @espoem packages
@@ -92,7 +93,8 @@ jobs:
           aws-region: eu-north-1
           role-duration-seconds: 3600
           role-session-name: proxyloom-teardown
-      - name: Tear down
+      - name: Plan the arguments
+        id: plan
         env:
           STACK_INPUT: ${{ inputs.stack }}
           DRY_RUN: ${{ inputs.dry_run }}
@@ -110,10 +112,85 @@ jobs:
             args+=(--expired)
           fi
           [[ "${DRY_RUN}" == "true" ]] && args+=(--dry-run)
-          node scripts/aws-teardown.ts "${args[@]}" | tee teardown.log
+          echo "args=${args[*]}" >> "${GITHUB_OUTPUT}"
+      - name: Tear down (pass 1)
+        id: p1
+        timeout-minutes: 50
+        env:
+          ARGS: ${{ steps.plan.outputs.args }}
+        run: |
+          # The role session lasts an hour: a pass stops waiting after --budget-minutes and exits 75, and the next pass
+          # runs with a fresh session. Every step of the teardown is idempotent, so a pass continues what the last one did.
+          set +e
+          # shellcheck disable=SC2086 # ARGS is built from validated names only
+          node scripts/aws-teardown.ts ${ARGS} --budget-minutes 40 | tee -a teardown.log
+          code="${PIPESTATUS[0]}"
+          set -e
+          if [[ "${code}" == "75" ]]; then
+            echo "paused=true" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+          exit "${code}"
+      - name: Renew the teardown session (before pass 2)
+        if: ${{ steps.p1.outputs.paused == 'true' }}
+        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ vars.AWS_TEARDOWN_ROLE_ARN }}
+          aws-region: eu-north-1
+          role-duration-seconds: 3600
+          role-session-name: proxyloom-teardown
+      - name: Tear down (pass 2)
+        id: p2
+        if: ${{ steps.p1.outputs.paused == 'true' }}
+        timeout-minutes: 50
+        env:
+          ARGS: ${{ steps.plan.outputs.args }}
+        run: |
+          # The role session lasts an hour: a pass stops waiting after --budget-minutes and exits 75, and the next pass
+          # runs with a fresh session. Every step of the teardown is idempotent, so a pass continues what the last one did.
+          set +e
+          # shellcheck disable=SC2086 # ARGS is built from validated names only
+          node scripts/aws-teardown.ts ${ARGS} --budget-minutes 40 | tee -a teardown.log
+          code="${PIPESTATUS[0]}"
+          set -e
+          if [[ "${code}" == "75" ]]; then
+            echo "paused=true" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+          exit "${code}"
+      - name: Renew the teardown session (before pass 3)
+        if: ${{ steps.p2.outputs.paused == 'true' }}
+        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ vars.AWS_TEARDOWN_ROLE_ARN }}
+          aws-region: eu-north-1
+          role-duration-seconds: 3600
+          role-session-name: proxyloom-teardown
+      - name: Tear down (pass 3, last)
+        id: p3
+        if: ${{ steps.p2.outputs.paused == 'true' }}
+        timeout-minutes: 50
+        env:
+          ARGS: ${{ steps.plan.outputs.args }}
+        run: |
+          # The role session lasts an hour: a pass stops waiting after --budget-minutes and exits 75, and the next pass
+          # runs with a fresh session. Every step of the teardown is idempotent, so a pass continues what the last one did.
+          set +e
+          # shellcheck disable=SC2086 # ARGS is built from validated names only
+          node scripts/aws-teardown.ts ${ARGS} --budget-minutes 40 | tee -a teardown.log
+          code="${PIPESTATUS[0]}"
+          set -e
+          if [[ "${code}" == "75" ]]; then
+            echo "::error::The teardown is still working after the last pass; the next hourly run continues it (every step is idempotent)." >&2
+            exit 1
+          fi
+          exit "${code}"
+      - name: Summary
+        if: ${{ always() }}
+        run: |
           {
             echo "## teardown"
             echo '```'
-            cat teardown.log
+            cat teardown.log 2>/dev/null || echo "(no log)"
             echo '```'
           } >> "${GITHUB_STEP_SUMMARY}"

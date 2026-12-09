@@ -8,7 +8,7 @@ import {
 	TOOLKIT_STACK_NAME as IAM_TOOLKIT,
 } from '../../../scripts/aws-oidc-policy.ts';
 import { smokeBatch, StackOutputs } from '../../../scripts/aws-smoke-core.ts';
-import { SMOKE_NAME_PREFIX } from '../lib/proxyloom-stack.ts';
+import { SMOKE_NAME_PREFIX } from '../../../scripts/proxyloom-names.ts';
 import { BOUNDARY_POLICY_NAME, buildApp, CDK_QUALIFIER, TOOLKIT_STACK_NAME } from '../lib/proxyloom-app.ts';
 
 const SHA = '0123456789abcdef0123456789abcdef01234567';

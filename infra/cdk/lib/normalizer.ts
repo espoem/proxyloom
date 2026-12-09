@@ -11,7 +11,6 @@ import { Construct } from 'constructs';
 import type { FunctionNetwork } from './network.ts';
 
 /** The CloudEvent types of the pipeline (packages/contracts). The bus matches on `detail-type`, which carries the type. */
-export const PROVIDER_UPSERTED_TYPE = 'cz.espoem.proxyloom.provider.upserted.v1';
 /** The `Source` the ingest service puts on the events it emits (apps/ingest/proxyloom_ingest/main.py). */
 export const INGEST_EVENT_SOURCE = 'cz.espoem.proxyloom.ingest';
 

@@ -9,11 +9,9 @@ import { Construct } from 'constructs';
 import { Database, DATABASE_NAME, DATABASE_USER } from './database.ts';
 import { IngestApi } from './ingest-api.ts';
 import { Network } from './network.ts';
-import { Normalizer, PROVIDER_UPSERTED_TYPE, RDS_CA_BUNDLE } from './normalizer.ts';
+import { PROVIDER_UPSERTED_TYPE, SMOKE_NAME_PREFIX } from '../../../scripts/proxyloom-names.ts';
+import { Normalizer, RDS_CA_BUNDLE } from './normalizer.ts';
 import { repositoryName } from './registry-stack.ts';
-
-/** The name prefix of the provider the deploy smoke posts; its `provider.upserted` event is never forwarded to teleward. */
-export const SMOKE_NAME_PREFIX = 'proxyloom-smoke';
 
 /** The SSM SecureStrings the owner creates before the first deploy (docs/runbooks/production.md). */
 export const SECRET_PARAMETERS = {

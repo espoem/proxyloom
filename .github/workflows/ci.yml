@@ -69,6 +69,11 @@ jobs:
           pnpm exec nx run contracts:generate
           git diff --exit-code packages/contracts
           test -z "$(git status --porcelain packages/contracts)"
+      - name: Packages next to the deploy credentials are at least 14 days old
+        run: |
+          node scripts/lockfile-age.ts
+          # The Apify CLI tree has its own lockfile; pnpm verifies every entry against minimumReleaseAge 20160 here.
+          pnpm -C tools/apify install --frozen-lockfile
       - name: Package checks (publint, attw, wheel)
         run: |
           pnpm exec nx run contracts-ts:package-check

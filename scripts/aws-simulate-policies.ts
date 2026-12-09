@@ -411,12 +411,13 @@ export const cases = (account: string): Case[] => {
 			expect: 'denied',
 		},
 		{
-			name: 'a stack role publishes to the teleward bus without naming an event type',
+			// The key may be absent when a rule's target role delivers; the bus ARN alone then decides.
+			name: 'a stack role publishes to the teleward bus without an event type in the request context',
 			policy: 'boundary',
 			action: 'events:PutEvents',
 			resource: arn('events', 'event-bus/teleward-demo'),
 			context: region,
-			expect: 'denied',
+			expect: 'allowed',
 		},
 		{
 			name: 'a stack role publishes to the default bus',

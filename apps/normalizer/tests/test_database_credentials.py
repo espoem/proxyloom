@@ -37,6 +37,18 @@ def test_connect_reads_the_password_from_the_ssm_parameter_once_per_environment(
 	assert connect.call_args.kwargs == {"password": "s3cret/:@"}
 
 
+def test_a_password_stored_from_a_file_loses_its_trailing_newline_and_nothing_else() -> None:
+	ssm = MagicMock()
+	ssm.get_parameter.return_value = {"Parameter": {"Value": " s3cret/:@ \n"}}
+	settings = _settings(database_password_parameter="/proxyloom/database-password")
+	with (
+		patch("proxyloom_normalizer.db.boto3.client", return_value=ssm),
+		patch("proxyloom_normalizer.db._connect", return_value="connection") as connect,
+	):
+		db.connect(settings)
+	assert connect.call_args.kwargs == {"password": " s3cret/:@ "}
+
+
 def test_connect_without_a_parameter_uses_the_password_in_the_url_and_calls_no_aws() -> None:
 	with (
 		patch("proxyloom_normalizer.db.boto3.client") as client,

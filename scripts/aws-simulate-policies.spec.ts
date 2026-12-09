@@ -41,7 +41,6 @@ describe('the policy simulation cases', () => {
 		expect(refused).toEqual(
 			new Set([
 				'a stack role publishes another event type to the teleward bus',
-				'a stack role publishes to the teleward bus without naming an event type',
 				'a stack role publishes to the default bus',
 				'a stack role publishes to a bus of no project',
 				'a stack role publishes to a teleward bus in another account',

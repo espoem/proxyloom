@@ -40,8 +40,28 @@ export interface Clock {
 	sleep(ms: number): Promise<void>;
 }
 
+/**
+ * The run used up its budget (the role session lasts an hour) or the session expired. Nothing is broken: every step is
+ * idempotent, so the next pass, or the next hourly run, continues where this one stopped.
+ */
+export class SessionBudgetError extends Error {
+	constructor(what: string) {
+		super(`Paused while waiting for ${what}: the session budget is used up`);
+		this.name = 'SessionBudgetError';
+	}
+}
+
+/** AWS errors that mean the credentials ended, not that the call was wrong. */
+const EXPIRED_SESSION = /^(ExpiredToken|ExpiredTokenException|RequestExpired)$/;
+/** The exit code of a pass that paused: the workflow goes on with fresh credentials (EX_TEMPFAIL). */
+export const PAUSED_EXIT_CODE = 75;
+export const isPause = (error: unknown): boolean =>
+	error instanceof SessionBudgetError || (error instanceof Error && EXPIRED_SESSION.test(error.name));
+
 export interface RunOptions {
 	dryRun: boolean;
+	/** The instant (clock time) after which no wait goes on: the session behind the credentials is about to end. */
+	budgetEndsAt?: number;
 	/** The longest any one wait (snapshot, stack delete, leftovers) may take. */
 	deadlineMs: number;
 	pollMs: number;
@@ -71,6 +91,7 @@ async function waitFor<T>(what: string, check: () => Promise<T | undefined>, o: 
 	for (;;) {
 		const value = await check();
 		if (value !== undefined) return value;
+		if (o.budgetEndsAt !== undefined && o.clock.now() >= o.budgetEndsAt) throw new SessionBudgetError(what);
 		if (o.clock.now() >= stop) throw new Error(`Timed out waiting for ${what}`);
 		await o.clock.sleep(o.pollMs);
 	}
@@ -161,12 +182,15 @@ async function removeLeftovers(backend: Backend, recorded: ManagedArns, stack: s
 				deleted.push(action);
 				o.log(`${stack}: deleted ${action.kind} ${action.arn}`);
 			} catch (error) {
+				if (isPause(error)) throw error;
 				if (classifyAwsError(errorName(error)) !== 'fail') continue;
 				refused.set(action.arn, action);
 				o.log(`${stack}: ${errorName(error)} deleting ${action.kind} ${action.arn}; left for the runbook`);
 			}
 		}
 		// A security group is still in use while Lambda drains the interfaces of a deleted function: look again after a pause.
+		if (o.budgetEndsAt !== undefined && o.clock.now() >= o.budgetEndsAt)
+			throw new SessionBudgetError(`${stack} leftovers`);
 		if (o.clock.now() >= stop) return { deleted, planned: [], remaining: [...todo, ...refused.values()] };
 		await o.clock.sleep(o.pollMs);
 	}
@@ -293,11 +317,14 @@ export async function tearDownStack(backend: Backend, name: string, o: RunOption
 		if (attempt >= MAX_DELETE_ATTEMPTS)
 			throw new Error(`${name}: the stack delete failed (DELETE_FAILED) ${attempt} times; see the runbook`);
 		o.log(`${name}: the stack delete failed; sweeping what holds its network, then retrying`);
+		if (!(await stillDueOrExplicit(backend, name, o))) return skipped(report, name, o);
 		await sweep(await discover(backend, name, own));
 		await o.clock.sleep(o.retryPauseMs);
 		failedAlready = false;
 	}
 	report.stackDeleted = true;
+	// The stack is gone, and a deploy may have recreated it (the tags are the same): its groups are not leftovers.
+	if (!(await stillDueOrExplicit(backend, name, o))) return skipped(report, name, o);
 	await sweep(await discover(backend, name, own));
 	return report;
 }
