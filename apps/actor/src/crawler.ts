@@ -1,9 +1,22 @@
-import { CheerioCrawler, EnqueueStrategy, ProxyConfiguration, Session, SessionPool } from '@crawlee/cheerio';
+import {
+	CheerioCrawler,
+	EnqueueStrategy,
+	NonRetryableError,
+	ProxyConfiguration,
+	Session,
+	SessionPool,
+} from '@crawlee/cheerio';
 import { ImpitHttpClient } from '@crawlee/impit-client';
 import { formatSafeError } from '@proxyloom/rotator';
 import { metrics } from '@opentelemetry/api';
 import type { CheerioAPI } from 'cheerio';
 import type { RecordValidation } from './record-validator.js';
+
+/** The largest response body the crawler reads. A page of the registers is a few hundred kilobytes at most. */
+export const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
+
+/** The crawl reached `maxRequests`: nothing more is sent. Not retried, and not a failure of the page. */
+class RequestCapReached extends NonRetryableError {}
 
 /** What a list page says about the records it links, carried to each detail page (the district a search was filtered to). */
 export type ListContext = Readonly<Record<string, string>>;
@@ -52,7 +65,11 @@ export interface CrawlOptions<T> {
 	/** The rotator's loopback URL. Every request, `robots.txt` included, goes through it. */
 	readonly proxyUrl: string;
 	readonly maxRecords: number;
-	/** Stops the crawl after this many page requests, list pages included, so a Source is never crawled without bound. */
+	/**
+	 * The most page requests the crawler sends to the Source, list pages and every retry included, so a Source that
+	 * fails is not asked more often than one that answers. `robots.txt` is not counted. Absent: no cap (the Actor
+	 * always sets one).
+	 */
 	readonly maxRequests?: number;
 	/**
 	 * The least time between two requests to the Source, kept by the crawler itself. The rotator limits per connection
@@ -119,6 +136,34 @@ function isBlank(value: unknown): boolean {
 	return value === undefined || value === null || value === '' || (Array.isArray(value) && value.length === 0);
 }
 
+/** The response with its body cut off by an error once it passes `limit` bytes, so a huge page is never read whole. */
+function limitedResponse(response: Response, limit: number): Response {
+	const body = response.body;
+	if (body === null) {
+		return response;
+	}
+	let seen = 0;
+	const counted = body.pipeThrough(
+		new TransformStream<Uint8Array, Uint8Array>({
+			transform(chunk, controller) {
+				seen += chunk.byteLength;
+				if (seen > limit) {
+					controller.error(new NonRetryableError(`The response is larger than ${limit} bytes`));
+					return;
+				}
+				controller.enqueue(chunk);
+			},
+		}),
+	);
+	const limited = new Response(counted, {
+		status: response.status,
+		statusText: response.statusText,
+		headers: response.headers,
+	});
+	Object.defineProperty(limited, 'url', { value: response.url });
+	return limited;
+}
+
 const LABEL_LIST = 'LIST';
 const LABEL_DETAIL = 'DETAIL';
 
@@ -132,6 +177,7 @@ export async function crawlSource<T>(source: SourceAdapter, options: CrawlOption
 	let emptyListPages = 0;
 	let driftedDetailPages = 0;
 	let rateLimited = false;
+	let requestsSent = 0;
 	const skippedByRobots = new Set<string>();
 
 	// The crawler takes either a proxy configuration or its own session pool. This pool is needed for the empty
@@ -158,7 +204,31 @@ export async function crawlSource<T>(source: SourceAdapter, options: CrawlOption
 		blockedStatusCodes: [401, 403],
 		ignoreHttpErrorStatusCodes: [429],
 		...(options.minRequestIntervalSecs === undefined ? {} : { sameDomainDelaySecs: options.minRequestIntervalSecs }),
-		...(options.maxRequests === undefined ? {} : { maxRequestsPerCrawl: options.maxRequests }),
+		// Every attempt passes this hook, so the cap counts requests sent, retries included, not pages handled.
+		preNavigationHooks: [
+			async () => {
+				if (options.maxRequests !== undefined && requestsSent >= options.maxRequests) {
+					await crawler.stop();
+					throw new RequestCapReached(`maxRequests (${options.maxRequests}) reached`);
+				}
+				requestsSent += 1;
+			},
+		],
+		postNavigationHooks: [
+			async ({ request, response }) => {
+				// The crawler asked one host. Another host's page is not read, and its links are not followed.
+				if (new URL(response.url).origin !== new URL(request.url).origin) {
+					await response.body?.cancel().catch(() => {});
+					throw new NonRetryableError('The Source redirected to another origin');
+				}
+				const declared = Number(response.headers.get('content-length'));
+				if (declared > MAX_RESPONSE_BYTES) {
+					await response.body?.cancel().catch(() => {});
+					throw new NonRetryableError(`The response is larger than ${MAX_RESPONSE_BYTES} bytes`);
+				}
+				return { response: limitedResponse(response, MAX_RESPONSE_BYTES) };
+			},
+		],
 		navigationTimeoutSecs: 60,
 		requestHandlerTimeoutSecs: 60,
 		onSkippedRequest: ({ request, reason }) => {
@@ -236,6 +306,10 @@ export async function crawlSource<T>(source: SourceAdapter, options: CrawlOption
 					url: new URL(request.url).pathname,
 					detailLinks: 0,
 				});
+				// A list that links nothing is a layout that no longer fits: its pager would only be walked in vain.
+				requestsSucceeded += 1;
+				await crawler.stop();
+				return;
 			}
 			await enqueueLinks({
 				selector: source.detailLinkSelector,
@@ -247,6 +321,9 @@ export async function crawlSource<T>(source: SourceAdapter, options: CrawlOption
 			requestsSucceeded += 1;
 		},
 		failedRequestHandler({ request }, error) {
+			if (error instanceof RequestCapReached) {
+				return;
+			}
 			requestsFailed += 1;
 			logger.warning('Request failed', { url: new URL(request.url).pathname, error: formatSafeError(error) });
 		},

@@ -32,7 +32,7 @@ export async function startRotator(env: NodeJS.ProcessEnv): Promise<RunningRotat
 		ROTATOR_ALLOW_DIRECT: env['ROTATOR_ALLOW_DIRECT'] ?? 'false',
 		// A 429 or 503 goes to the crawler, which stops on a 429. The rotator's own retries would ask the Source again first.
 		// An operator may raise it.
-		ROTATOR_BACKOFF_MAX_ATTEMPTS: env['ROTATOR_BACKOFF_MAX_ATTEMPTS'] ?? '0',
+		ROTATOR_BACKOFF_MAX_ATTEMPTS: env['ROTATOR_BACKOFF_MAX_ATTEMPTS']?.trim() || '0',
 	});
 	if (config.upstreams.length === 0 && !config.allowDirectWhenEmpty) {
 		throw new RangeError(

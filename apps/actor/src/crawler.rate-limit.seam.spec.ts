@@ -75,6 +75,15 @@ describe('a Source that answers 429', () => {
 		expect(run.warnings).toContain('Source answered 429 Too Many Requests, stopping the crawl');
 	}, 60_000);
 
+	it.each(['', '  '])(
+		'is asked once when ROTATOR_BACKOFF_MAX_ATTEMPTS is set to the blank %j',
+		async (blank) => {
+			const run = await crawlRateLimitedSource({ ROTATOR_BACKOFF_MAX_ATTEMPTS: blank });
+			expect(run.detailPaths).toEqual(['/detail-1-x.html']);
+		},
+		60_000,
+	);
+
 	it('is asked again only when an operator raises ROTATOR_BACKOFF_MAX_ATTEMPTS', async () => {
 		const run = await crawlRateLimitedSource({
 			ROTATOR_BACKOFF_MAX_ATTEMPTS: '2',
