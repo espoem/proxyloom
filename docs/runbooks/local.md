@@ -88,13 +88,13 @@ A real evaluation appends one JSON line per run to `RESULT_PATH` (default `/tmp/
 
 ## 7. Refresh the evidence
 
-The accuracy block of `README.md` is rendered from `docs/evidence/measurements.json` and two raw files next to it (`crawl-raw.json`, the Actor's `OUTPUT`, and `accuracy-raw.json`, the `accuracy.evaluated.v1` event); see [ADR 11](../adr/0011-regenerated-evidence.md). A refresh crawls the two live Sources, so it is polite by construction and short: one start page per Source, at most 5 records, `nrpzs.uzis.cz` at 1 request per second and `www.ema.europa.eu` at 10 per minute, `robots.txt` honoured, all traffic through the rotator. It downloads the official NRPZS CSV (28.5 MB) and the EMA report (0.9 MB) once. It makes no AWS and no Apify call: the database and the event bus are local containers. Run it from the repository root.
+The accuracy block of `README.md` is rendered from `docs/evidence/measurements.json` and two raw files next to it (`crawl-raw.json`, the Actor's `OUTPUT`, and `accuracy-raw.json`, the `accuracy.evaluated.v1` event); see [ADR 11](../adr/0011-regenerated-evidence.md). A refresh crawls the two live Sources and is kept short: one start page per Source, at most 5 records, `robots.txt` honoured by Crawlee, all traffic through the rotator, with `hostRates` of 1 request per second for `nrpzs.uzis.cz` and 10 per minute for `www.ema.europa.eu`. Those rates are not guaranteed to hold. The rotator counts CONNECT tunnels, not requests: one HTTPS tunnel carries several requests, so a burst inside a tunnel is not paced (live, 6 NRPZS pages arrived in 2.2 s under a 1/s limit, and EMA answered 429; gap G-30 in `teleward/.wayfinder/mvp/log/gaps.md`). Per-host pacing in the crawler is the layer meant to enforce the limit, and this branch does not have it yet (ticket G-29 adds it). Until then keep `maxRecords` low, as in step 2, and do not repeat a refresh in a loop. It downloads the official NRPZS CSV (28.5 MB) and the EMA report (0.9 MB) once. It makes no AWS and no Apify call: the database and the event bus are local containers. Run it from the repository root.
 
-1. Start the upstream pool, a database and an emulator, all on loopback. The names and ports differ from the other runbooks, so they can run side by side. Wait until the database accepts connections, then apply the migrations.
+1. Start the upstream pool, a database and an emulator, all on loopback. The PostgreSQL and floci containers have names of their own. The step needs host ports 5440 and 4599 free, and moves the two tinyproxy upstreams to 18881 and 18882 (the compose defaults 8881 and 8882 are the ones the [actor runbook](actor.md) uses). Wait until the database accepts connections, then apply the migrations.
 
    ```sh
    export MISE_EXEC_AUTO_INSTALL=0
-   mise exec -- podman compose up -d --wait tinyproxy-1 tinyproxy-2
+   TINYPROXY_1_PORT=18881 TINYPROXY_2_PORT=18882 mise exec -- podman compose up -d --wait tinyproxy-1 tinyproxy-2
    podman run -d --name evidence-postgres -p 127.0.0.1:5440:5432 \
      -e POSTGRES_USER=proxyloom -e POSTGRES_PASSWORD=proxyloom -e POSTGRES_DB=proxyloom \
      docker.io/library/postgres:18.7-alpine
@@ -113,7 +113,7 @@ The accuracy block of `README.md` is rendered from `docs/evidence/measurements.j
    rm -rf storage
    mkdir -p storage/key_value_stores/default
    printf '%s\n' '{"startUrl":"https://nrpzs.uzis.cz/index.php?pg=vyhledavani-poskytovatele--pro-verejnost&q=ordinace&Submit=Hledat","emaStartUrl":"https://www.ema.europa.eu/en/medicines/human/EPAR","maxRecords":5,"hostRates":"nrpzs.uzis.cz=1/s,www.ema.europa.eu=10/m:burst=1"}' > storage/key_value_stores/default/INPUT.json
-   ROTATOR_UPSTREAMS=http://127.0.0.1:8881,http://127.0.0.1:8882 APIFY_CLI_DISABLE_TELEMETRY=1 \
+   ROTATOR_UPSTREAMS=http://127.0.0.1:18881,http://127.0.0.1:18882 APIFY_CLI_DISABLE_TELEMETRY=1 \
      mise exec -- pnpm dlx apify-cli@1.14.0 run --purge
    cat storage/key_value_stores/default/OUTPUT
    cd ../..
