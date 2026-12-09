@@ -1,4 +1,4 @@
-# 3. Supply chain and release
+# 10. Supply chain and release
 
 - Status: accepted
 - Date: 2026-11-29

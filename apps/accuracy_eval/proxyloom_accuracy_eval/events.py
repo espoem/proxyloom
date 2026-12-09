@@ -98,7 +98,7 @@ def publish(events: Any, event: AccuracyEvaluatedEvent, event_bus_name: str) -> 
 
 
 def append_result(path: Path, event: AccuracyEvaluatedEvent) -> None:
-	"""Append one JSON line so scripts/render_accuracy_table.py can read the latest real result."""
+	"""Append one JSON line so scripts/evidence.ts can record the latest real result."""
 	path.parent.mkdir(parents=True, exist_ok=True)
 	with path.open("a", encoding="utf-8") as sink:
 		sink.write(json.dumps(json.loads(event_detail(event)), ensure_ascii=False) + "\n")
