@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { load } from 'cheerio';
 import { describe, expect, it } from 'vitest';
-import { districtOfList, extractProviderCandidate, NRPZS_SOURCE } from './nrpzs.js';
+import { districtOfList, extractProviderCandidate, NRPZS_SOURCE, websiteOf } from './nrpzs.js';
 import { REGION_BY_DISTRICT_CODE } from './nrpzs-districts.js';
 import { createRecordValidator } from './record-validator.js';
 
@@ -53,6 +53,38 @@ describe('extractProviderCandidate on live pages', () => {
 			place_of_care_id: '160713',
 			address: { municipality: 'Hradec Králové', postal_code: '50006', street: 'Na Brně', house_number: '370' },
 		});
+	});
+
+	// The register links some sites without a scheme: `<a href="//www.mudrjanuszova.cz">` (captured 2026-12-09).
+	it('gives a scheme-relative website the scheme of the page, so the record can pass the validator', () => {
+		const candidate = extractProviderCandidate(
+			live('nrpzs-detail-68951-1-zidenicka-s-r-o.html'),
+			{ district: 'Brno-město', region: 'Jihomoravský kraj' },
+			'https://nrpzs.uzis.cz/detail-68951-1-zidenicka-s-r-o.html',
+		);
+		expect(candidate['contacts']).toMatchObject({ website: 'https://www.mudrjanuszova.cz' });
+		expect(createRecordValidator()(candidate)).toMatchObject({ valid: true });
+	});
+
+	it.each([
+		['//www.example.cz', 'https://nrpzs.uzis.cz/detail-1.html', 'https://www.example.cz'],
+		['//www.example.cz', 'http://127.0.0.1:8090/detail-1.html', 'http://www.example.cz'],
+		['www.example.cz', 'https://nrpzs.uzis.cz/detail-1.html', 'http://www.example.cz'],
+		['example.cz/ordinace?a=1', 'https://nrpzs.uzis.cz/detail-1.html', 'http://example.cz/ordinace?a=1'],
+		['http://www.example.cz', 'https://nrpzs.uzis.cz/detail-1.html', 'http://www.example.cz'],
+		['HTTPS://www.example.cz', 'https://nrpzs.uzis.cz/detail-1.html', 'HTTPS://www.example.cz'],
+		['mailto:a@example.cz', 'https://nrpzs.uzis.cz/detail-1.html', 'mailto:a@example.cz'],
+		['www.exa mple.cz', 'https://nrpzs.uzis.cz/detail-1.html', 'www.exa mple.cz'],
+		['localhost', 'https://nrpzs.uzis.cz/detail-1.html', 'localhost'],
+		['-a.example.cz', 'https://nrpzs.uzis.cz/detail-1.html', '-a.example.cz'],
+	])('websiteOf(%j) on %s gives %j', (href, pageUrl, expected) => {
+		expect(websiteOf(href, pageUrl)).toBe(expected);
+	});
+
+	it('scans a 50k-character host-like value in linear time', () => {
+		const started = performance.now();
+		websiteOf(`${'a.'.repeat(25_000)}!`, 'https://nrpzs.uzis.cz/');
+		expect(performance.now() - started).toBeLessThan(200);
 	});
 
 	it('reads the provider of a sole practitioner under the place of care name', () => {

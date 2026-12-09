@@ -1,5 +1,5 @@
 import type { CheerioAPI } from 'cheerio';
-import type { SourceAdapter } from './crawler.js';
+import type { ListContext, SourceAdapter } from './crawler.js';
 import { REGION_BY_DISTRICT_CODE } from './nrpzs-districts.js';
 import { labelled, setIfPresent, squash, textOf, type Selection } from './page-fields.js';
 
@@ -13,17 +13,11 @@ const MAILTO = /Mailto\(\s*"([^"]*)"\s*,\s*"([^"]*)"\s*\)/;
 /** `16000 Praha 6`: the postal code (with the space the site sometimes writes) and the municipality. */
 const POSTAL_LINE = /^([0-9]{3} ?[0-9]{2}) (.+)$/;
 
-/** What a per-district result list says about each provider it links, which the detail page does not. */
-export interface SearchContext {
-	readonly district?: string;
-	readonly region?: string;
-}
-
 /**
  * The district a result list was filtered to: the selected option of its `okres` filter. The region comes from the
  * committed district table by the option's code. A list with no district selected (a free-text search) carries nothing.
  */
-export function districtOfList($: CheerioAPI): Record<string, string> | undefined {
+export function districtOfList($: CheerioAPI): ListContext | undefined {
 	const option = $('select[name="okres"] option[selected]').first();
 	const district = squash(option.text());
 	const region = REGION_BY_DISTRICT_CODE.get(option.attr('value') ?? '');
@@ -57,13 +51,13 @@ function splitStreet(line: string): { street: string; houseNumber: string } {
  * The address block of the page: the street line (optional) and the last line, `PSČ municipality`. A line that does not
  * fit stays whole in `municipality` and a missing postal code stays empty, so the validator is the one to reject it.
  */
-function readAddress($: CheerioAPI, context: SearchContext): Record<string, unknown> {
+function readAddress($: CheerioAPI, context: ListContext): Record<string, unknown> {
 	const lines = linesOf($, labelled($, 'Adresa poskytování'));
 	const last = lines.at(-1) ?? '';
 	const postal = POSTAL_LINE.exec(last);
 	const address: Record<string, unknown> = {
-		region: context.region ?? '',
-		district: context.district ?? '',
+		region: context['region'] ?? '',
+		district: context['district'] ?? '',
 		municipality: postal?.[2] ?? last,
 		postal_code: (postal?.[1] ?? '').replace(' ', ''),
 		country_code: 'CZ',
@@ -115,14 +109,31 @@ function readGeo($: CheerioAPI): Record<string, unknown> | undefined {
 	return { latitude: toCoordinate(match[1]), longitude: toCoordinate(match[2]) };
 }
 
-function readContacts($: CheerioAPI): Record<string, unknown> | undefined {
+/** A host name with at least one dot and an optional path, no scheme: `www.example.cz/ordinace`. */
+const BARE_HOST = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+(?:[/?#]\S*)?$/i;
+
+/**
+ * The address of a provider's own site, as the page links it. A scheme-relative link (`//www.example.cz`, which the
+ * register publishes) takes the scheme of the page, as a browser resolves it. A bare host name (`www.example.cz`) gets
+ * `http://`, the scheme that cannot refuse a site that has no certificate. Anything else is returned as written, so
+ * the record validator rejects it.
+ */
+export function websiteOf(href: string, pageUrl: string): string {
+	if (href.startsWith('//')) {
+		return `${new URL(pageUrl).protocol}${href}`;
+	}
+	return BARE_HOST.test(href) ? `http://${href}` : href;
+}
+
+function readContacts($: CheerioAPI, pageUrl: string): Record<string, unknown> | undefined {
 	const contacts: Record<string, unknown> = {};
 	setIfPresent(contacts, 'phone', textOf(labelled($, 'Telefon')));
 	const mail = MAILTO.exec(labelled($, 'E-mail').first().find('script').html() ?? '');
 	if (mail !== null) {
 		contacts['email'] = `${mail[1] ?? ''}@${mail[2] ?? ''}`;
 	}
-	setIfPresent(contacts, 'website', (labelled($, 'Web').first().find('a').attr('href') ?? '').trim());
+	const href = (labelled($, 'Web').first().find('a').attr('href') ?? '').trim();
+	setIfPresent(contacts, 'website', href === '' ? '' : websiteOf(href, pageUrl));
 	return Object.keys(contacts).length > 0 ? contacts : undefined;
 }
 
@@ -135,7 +146,11 @@ function readContacts($: CheerioAPI): Record<string, unknown> | undefined {
  * The live detail page prints no region and no district, so they come from `context`, the district filter of the
  * result list the page was linked from (`districtOfList`). Without it the record lacks both and the validator rejects it.
  */
-export function extractProviderCandidate($: CheerioAPI, context: SearchContext = {}): ProviderCandidate {
+export function extractProviderCandidate(
+	$: CheerioAPI,
+	context: ListContext = {},
+	pageUrl = 'https://nrpzs.uzis.cz/',
+): ProviderCandidate {
 	const care = readCare($);
 	const candidate: ProviderCandidate = {
 		ico: textOf(labelled($, 'IČO')),
@@ -151,7 +166,7 @@ export function extractProviderCandidate($: CheerioAPI, context: SearchContext =
 	if (geo !== undefined) {
 		candidate['geo'] = geo;
 	}
-	const contacts = readContacts($);
+	const contacts = readContacts($, pageUrl);
 	if (contacts !== undefined) {
 		candidate['contacts'] = contacts;
 	}
@@ -175,6 +190,7 @@ export const NRPZS_SOURCE: SourceAdapter = {
 		'address.district',
 		'address.postal_code',
 	],
+	optionalFields: ['legal_name', 'care_forms', 'geo.latitude', 'geo.longitude', 'contacts'],
 	listContext: districtOfList,
-	extract: ($, _pageUrl, context) => extractProviderCandidate($, context),
+	extract: ($, pageUrl, context) => extractProviderCandidate($, context, pageUrl),
 };
