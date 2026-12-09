@@ -29,8 +29,29 @@ describe('the policy simulation cases', () => {
 			expect(
 				all.some((test) => test.policy === policy && /teleward/.test(test.name) && test.expect === 'explicitDeny'),
 			).toBe(true);
-		expect(all.find((test) => test.name === 'a stack role publishes an event to the teleward bus')?.expect).toBe(
-			'allowed',
+		expect(
+			all.find((test) => test.name === 'a stack role publishes the upserted event to the teleward bus')?.expect,
+		).toBe('allowed');
+	});
+
+	it('refuses PutEvents on the default bus, on a bus of no project and on the teleward bus for another event type', () => {
+		const refused = new Set(
+			all.filter((test) => test.action === 'events:PutEvents' && test.expect === 'denied').map((test) => test.name),
 		);
+		expect(refused).toEqual(
+			new Set([
+				'a stack role publishes another event type to the teleward bus',
+				'a stack role publishes to the teleward bus without naming an event type',
+				'a stack role publishes to the default bus',
+				'a stack role publishes to a bus of no project',
+				'a stack role publishes to a teleward bus in another account',
+			]),
+		);
+	});
+
+	it('proves the teardown role cannot delete the CDK toolkit', () => {
+		const names = all.filter((test) => test.policy === 'teardown' && /toolkit/.test(test.name));
+		expect(names).toHaveLength(3);
+		for (const test of names) expect(test.expect).toBe('explicitDeny');
 	});
 });

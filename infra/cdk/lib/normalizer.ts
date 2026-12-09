@@ -106,6 +106,9 @@ export class Normalizer extends Construct {
 			new SqsEventSource(this.queue, {
 				batchSize: 10,
 				reportBatchItemFailures: true,
+				// Two invocations at most: a burst of batches must not open dozens of connections to a db.t4g.micro without
+				// a pooler (SQS minimum is 2).
+				maxConcurrency: 2,
 				maxBatchingWindow: Duration.seconds(5),
 			}),
 		);

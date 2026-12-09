@@ -9,6 +9,8 @@ import {
 	HARD_MAX_AGE_HOURS,
 	planLeftovers,
 	snapshotIdentifier,
+	STACK_NAME,
+	stillDue,
 	type ManagedArns,
 	type StackSummary,
 } from './aws-teardown-core.ts';
@@ -258,4 +260,38 @@ describe('how long a sweep takes on hostile input', () => {
 		);
 		expect(performance.now() - start).toBeLessThan(200);
 	});
+});
+
+describe('STACK_NAME', () => {
+	it.each(['proxyloom-demo', 'proxyloom-demo-registry', 'proxyloom-a1'])('accepts %s', (name) =>
+		expect(STACK_NAME.test(name)).toBe(true),
+	);
+
+	it.each([
+		'proxyloom-toolkit',
+		'proxyloom-toolkit-registry',
+		'teleward-demo',
+		'proxyloom-',
+		'proxyloom-Demo',
+		'proxyloom-demo\n',
+		'proxyloom-demo-registry-registry',
+	])('refuses %j (the CDK bootstrap stack, another project, a malformed name)', (name) =>
+		expect(STACK_NAME.test(name)).toBe(false),
+	);
+});
+
+describe('stillDue', () => {
+	const due = stack('proxyloom-demo', mine('2026-12-04T12:00:00Z'));
+
+	it('is true for an expired stack and for a delete that is already running', () => {
+		expect(stillDue(due, NOW)).toBe(true);
+		expect(stillDue({ ...due, status: 'DELETE_IN_PROGRESS' }, NOW)).toBe(true);
+	});
+
+	it.each([
+		['a deploy started on it', { ...due, status: 'UPDATE_IN_PROGRESS' }],
+		['a deploy moved the expiry', { ...due, tags: mine('2026-12-04T18:00:00Z') }],
+		['the tag is gone', { ...due, tags: { project: 'proxyloom' } }],
+		['it is another project', { ...due, tags: { project: 'teleward', 'expires-at': '2026-12-04T12:00:00Z' } }],
+	])('is false when %s', (_name, fresh) => expect(stillDue(fresh, NOW)).toBe(false));
 });

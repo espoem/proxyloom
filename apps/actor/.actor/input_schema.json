@@ -35,13 +35,17 @@
 		"ingestUrl": {
 			"title": "Ingest API base URL (optional)",
 			"type": "string",
-			"description": "Base URL of the proxyloom ingest API, for example the Function URL of the deployed ingest Lambda. When set with ingestToken, every valid record is also posted to it in batches of at most 100 (NRPZS to /ingest, EMA to /ingest/medicines). Without it, records go only to the dataset.",
-			"editor": "textfield"
+			"description": "Base URL of the proxyloom ingest API (https:, or http: for localhost only; no path, query or credentials), for example the Function URL of the deployed ingest Lambda. When set with ingestToken, every valid record is also posted to it in batches of at most 100 (NRPZS to /ingest, EMA to /ingest/medicines). Without it, records go only to the dataset.",
+			"editor": "textfield",
+			"pattern": "^(https://[^/?#@\\s]+|http://(localhost|127\\.0\\.0\\.1|\\[::1\\])(:[0-9]+)?)/?$",
+			"maxLength": 512
 		},
 		"ingestToken": {
 			"title": "Ingest token (optional)",
 			"type": "string",
-			"description": "The bearer token the ingest API expects. Stored encrypted by Apify and never logged.",
+			"description": "The bearer token the ingest API expects: 16 to 512 visible ASCII characters. Stored encrypted by Apify and never logged.",
+			"minLength": 16,
+			"maxLength": 512,
 			"editor": "textfield",
 			"isSecret": true
 		}

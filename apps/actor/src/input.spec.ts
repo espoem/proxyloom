@@ -136,6 +136,11 @@ describe('ingest delivery input', () => {
 		});
 	});
 
+	it.each(['http://localhost:8080/', 'http://127.0.0.1:8080/', 'http://[::1]:8080/'])(
+		'accepts %s for a run on the local machine',
+		(ingestUrl) => expect(parseActorInput({ startUrl, ingestUrl, ingestToken }).ingest?.token).toBe(ingestToken),
+	);
+
 	it('leaves ingest out when neither field is set', () => {
 		expect(parseActorInput({ startUrl })).not.toHaveProperty('ingest');
 	});
@@ -150,6 +155,8 @@ describe('ingest delivery input', () => {
 		['a URL with a trailing newline', { ingestUrl: 'https://ingest.example/\n', ingestToken }],
 		['a URL with a C1 control', { ingestUrl: 'https://ingest.example/\u0085', ingestToken }],
 		['a file: URL', { ingestUrl: 'file:///etc/passwd', ingestToken }],
+		['an http: URL on another host', { ingestUrl: 'http://ingest.example/', ingestToken }],
+		['an http: URL on a look-alike of localhost', { ingestUrl: 'http://localhost.example.com/', ingestToken }],
 		['a token with a trailing newline', { ingestUrl: 'https://ingest.example/', ingestToken: `${ingestToken}\n` }],
 		['a token with a space', { ingestUrl: 'https://ingest.example/', ingestToken: `${ingestToken} x` }],
 		['a token with a C0 control', { ingestUrl: 'https://ingest.example/', ingestToken: `${ingestToken}\u0001` }],

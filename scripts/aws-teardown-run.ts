@@ -5,6 +5,7 @@ import {
 	classifyAwsError,
 	managedFromTagged,
 	planLeftovers,
+	stillDue,
 	snapshotIdentifier,
 	stageOf,
 	type LeftoverAction,
@@ -46,6 +47,8 @@ export interface RunOptions {
 	pollMs: number;
 	/** How long to wait before the next delete of a stack that ended in DELETE_FAILED (a VPC function's interfaces drain). */
 	retryPauseMs: number;
+	/** `--expired`: before each destructive step the stack is described again and left alone if it is no longer due. */
+	requireDue?: boolean;
 	clock: Clock;
 	log: (line: string) => void;
 }
@@ -213,6 +216,18 @@ async function waitForDeletion(backend: Backend, name: string, o: RunOptions): P
 	);
 }
 
+/** True when the run may go on with the stack: an explicit request always may, an expiry run only while it is still due. */
+async function stillDueOrExplicit(backend: Backend, name: string, o: RunOptions): Promise<boolean> {
+	if (!o.requireDue) return true;
+	const fresh = await backend.describeStack(name);
+	return !fresh || stillDue(fresh, new Date(o.clock.now()));
+}
+
+function skipped(report: StackReport, name: string, o: RunOptions): StackReport {
+	o.log(`${name}: a deploy took the stack or moved its expiry; leaving it alone (the next run looks again)`);
+	return report;
+}
+
 /**
  * Tears one stack down. Safe to run twice and to run twice at once: every step first looks at what exists, treats
  * "already gone" as done, and the snapshot name is fixed by the deployment, so two runs make one snapshot.
@@ -246,6 +261,7 @@ export async function tearDownStack(backend: Backend, name: string, o: RunOption
 		return report;
 	}
 	const own = await backend.stackResourceIds(name);
+	if (!(await stillDueOrExplicit(backend, name, o))) return skipped(report, name, o);
 	report.snapshot = await snapshotDatabase(backend, stack, o);
 	if (o.dryRun) {
 		const recorded = await discover(backend, name, own);
@@ -256,6 +272,8 @@ export async function tearDownStack(backend: Backend, name: string, o: RunOption
 	let failedAlready = stack.status === 'DELETE_FAILED';
 	for (let attempt = 1; ; attempt++) {
 		if (!failedAlready) {
+			// The snapshot took minutes: a deploy may have started on the stack meanwhile (the lock holds for the whole run).
+			if (!(await stillDueOrExplicit(backend, name, o))) return skipped(report, name, o);
 			await waitFor(
 				`${name} to leave its in-progress state`,
 				async () => {
@@ -266,6 +284,7 @@ export async function tearDownStack(backend: Backend, name: string, o: RunOption
 				},
 				o,
 			);
+			if (!(await stillDueOrExplicit(backend, name, o))) return skipped(report, name, o);
 			o.log(`${name}: deleting the stack${attempt > 1 ? ` (attempt ${attempt})` : ''}`);
 			await backend.deleteStack(name);
 		}

@@ -151,7 +151,10 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
 	tracer_provider.shutdown()
 
 
-app = FastAPI(title="proxyloom-ingest", version="0.0.0", lifespan=lifespan)
+# No interactive docs or schema route: the Function URL is public, and only /health and /ingest* are meant to be.
+app = FastAPI(
+	title="proxyloom-ingest", version="0.0.0", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None
+)
 # The provider is passed explicitly: build_tracer_provider does not register a global one.
 FastAPIInstrumentor.instrument_app(app, tracer_provider=tracer_provider, excluded_urls="health")
 

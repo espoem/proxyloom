@@ -4,6 +4,13 @@ import { describe, expect, it } from 'vitest';
 const read = (name: string) => readFileSync(new URL(`../.github/workflows/${name}`, import.meta.url), 'utf8');
 const deploy = read('deploy.yml');
 const teardown = read('teardown.yml');
+/** The text of one job: from its key to the next job (or the end of the file). */
+const job = (name: string) => {
+	const start = deploy.indexOf(`\n  ${name}:\n`);
+	if (start < 0) throw new Error(`no job ${name}`);
+	const next = deploy.slice(start + 1).search(/\n {2}[a-z-]+:\n/);
+	return next < 0 ? deploy.slice(start) : deploy.slice(start, start + 1 + next);
+};
 
 describe('the AWS workflows', () => {
 	it('runs the teardown every hour, so a forgotten stack is bounded by the next run (ADR 0009)', () =>
@@ -28,17 +35,48 @@ describe('the AWS workflows', () => {
 		expect(deploy).toContain('^[1-4]$');
 	});
 
-	it('builds the Actor before it creates anything in AWS, and gates the run on the build status', () => {
-		const push = deploy.indexOf('apify/push-actor-action@');
-		expect(push).toBeGreaterThan(0);
-		expect(push).toBeLessThan(deploy.indexOf('Deploy the registry stack'));
-		expect(deploy).toContain('steps.actor.outputs.build-status');
-		expect(deploy).toMatch(/apify\/push-actor-action@[0-9a-f]{40} # v/);
+	it('pushes the Actor in a job of its own before anything is created in AWS, and the deploy job waits for it', () => {
+		expect(deploy).toMatch(/\n {2}deploy:\n {4}needs: \[armed, apify-push\]\n/);
+		expect(job('apify-push')).toContain('--wait-for-finish');
+		expect(deploy).not.toContain('apify/push-actor-action');
 	});
 
-	it('hands the Apify token over as the environment of one step and as the push input, never on a command line', () => {
-		expect(deploy).not.toMatch(/--token|APIFY_TOKEN[^\n]*(echo|curl)/);
+	it('keeps the Apify token and every AWS credential in different jobs', () => {
+		for (const name of ['armed', 'apify-push', 'apify-run']) {
+			expect(job(name)).not.toContain('id-token: write');
+			expect(job(name)).not.toContain('configure-aws-credentials');
+			expect(job(name)).not.toMatch(/\baws /);
+		}
+		expect(job('deploy')).toContain('id-token: write');
+		expect(job('deploy')).not.toMatch(/APIFY_TOKEN|INGEST_TOKEN/);
+	});
+
+	it('runs the pinned apify-cli from node_modules, not an action, npx or a global install', () => {
+		const push = job('apify-push');
+		expect(push).toContain('scripts/node_modules/.bin/apify push');
+		expect(deploy).not.toMatch(/\bnpx |\bnpm (i|install) |\bdlx /);
+		const manifest = readFileSync(new URL('./package.json', import.meta.url), 'utf8');
+		expect(manifest).toMatch(/"apify-cli": "\d+\.\d+\.\d+"/);
+	});
+
+	it('hands each token over as the environment of one step, never on a command line or into the summary', () => {
+		expect(deploy).not.toMatch(/--token|APIFY_TOKEN[^\n]*(echo|curl)|INGEST_TOKEN[^\n]*(echo|curl)/);
 		expect(deploy.match(/secrets\.APIFY_TOKEN/g)).toHaveLength(2);
+		expect(job('apify-run').match(/secrets\.INGEST_TOKEN/g)).toHaveLength(1);
+	});
+
+	it('hands the ingest URL to the Apify job as a job output and keeps it out of the job summary', () => {
+		expect(job('deploy')).toContain('ingest_url: ${{ steps.url.outputs.ingest_url }}');
+		expect(job('apify-run')).toContain('INGEST_URL: ${{ needs.deploy.outputs.ingest_url }}');
+		expect(job('deploy')).toContain("OutputKey!='IngestUrl'");
+	});
+
+	it('bounds every wait of the deploy job so that their sum stays under the job timeout', () => {
+		const deployJob = job('deploy');
+		const jobCap = Number(/\n {4}timeout-minutes: (\d+)\n/.exec(deployJob)?.[1]);
+		const caps = [...deployJob.matchAll(/\n {8}timeout-minutes: (\d+)\n/g)].map((m) => Number(m[1]));
+		expect(caps.length).toBeGreaterThanOrEqual(6);
+		expect(caps.reduce((sum, cap) => sum + cap, 0)).toBeLessThan(jobCap);
 	});
 
 	it('forwards to a teleward bus only when the repository variable names one', () => {
@@ -51,11 +89,11 @@ describe('the AWS workflows', () => {
 describe('the deploy workflow arms the teardown first', () => {
 	it('runs the armed job before the deploy job, which waits for it', () => {
 		expect(deploy).toMatch(/\n {2}armed:\n/);
-		expect(deploy).toMatch(/\n {2}deploy:\n {4}needs: armed\n/);
+		expect(job('apify-push')).toContain('needs: armed');
 	});
 
 	it('refuses without the teardown variable, an active teardown workflow or a successful teardown run in 3 hours', () => {
-		const armed = deploy.slice(deploy.indexOf('\n  armed:'), deploy.indexOf('\n  deploy:'));
+		const armed = job('armed');
 		expect(armed).toContain('AWS_TEARDOWN_ROLE_ARN');
 		expect(armed).toContain('role/proxyloom-github-teardown$');
 		expect(armed).toContain('actions/workflows/teardown.yml');
@@ -67,6 +105,8 @@ describe('the deploy workflow arms the teardown first', () => {
 		expect(armed).toContain('> 10800');
 		expect(armed).toContain('actions: read');
 		expect(armed).not.toContain('id-token');
+		// A mistyped start URL is found before anything is created.
+		expect(armed).toContain('^https://nrpzs\\.uzis\\.cz/');
 	});
 
 	it('checks the teardown role exists before it creates anything', () => {

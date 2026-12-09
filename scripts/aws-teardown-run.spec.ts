@@ -361,3 +361,55 @@ describe('tearDownStack', () => {
 		});
 	});
 });
+
+/** The stack looks expired at the first read and changes at the `after`-th read, the way a deploy would change it. */
+const changingAfter = (account: FakeAccount, after: number, change: Partial<StackSummary>) => {
+	const original = account.describeStack.bind(account);
+	let reads = 0;
+	account.describeStack = async (name) => {
+		const stack = await original(name);
+		return stack && ++reads > after ? { ...stack, ...change } : stack;
+	};
+};
+
+describe('the deploy lock holds for the whole run (an expiry run re-reads the stack before each destructive step)', () => {
+	const NOW = Date.parse('2026-12-04T14:00:00Z');
+	const dueOptions = () => {
+		let elapsed = 0;
+		return options({
+			requireDue: true,
+			clock: { now: () => NOW + elapsed, sleep: async (ms) => void (elapsed += ms) },
+		});
+	};
+	it('does nothing when a deploy has started on the stack since the list was read', async () => {
+		const account = new FakeAccount();
+		changingAfter(account, 1, { status: 'UPDATE_IN_PROGRESS' });
+		const report = await tearDownStack(account, 'proxyloom-demo', dueOptions());
+		expect(account.calls).toEqual([]);
+		expect(report.stackDeleted).toBe(false);
+	});
+
+	it('stops before the delete when the snapshot took long enough for a deploy to move the expiry', async () => {
+		const account = new FakeAccount();
+		// Reads: 1 the first description, 2 the check before the snapshot; 3 and on come after it.
+		changingAfter(account, 2, { tags: { ...TAGS, 'expires-at': '2026-12-04T18:00:00Z' } });
+		const report = await tearDownStack(account, 'proxyloom-demo', dueOptions());
+		expect(account.calls.some((call) => call.startsWith('snapshot'))).toBe(true);
+		expect(account.calls.some((call) => call.startsWith('delete-stack'))).toBe(false);
+		expect(report.stackDeleted).toBe(false);
+	});
+
+	it('still finishes a delete that is already in progress', async () => {
+		const account = new FakeAccount();
+		account.stack = { ...account.stack!, status: 'DELETE_IN_PROGRESS' };
+		const report = await tearDownStack(account, 'proxyloom-demo', dueOptions());
+		expect(report.stackDeleted).toBe(true);
+	});
+
+	it('an explicit request deletes a stack that is not due', async () => {
+		const account = new FakeAccount();
+		changingAfter(account, 0, { tags: { ...TAGS, 'expires-at': '2099-01-01T00:00:00Z' } });
+		const report = await tearDownStack(account, 'proxyloom-demo', options());
+		expect(report.stackDeleted).toBe(true);
+	});
+});

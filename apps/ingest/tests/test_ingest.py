@@ -59,6 +59,11 @@ def test_health(client: TestClient) -> None:
 	assert client.get("/health").status_code == 200
 
 
+@pytest.mark.parametrize("path", ["/docs", "/redoc", "/openapi.json"])
+def test_serves_no_interactive_docs_or_schema(client: TestClient, path: str) -> None:
+	assert client.get(path).status_code == 404
+
+
 def test_rejects_missing_token(client: TestClient) -> None:
 	response = client.post("/ingest", json=_batch([_valid_record()]))
 	assert response.status_code == 401

@@ -7,6 +7,14 @@ import * as logs from 'aws-cdk-lib/aws-logs';
 import * as s3 from 'aws-cdk-lib/aws-s3';
 import { Construct } from 'constructs';
 
+/**
+ * Ceiling on concurrent executions of the public Function URL (reserved, so it is also carved out of the account's
+ * 1,000-slot pool: 5 of the unreserved 400 here, shared with teleward's functions). Without it, anyone who finds the
+ * URL could occupy the pool and throttle teleward, and every unauthenticated request is billed. Past the ceiling
+ * Lambda answers 429 and the Actor's sink retries with backoff (docs/adr/0009).
+ */
+export const INGEST_RESERVED_CONCURRENCY = 5;
+
 export interface IngestApiProps {
 	prefix: string;
 	repository: ecr.IRepository;
@@ -34,6 +42,7 @@ export class IngestApi extends Construct {
 			code: lambda.DockerImageCode.fromEcr(props.repository, { tagOrDigest: props.imageTag }),
 			timeout: Duration.seconds(30),
 			memorySize: 512,
+			reservedConcurrentExecutions: INGEST_RESERVED_CONCURRENCY,
 			environment: {
 				S3_BUCKET: props.rawBucket.bucketName,
 				EVENT_BUS_NAME: props.bus.eventBusName,

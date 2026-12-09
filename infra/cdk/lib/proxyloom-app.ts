@@ -19,7 +19,8 @@ export const BOUNDARY_POLICY_NAME = 'proxyloom-boundary';
 export const REGION = 'eu-north-1';
 
 const Context = z.object({
-	stage: z.prefault(z.string().check(z.regex(/^[a-z][a-z0-9]{0,11}$/)), 'demo'),
+	// `toolkit` would name a stack like the CDK bootstrap stack (`proxyloom-toolkit`).
+	stage: z.prefault(z.string().check(z.regex(/^(?!toolkit$)[a-z][a-z0-9]{0,11}$/)), 'demo'),
 	ttlHours: z.prefault(z.string(), '1'),
 	/** Hours added to the expiry while a deploy runs; the last pass passes 0 so the ttl counts from completion. */
 	graceHours: z.prefault(z.string(), '0'),

@@ -19,6 +19,8 @@ export const StackOutputs = z.object({
 });
 export type StackOutputs = z.infer<typeof StackOutputs>;
 
+/** The CDK stack filters the forward to teleward on this prefix (infra/cdk/lib/proxyloom-stack.ts). */
+export const SMOKE_NAME_PREFIX = 'proxyloom-smoke';
 export const SMOKE_ICO = '27082512';
 const PLACE_PREFIX = 'SMOKE-';
 
@@ -39,7 +41,7 @@ export function smokeBatch(now: Date, runId: string): string {
 			{
 				ico: SMOKE_ICO,
 				place_of_care_id: placeOfCareId(runId),
-				name: 'proxyloom deploy smoke (synthetic record)',
+				name: `${SMOKE_NAME_PREFIX}: synthetic record of the deploy smoke`,
 				provider_type: 'nemocnice',
 				specialties: ['interní'],
 				address: { region: 'Hlavní město Praha', district: 'Praha', municipality: 'Praha', postal_code: '15000' },

@@ -18,7 +18,7 @@ import * as z from 'zod/mini';
 import { IngestAnswer, StackOutputs, isUpsertedEventOf, runIdOf, smokeBatch } from './aws-smoke-core.ts';
 
 const REGION = 'eu-north-1';
-const STACK_NAME = /^proxyloom-[a-z][a-z0-9]{0,11}$/;
+const STACK_NAME = /^proxyloom-(?!toolkit$)[a-z][a-z0-9]{0,11}$/;
 const TOKEN_PARAMETER = '/proxyloom/ingest-token';
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 

@@ -253,6 +253,7 @@ export async function main(argv: string[], env: NodeJS.ProcessEnv): Promise<numb
 					deadlineMs: deadlineMinutes * 60_000,
 					pollMs: 15_000,
 					retryPauseMs: 240_000,
+					requireDue: values.expired,
 					clock: { now: () => Date.now(), sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)) },
 					log: (line) => console.log(line),
 				}),

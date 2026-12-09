@@ -5,7 +5,8 @@ name: deploy
 # an explicit teardown run. GitHub cannot start a run at a chosen time, so the hourly schedule is the delayed trigger.
 # The `armed` job refuses to start anything unless the teardown is in place (variable, role, enabled workflow, and a
 # successful teardown run in the last three hours). The session lasts an hour, so it is renewed before every long phase.
-# Runs from `main` only, and needs owner approval of the `production` environment. Runbook: docs/runbooks/production.md. Decision: docs/adr/0009-aws-and-apify-deploy.md.
+# The Apify token never shares a job with an AWS credential: `apify-push` and `apify-run` hold the token and no `id-token`, and
+# the `deploy` job holds the role and never sees the token. Runs from `main` only, and needs owner approval of the `production` environment. Runbook: docs/runbooks/production.md. Decision: docs/adr/0009-aws-and-apify-deploy.md.
 on:
   workflow_dispatch:
     inputs:
@@ -49,7 +50,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           TEARDOWN_ROLE_ARN: ${{ vars.AWS_TEARDOWN_ROLE_ARN }}
+          ACTOR_START_URL: ${{ vars.ACTOR_START_URL }}
         run: |
+          # The Apify run crawls this one host and nothing else (scripts/apify-run.ts says the same); a typo is found now, not after the deploy.
+          if [[ ! "${ACTOR_START_URL}" =~ ^https://nrpzs\.uzis\.cz/[^[:space:]]*$ ]]; then
+            echo "The repository variable ACTOR_START_URL must be an https://nrpzs.uzis.cz/ URL (docs/runbooks/actor.md); nothing has been created yet." >&2
+            exit 1
+          fi
           if [[ ! "${TEARDOWN_ROLE_ARN}" =~ ^arn:aws:iam::[0-9]{12}:role/proxyloom-github-teardown$ ]]; then
             echo "The repository variable AWS_TEARDOWN_ROLE_ARN is not set to the teardown role: nothing would remove this deployment (runbook step 5)." >&2
             exit 1
@@ -75,15 +82,62 @@ jobs:
           fi
           echo "The teardown is armed (last proof ${proven})."
 
-  deploy:
+  apify-push:
     needs: armed
+    name: push the Actor to Apify
+    if: ${{ github.repository == 'espoem/proxyloom' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # Holds the Apify token and no AWS credential: no `id-token`, so no job step can mint an AWS session. The environment
+    # (branch policy: main, no reviewers) keeps the secrets away from every other branch.
+    environment: apify
+    permissions:
+      contents: read # checkout
+      packages: read # fetch @espoem packages
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        with:
+          cache: true
+      - name: Cache pnpm store
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.local/share/pnpm/store
+          key: pnpm-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: pnpm-${{ runner.os }}-
+      - name: Install dependencies
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          pnpm_config__auth: '{"https://npm.pkg.github.com":{"@espoem":{"authToken":"${NODE_AUTH_TOKEN}"}}}'
+        run: pnpm install --frozen-lockfile
+      - name: Build the Actor bundle (the platform never uploads node_modules)
+        run: scripts/actor-platform-bundle.sh
+      # `apify-cli` is the version the lockfile pins (scripts/package.json), run from node_modules: no action, no package
+      # runner, no fetch of a newer CLI at run time. The token is in the environment of this one step.
+      - name: Push the Actor to Apify and wait for the build
+        env:
+          APIFY_TOKEN: ${{ secrets.APIFY_TOKEN }}
+          APIFY_CLI_DISABLE_TELEMETRY: "1"
+        run: scripts/node_modules/.bin/apify push --dir tmp/actor-platform --force --wait-for-finish 900
+
+  deploy:
+    needs: [armed, apify-push]
     name: deploy and smoke
     # A fork has no role and no environment; the check keeps a copy of this workflow from even starting. Only `main` may
     # deploy: a branch could carry a changed workflow, script or CDK app (the environment's branch policy says the same).
     if: ${{ github.repository == 'espoem/proxyloom' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    # The step caps below add up to 5 + 10 + 20 + 35 + 10 + 10 + 30 = 120 minutes at the very worst, so a step that hangs is
+    # cut by its own cap with the session still valid (the credentials are renewed before each of them), not by this one.
+    # A cancelled or timed-out run leaves a stack with the longer expiry of its last pass: the hourly teardown removes it, or
+    # the teardown workflow does at once (docs/runbooks/production.md, "A deploy that did not finish").
+    timeout-minutes: 130
     environment: production
+    outputs:
+      # Not a secret: the Function URL answers 401 without the bearer token. It reaches the Apify job through this output.
+      ingest_url: ${{ steps.url.outputs.ingest_url }}
     permissions:
       contents: read # checkout
       packages: read # fetch @espoem packages
@@ -113,6 +167,7 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           pnpm_config__auth: '{"https://npm.pkg.github.com":{"@espoem":{"authToken":"${NODE_AUTH_TOKEN}"}}}'
+        timeout-minutes: 5
         run: pnpm install --frozen-lockfile
       - name: Assume the deploy role (GitHub OIDC)
         uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
@@ -135,21 +190,8 @@ jobs:
               exit 1
             fi
           done
-      # The Actor is built first: a build that fails costs nothing in AWS, and nothing has been created yet.
-      - name: Build the Actor bundle (the platform never uploads node_modules)
-        run: scripts/actor-platform-bundle.sh
-      - name: Push the Actor to Apify and build it
-        id: actor
-        uses: apify/push-actor-action@5cc259c1492e59394a1e3db984b966e16a3d026c # v1.1.4
-        with:
-          token: ${{ secrets.APIFY_TOKEN }}
-          working-directory: tmp/actor-platform
-      - name: The Actor build succeeded
-        env:
-          BUILD_STATUS: ${{ steps.actor.outputs.build-status }}
-        run: |
-          [[ "${BUILD_STATUS}" == "SUCCEEDED" ]] || { echo "The Actor build ended as '${BUILD_STATUS}'" >&2; exit 1; }
       - name: Deploy the registry stack
+        timeout-minutes: 10
         env:
           TTL_HOURS: ${{ inputs.ttl_hours }}
         run: pnpm -C infra/cdk exec cdk deploy "${STACK}-registry" --require-approval never --no-version-reporting --no-notices -c stage="${STAGE}" -c ttlHours="${TTL_HOURS}" -c graceHours=2
@@ -161,6 +203,7 @@ jobs:
           role-duration-seconds: 3600
           role-session-name: proxyloom-deploy
       - name: Build and push the images
+        timeout-minutes: 20
         run: |
           account="$(aws sts get-caller-identity --query Account --output text)"
           registry="${account}.dkr.ecr.${AWS_REGION}.amazonaws.com"
@@ -185,6 +228,7 @@ jobs:
           role-session-name: proxyloom-deploy
       # `graceHours=2` keeps expires-at ahead of the deploy itself; the last pass drops it, so the ttl counts from completion.
       - name: Deploy the stack
+        timeout-minutes: 35
         env:
           TTL_HOURS: ${{ inputs.ttl_hours }}
         run: |
@@ -198,6 +242,7 @@ jobs:
           role-duration-seconds: 3600
           role-session-name: proxyloom-deploy
       - name: Migrate the database (a Lambda in the VPC runs the migrations)
+        timeout-minutes: 10
         run: node scripts/aws-smoke.ts migrate --stack "${STACK}"
       - name: Renew the AWS session (before the smoke)
         uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
@@ -207,18 +252,8 @@ jobs:
           role-duration-seconds: 3600
           role-session-name: proxyloom-deploy
       - name: Smoke - ingest, raw payload in S3, provider.upserted from the normalizer
+        timeout-minutes: 10
         run: node scripts/aws-smoke.ts ingest --stack "${STACK}"
-      - name: Run the Actor once on the platform, on a tiny allowlist
-        env:
-          APIFY_TOKEN: ${{ secrets.APIFY_TOKEN }}
-          ACTOR_START_URL: ${{ vars.ACTOR_START_URL }}
-        run: |
-          out() { aws cloudformation describe-stacks --stack-name "${STACK}" --query "Stacks[0].Outputs[?OutputKey=='$1'].OutputValue" --output text; }
-          INGEST_URL="$(out IngestUrl)"
-          INGEST_TOKEN="$(aws ssm get-parameter --name /proxyloom/ingest-token --with-decryption --query Parameter.Value --output text)"
-          echo "::add-mask::${INGEST_TOKEN}"
-          export INGEST_URL INGEST_TOKEN
-          node scripts/apify-run.ts
       - name: Renew the AWS session (before the last pass)
         uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
         with:
@@ -228,12 +263,22 @@ jobs:
           role-session-name: proxyloom-deploy
       # The clock starts here: a deployment that got this far lives `ttl_hours` from now, not from the first pass.
       - name: Start the clock (last pass, no grace)
+        timeout-minutes: 30
         env:
           TTL_HOURS: ${{ inputs.ttl_hours }}
         run: |
           # Both stacks, so the registry and the application expire together.
           pnpm -C infra/cdk exec cdk deploy "${STACK}-registry" "${STACK}" --require-approval never --no-version-reporting --no-notices \
             -c stage="${STAGE}" -c ttlHours="${TTL_HOURS}" -c imageTag="${GITHUB_SHA}" ${FORWARD_BUS_ARN:+-c forwardBusArn="${FORWARD_BUS_ARN}"}
+      - name: The ingest URL, for the Apify job (as an output, never in the summary)
+        id: url
+        run: |
+          url="$(aws cloudformation describe-stacks --stack-name "${STACK}" --query "Stacks[0].Outputs[?OutputKey=='IngestUrl'].OutputValue" --output text)"
+          if [[ ! "${url}" =~ ^https://[a-z0-9]+\.lambda-url\.eu-north-1\.on\.aws/?$ ]]; then
+            echo "The IngestUrl output is not a Function URL in eu-north-1" >&2
+            exit 1
+          fi
+          echo "ingest_url=${url}" >> "${GITHUB_OUTPUT}"
       - name: Job summary
         if: ${{ always() }}
         env:
@@ -247,7 +292,7 @@ jobs:
             echo "| Output | Value |"
             echo "| --- | --- |"
             aws cloudformation describe-stacks --stack-name "${STACK}" \
-              --query "Stacks[0].Outputs[?starts_with(OutputKey, 'Managed')==\`false\`].[OutputKey,OutputValue]" --output text \
+              --query "Stacks[0].Outputs[?starts_with(OutputKey, 'Managed')==\`false\` && OutputKey!='IngestUrl'].[OutputKey,OutputValue]" --output text \
               | awk -F'\t' '{ printf "| %s | %s |\n", $1, $2 }'
           } >> "${GITHUB_STEP_SUMMARY}" || true
       - name: Stack events on failure
@@ -255,3 +300,42 @@ jobs:
         run: |
           aws cloudformation describe-stack-events --stack-name "${STACK}" \
             --query "StackEvents[?contains(ResourceStatus, 'FAILED')].[LogicalResourceId,ResourceStatusReason]" --output text | head -40 || true
+
+  apify-run:
+    needs: deploy
+    name: run the Actor once on the platform
+    if: ${{ github.repository == 'espoem/proxyloom' && github.ref == 'refs/heads/main' && needs.deploy.result == 'success' }}
+    runs-on: ubuntu-latest
+    # The run is bounded in scripts/apify-run.ts (platform timeout 300 s, local deadline 330 s, then an abort that is checked).
+    timeout-minutes: 15
+    environment: apify
+    permissions:
+      contents: read # checkout
+      packages: read # fetch @espoem packages
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        with:
+          cache: true
+      - name: Cache pnpm store
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.local/share/pnpm/store
+          key: pnpm-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: pnpm-${{ runner.os }}-
+      - name: Install dependencies
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          pnpm_config__auth: '{"https://npm.pkg.github.com":{"@espoem":{"authToken":"${NODE_AUTH_TOKEN}"}}}'
+        run: pnpm install --frozen-lockfile
+      # The ingest token is the same value as the SSM parameter /proxyloom/ingest-token (runbook: it is stored in both places
+      # from one host-side command). A mismatch shows as a 401 from the ingest API in this run.
+      - name: Run the Actor once on the platform, on a tiny allowlist
+        env:
+          APIFY_TOKEN: ${{ secrets.APIFY_TOKEN }}
+          INGEST_TOKEN: ${{ secrets.INGEST_TOKEN }}
+          INGEST_URL: ${{ needs.deploy.outputs.ingest_url }}
+          ACTOR_START_URL: ${{ vars.ACTOR_START_URL }}
+        run: node scripts/apify-run.ts

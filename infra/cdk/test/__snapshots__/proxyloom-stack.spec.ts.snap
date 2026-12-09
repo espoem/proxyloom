@@ -560,6 +560,128 @@ exports[`synth snapshot > keeps the template of the stack and of the registry st
       },
       "Type": "AWS::EC2::SecurityGroupIngress",
     },
+    "ForwardRuleEventsRole92A354FA": {
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Statement": [
+            {
+              "Action": "sts:AssumeRole",
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "events.amazonaws.com",
+              },
+            },
+          ],
+          "Version": "2012-10-17",
+        },
+        "PermissionsBoundary": {
+          "Fn::Join": [
+            "",
+            [
+              "arn:",
+              {
+                "Ref": "AWS::Partition",
+              },
+              ":iam::",
+              {
+                "Ref": "AWS::AccountId",
+              },
+              ":policy/proxyloom-boundary",
+            ],
+          ],
+        },
+        "Tags": [
+          {
+            "Key": "expires-at",
+            "Value": "2026-12-04T11:00:00Z",
+          },
+          {
+            "Key": "project",
+            "Value": "proxyloom",
+          },
+          {
+            "Key": "stage",
+            "Value": "demo",
+          },
+        ],
+      },
+      "Type": "AWS::IAM::Role",
+    },
+    "ForwardRuleEventsRoleDefaultPolicyA423822E": {
+      "Properties": {
+        "PolicyDocument": {
+          "Statement": [
+            {
+              "Action": "events:PutEvents",
+              "Effect": "Allow",
+              "Resource": "arn:aws:events:eu-north-1:111111111111:event-bus/teleward-demo",
+            },
+          ],
+          "Version": "2012-10-17",
+        },
+        "PolicyName": "ForwardRuleEventsRoleDefaultPolicyA423822E",
+        "Roles": [
+          {
+            "Ref": "ForwardRuleEventsRole92A354FA",
+          },
+        ],
+      },
+      "Type": "AWS::IAM::Policy",
+    },
+    "ForwardRuleF04AEE36": {
+      "Properties": {
+        "EventBusName": {
+          "Ref": "BusEA82B648",
+        },
+        "EventPattern": {
+          "detail": {
+            "data": {
+              "provider": {
+                "name": [
+                  {
+                    "anything-but": {
+                      "prefix": "proxyloom-smoke",
+                    },
+                  },
+                ],
+              },
+            },
+          },
+          "detail-type": [
+            "cz.espoem.proxyloom.provider.upserted.v1",
+          ],
+        },
+        "Name": "proxyloom-demo-upserted-forward",
+        "State": "ENABLED",
+        "Tags": [
+          {
+            "Key": "expires-at",
+            "Value": "2026-12-04T11:00:00Z",
+          },
+          {
+            "Key": "project",
+            "Value": "proxyloom",
+          },
+          {
+            "Key": "stage",
+            "Value": "demo",
+          },
+        ],
+        "Targets": [
+          {
+            "Arn": "arn:aws:events:eu-north-1:111111111111:event-bus/teleward-demo",
+            "Id": "Target0",
+            "RoleArn": {
+              "Fn::GetAtt": [
+                "ForwardRuleEventsRole92A354FA",
+                "Arn",
+              ],
+            },
+          },
+        ],
+      },
+      "Type": "AWS::Events::Rule",
+    },
     "IngestApiFunction995B3B52": {
       "DependsOn": [
         "IngestApiFunctionServiceRoleDefaultPolicy40A15922",
@@ -603,6 +725,7 @@ exports[`synth snapshot > keeps the template of the stack and of the registry st
         },
         "MemorySize": 512,
         "PackageType": "Image",
+        "ReservedConcurrentExecutions": 5,
         "Role": {
           "Fn::GetAtt": [
             "IngestApiFunctionServiceRole1A107A5F",
@@ -1580,6 +1703,9 @@ exports[`synth snapshot > keeps the template of the stack and of the registry st
           "ReportBatchItemFailures",
         ],
         "MaximumBatchingWindowInSeconds": 5,
+        "ScalingConfig": {
+          "MaximumConcurrency": 2,
+        },
         "Tags": [
           {
             "Key": "expires-at",
@@ -2281,87 +2407,9 @@ exports[`synth snapshot > keeps the template of the stack and of the registry st
             "Id": "Target0",
             "InputPath": "$.detail",
           },
-          {
-            "Arn": "arn:aws:events:eu-north-1:111111111111:event-bus/teleward-demo",
-            "Id": "Target1",
-            "RoleArn": {
-              "Fn::GetAtt": [
-                "UpsertedRuleEventsRole44C298FA",
-                "Arn",
-              ],
-            },
-          },
         ],
       },
       "Type": "AWS::Events::Rule",
-    },
-    "UpsertedRuleEventsRole44C298FA": {
-      "Properties": {
-        "AssumeRolePolicyDocument": {
-          "Statement": [
-            {
-              "Action": "sts:AssumeRole",
-              "Effect": "Allow",
-              "Principal": {
-                "Service": "events.amazonaws.com",
-              },
-            },
-          ],
-          "Version": "2012-10-17",
-        },
-        "PermissionsBoundary": {
-          "Fn::Join": [
-            "",
-            [
-              "arn:",
-              {
-                "Ref": "AWS::Partition",
-              },
-              ":iam::",
-              {
-                "Ref": "AWS::AccountId",
-              },
-              ":policy/proxyloom-boundary",
-            ],
-          ],
-        },
-        "Tags": [
-          {
-            "Key": "expires-at",
-            "Value": "2026-12-04T11:00:00Z",
-          },
-          {
-            "Key": "project",
-            "Value": "proxyloom",
-          },
-          {
-            "Key": "stage",
-            "Value": "demo",
-          },
-        ],
-      },
-      "Type": "AWS::IAM::Role",
-    },
-    "UpsertedRuleEventsRoleDefaultPolicy6FC77E0D": {
-      "Properties": {
-        "PolicyDocument": {
-          "Statement": [
-            {
-              "Action": "events:PutEvents",
-              "Effect": "Allow",
-              "Resource": "arn:aws:events:eu-north-1:111111111111:event-bus/teleward-demo",
-            },
-          ],
-          "Version": "2012-10-17",
-        },
-        "PolicyName": "UpsertedRuleEventsRoleDefaultPolicy6FC77E0D",
-        "Roles": [
-          {
-            "Ref": "UpsertedRuleEventsRole44C298FA",
-          },
-        ],
-      },
-      "Type": "AWS::IAM::Policy",
     },
   },
   "Rules": {

@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { runInput, verdict, type Run } from './apify-run.ts';
+import {
+	execute,
+	LOCAL_DEADLINE_SECONDS,
+	RUN_MEMORY_MB,
+	RUN_TIMEOUT_SECONDS,
+	runInput,
+	verdict,
+	type ApifyApi,
+	type Run,
+} from './apify-run.ts';
 
 const env = {
 	ACTOR_START_URL: 'https://nrpzs.uzis.cz/index.php',
@@ -27,14 +36,103 @@ describe('runInput', () => {
 
 describe('verdict', () => {
 	it('accepts a succeeded run that delivered records', () =>
-		expect(verdict(run('SUCCEEDED'), { ingested: 12 })).toBeUndefined());
+		expect(verdict(run('SUCCEEDED'), { ingest: { recordsDelivered: 12 } })).toBeUndefined());
 
 	it.each(['FAILED', 'ABORTED', 'TIMED-OUT', 'RUNNING'])('rejects a run that ended as %s', (status) =>
-		expect(verdict(run(status), { ingested: 12 })).toContain(status),
+		expect(verdict(run(status), { ingest: { recordsDelivered: 12 } })).toContain(status),
 	);
 
-	it.each([undefined, null, {}, { ingested: 0 }, { ingested: 1.5 }, { ingested: '3' }])(
-		'rejects a succeeded run with the output %j',
-		(output) => expect(verdict(run('SUCCEEDED'), output)).toContain('no record'),
+	it.each([
+		undefined,
+		null,
+		{},
+		{ ingested: 12 },
+		{ ingest: { recordsDelivered: 0 } },
+		{ ingest: { recordsDelivered: 1.5 } },
+		{ ingest: { recordsDelivered: '3' } },
+	])('rejects a succeeded run with the output %j', (output) =>
+		expect(verdict(run('SUCCEEDED'), output)).toContain('no record'),
 	);
+});
+
+/** A platform that never finishes the run unless `abortWorks`, on a clock that only moves when the script sleeps or polls. */
+function fakePlatform(options: { abortWorks: boolean; endsAfterSeconds?: number; build?: string }) {
+	let time = 0;
+	const calls: string[] = [];
+	let aborted = false;
+	const state = (): Run => ({
+		id: 'r1',
+		status:
+			aborted && options.abortWorks
+				? 'ABORTED'
+				: time >= (options.endsAfterSeconds ?? Infinity) * 1000
+					? 'SUCCEEDED'
+					: 'RUNNING',
+		defaultKeyValueStoreId: 's1',
+	});
+	const api: ApifyApi = {
+		latestBuildStatus: async () => options.build ?? 'SUCCEEDED',
+		start: async () => state(),
+		get: async () => {
+			time += 20_000;
+			calls.push('get');
+			return state();
+		},
+		abort: async () => {
+			calls.push('abort');
+			aborted = true;
+		},
+		output: async () => ({ ingest: { recordsDelivered: 3 } }),
+	};
+	const clock = { now: () => time, sleep: async (ms: number) => void (time += ms) };
+	return { api, clock, calls, elapsedSeconds: () => time / 1000 };
+}
+
+describe('the run is bounded', () => {
+	it('asks the platform for a timeout and the smallest memory that works', () => {
+		expect(RUN_TIMEOUT_SECONDS).toBe(300);
+		expect(RUN_MEMORY_MB).toBe(512);
+		expect(LOCAL_DEADLINE_SECONDS).toBeGreaterThan(RUN_TIMEOUT_SECONDS);
+	});
+
+	it.each(['FAILED', 'RUNNING', undefined])('starts nothing when the newest build is %s', async (build) => {
+		const platform = fakePlatform({ abortWorks: true, ...(build === undefined ? {} : { build }) });
+		platform.api.latestBuildStatus = async () => build;
+		await expect(execute(platform.api, {}, platform.clock, () => {})).rejects.toThrow(/not SUCCEEDED/);
+		expect(platform.calls).toEqual([]);
+	});
+
+	it('does not abort a run that finishes in time', async () => {
+		const platform = fakePlatform({ abortWorks: true, endsAfterSeconds: 100 });
+		const { run: finished } = await execute(platform.api, {}, platform.clock, () => {});
+		expect(finished.status).toBe('SUCCEEDED');
+		expect(platform.calls).not.toContain('abort');
+	});
+
+	it('aborts a run that outlives the local deadline, and reads it back as terminal', async () => {
+		const platform = fakePlatform({ abortWorks: true });
+		const lines: string[] = [];
+		const { run: finished } = await execute(platform.api, {}, platform.clock, (line) => lines.push(line));
+		expect(finished.status).toBe('ABORTED');
+		expect(platform.calls.filter((call) => call === 'abort')).toHaveLength(1);
+		expect(platform.elapsedSeconds()).toBeLessThan(LOCAL_DEADLINE_SECONDS + 60);
+		expect(lines.join('\n')).toContain('aborted: ABORTED');
+	});
+
+	it('fails when the abort does not take effect', async () => {
+		const platform = fakePlatform({ abortWorks: false });
+		await expect(execute(platform.api, {}, platform.clock, () => {})).rejects.toThrow(/after the abort/);
+	});
+
+	it('aborts a live run when polling itself fails', async () => {
+		const platform = fakePlatform({ abortWorks: true });
+		let polls = 0;
+		const get = platform.api.get;
+		platform.api.get = async (id) => {
+			if (++polls === 2) throw new Error('Apify GET answered 502');
+			return get(id);
+		};
+		await expect(execute(platform.api, {}, platform.clock, () => {})).rejects.toThrow('502');
+		expect(platform.calls).toContain('abort');
+	});
 });

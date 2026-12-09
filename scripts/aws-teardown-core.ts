@@ -3,7 +3,8 @@
 import * as z from 'zod/mini';
 
 /** The stack names the teardown may touch. Anything else, such as another project's stack, is refused. */
-export const STACK_NAME = /^proxyloom-[a-z][a-z0-9]{0,11}(?:-registry)?$/;
+/** `proxyloom-toolkit` is the CDK bootstrap stack: it fits the pattern of a stage and is never a deployment. */
+export const STACK_NAME = /^proxyloom-(?!toolkit(?:-registry)?$)[a-z][a-z0-9]{0,11}(?:-registry)?$/;
 const EXPIRES_AT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
 
 /**
@@ -58,6 +59,15 @@ export function expiredStacks(stacks: readonly StackSummary[], now: Date): Stack
 		const expiresAt = expiresAtOf(stack);
 		return tooOld || (expiresAt !== undefined && expiresAt.getTime() <= now.getTime());
 	});
+}
+
+/**
+ * Whether a stack the run already chose is still due when the run is about to act on it. A teardown can take an hour,
+ * and a deploy can start (or move `expires-at`) after the list was read, so every destructive step asks again with
+ * a fresh description. A delete already in progress stays due: finishing it is the idempotent path.
+ */
+export function stillDue(fresh: StackSummary, now: Date): boolean {
+	return fresh.status === 'DELETE_IN_PROGRESS' || expiredStacks([fresh], now).length === 1;
 }
 
 /** Application stacks first, then the registry stack they pull from, each group in name order. */

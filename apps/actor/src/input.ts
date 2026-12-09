@@ -36,6 +36,14 @@ const ingestUrlSchema = z.pipe(
 			},
 			{ error: 'must be the base URL of the ingest API: no credentials, path, query or fragment' },
 		),
+		// The bearer token travels in a header: over http it would be readable on the way. Only the local machine may do that.
+		z.refine(
+			(value) => {
+				const url = new URL(value);
+				return url.protocol === 'https:' || ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+			},
+			{ error: 'must be an https: URL (http: only for localhost)' },
+		),
 	),
 );
 

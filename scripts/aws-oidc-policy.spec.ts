@@ -405,3 +405,39 @@ describe('the permissions boundary', () => {
 		expect(buildPlan(ACCOUNT, { teardownRole: true }).boundary.document).toEqual(boundaryPolicy(ACCOUNT));
 	});
 });
+
+describe('the boundary publishes events only where this project and the bridge need it', () => {
+	const boundary = boundaryPolicy('111111111111').Statement;
+
+	it('has no PutEvents on every resource', () => {
+		const wide = boundary.filter(
+			(s) => s.Effect === 'Allow' && s.Resource === '*' && s.Action?.includes('events:PutEvents'),
+		);
+		expect(wide).toEqual([]);
+	});
+
+	it('allows PutEvents on the buses of this project, and on teleward buses for the upserted event type only', () => {
+		const puts = boundary.filter((s) => s.Effect === 'Allow' && s.Action?.includes('events:PutEvents'));
+		expect(puts.map((s) => s.Resource)).toEqual([
+			'arn:aws:events:eu-north-1:111111111111:event-bus/proxyloom-*',
+			'arn:aws:events:eu-north-1:111111111111:event-bus/teleward-*',
+		]);
+		expect(puts[1]?.Condition).toEqual({
+			StringEquals: { 'events:detail-type': 'cz.espoem.proxyloom.provider.upserted.v1' },
+		});
+	});
+});
+
+describe('the teardown role never touches the CDK toolkit', () => {
+	it('denies the toolkit stack, its bucket and its repositories explicitly', () => {
+		const deny = teardownPolicy('111111111111').Statement.find((s) => s.Sid === 'NeverTheCdkToolkit');
+		expect(deny).toMatchObject({ Effect: 'Deny', Action: ['cloudformation:*', 's3:*', 'ecr:*'] });
+		expect(deny?.Resource).toEqual(
+			expect.arrayContaining([
+				'arn:aws:cloudformation:eu-north-1:111111111111:stack/proxyloom-toolkit/*',
+				'arn:aws:s3:::cdk-pxloom-*',
+				'arn:aws:ecr:eu-north-1:111111111111:repository/cdk-pxloom-*',
+			]),
+		);
+	});
+});

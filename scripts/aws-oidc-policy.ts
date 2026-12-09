@@ -18,6 +18,9 @@ export const BOUNDARY_POLICY_NAME = 'proxyloom-boundary';
 /** The environment of the deploy role: a required reviewer, and deployments from `main` only (runbook step 4). */
 export const DEPLOY_SUBJECT = 'environment:production';
 /** The workflow files that may assume each role, from `main` only (the `job_workflow_ref` claim). */
+/** The CloudEvent type (EventBridge detail-type) of the only event the bridge may publish to teleward. */
+export const PROVIDER_UPSERTED_TYPE = 'cz.espoem.proxyloom.provider.upserted.v1';
+
 export const DEPLOY_WORKFLOW = 'deploy.yml';
 export const TEARDOWN_WORKFLOW = 'teardown.yml';
 /** The environment of the teardown role: no reviewer (the schedule cannot wait for one), `main` only. */
@@ -249,6 +252,19 @@ export function teardownPolicy(account: string): PolicyDocument {
 		Statement: [
 			regionLock(),
 			...denyTheOtherProject(),
+			{
+				// `proxyloom-toolkit` matches `proxyloom-*`: without this the hourly role could delete the CDK bootstrap and
+				// with it every later deploy.
+				Sid: 'NeverTheCdkToolkit',
+				Effect: 'Deny',
+				Action: ['cloudformation:*', 's3:*', 'ecr:*'],
+				Resource: [
+					arn('cloudformation', account, `stack/${TOOLKIT_STACK_NAME}/*`),
+					`arn:aws:s3:::cdk-${CDK_QUALIFIER}-*`,
+					`arn:aws:s3:::cdk-${CDK_QUALIFIER}-*/*`,
+					arn('ecr', account, `repository/cdk-${CDK_QUALIFIER}-*`),
+				],
+			},
 			{
 				Sid: 'StacksOfTheProject',
 				Effect: 'Allow',
@@ -579,15 +595,18 @@ export function executionPolicies(account: string): { name: string; document: Po
 				'lambda:CreateFunctionUrlConfig',
 				'lambda:DeleteEventSourceMapping',
 				'lambda:DeleteFunction',
+				'lambda:DeleteFunctionConcurrency',
 				'lambda:DeleteFunctionUrlConfig',
 				'lambda:GetEventSourceMapping',
 				'lambda:GetFunction',
+				'lambda:GetFunctionConcurrency',
 				'lambda:GetFunctionConfiguration',
 				'lambda:GetFunctionUrlConfig',
 				'lambda:GetPolicy',
 				// CloudFormation invokes the function of a Lambda-backed custom resource (the default security group restrictor).
 				'lambda:InvokeFunction',
 				'lambda:ListTags',
+				'lambda:PutFunctionConcurrency',
 				'lambda:RemovePermission',
 				'lambda:TagResource',
 				'lambda:UntagResource',
@@ -686,7 +705,6 @@ export function boundaryPolicy(account: string): PolicyDocument {
 				Action: [
 					'ec2:*',
 					'ecr:*',
-					'events:PutEvents',
 					'kms:Decrypt',
 					'kms:DescribeKey',
 					'kms:GenerateDataKey',
@@ -699,6 +717,21 @@ export function boundaryPolicy(account: string): PolicyDocument {
 					'tag:GetResources',
 				],
 				Resource: '*',
+			},
+			{
+				// No `Resource: *` for PutEvents: the default bus and any other bus of the account stay out of reach.
+				Sid: 'PublishToTheBusOfThisProject',
+				Effect: 'Allow',
+				Action: ['events:PutEvents'],
+				Resource: arn('events', account, 'event-bus/proxyloom-*'),
+			},
+			{
+				// The one bridge to teleward: only the event the contract names, only on teleward's buses.
+				Sid: 'PublishTheUpsertedEventToTheTelewardBus',
+				Effect: 'Allow',
+				Action: ['events:PutEvents'],
+				Resource: arn('events', account, `event-bus/${OTHER_PROJECT}-*`),
+				Condition: { StringEquals: { 'events:detail-type': PROVIDER_UPSERTED_TYPE } },
 			},
 			{
 				Sid: 'TheRawPayloadBuckets',

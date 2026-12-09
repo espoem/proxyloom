@@ -12,6 +12,9 @@ import { Network } from './network.ts';
 import { Normalizer, PROVIDER_UPSERTED_TYPE, RDS_CA_BUNDLE } from './normalizer.ts';
 import { repositoryName } from './registry-stack.ts';
 
+/** The name prefix of the provider the deploy smoke posts; its `provider.upserted` event is never forwarded to teleward. */
+export const SMOKE_NAME_PREFIX = 'proxyloom-smoke';
+
 /** The SSM SecureStrings the owner creates before the first deploy (docs/runbooks/production.md). */
 export const SECRET_PARAMETERS = {
 	databasePassword: '/proxyloom/database-password',
@@ -91,17 +94,24 @@ export class ProxyloomStack extends Stack {
 			retentionPeriod: Duration.days(1),
 			enforceSSL: true,
 		});
-		const upserted = new events.Rule(this, 'UpsertedRule', {
+		new events.Rule(this, 'UpsertedRule', {
 			eventBus: bus,
 			ruleName: `${prefix}-upserted`,
 			eventPattern: { detailType: [PROVIDER_UPSERTED_TYPE] },
 			targets: [new targets.SqsQueue(probe, { message: events.RuleTargetInput.fromEventPath('$.detail') })],
 		});
 		if (props.forwardBusArn) {
-			// The producer puts the CloudEvent type in detail-type; teleward's own rule on its bus matches it there.
-			upserted.addTarget(
-				new targets.EventBus(events.EventBus.fromEventBusArn(this, 'ForwardBus', props.forwardBusArn)),
-			);
+			// The bridge is a rule of its own, so the probe keeps every event while teleward gets none of the synthetic ones:
+			// the deploy smoke posts a provider whose name starts with SMOKE_NAME_PREFIX (scripts/aws-smoke-core.ts).
+			new events.Rule(this, 'ForwardRule', {
+				eventBus: bus,
+				ruleName: `${prefix}-upserted-forward`,
+				eventPattern: {
+					detailType: [PROVIDER_UPSERTED_TYPE],
+					detail: { data: { provider: { name: [{ 'anything-but': { prefix: SMOKE_NAME_PREFIX } }] } } },
+				},
+				targets: [new targets.EventBus(events.EventBus.fromEventBusArn(this, 'ForwardBus', props.forwardBusArn))],
+			});
 		}
 
 		for (const [name, value] of Object.entries({

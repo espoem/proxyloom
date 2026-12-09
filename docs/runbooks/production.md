@@ -116,15 +116,18 @@ echo "{\"reviewers\":[{\"type\":\"User\",\"id\":$(gh api user --jq .id)}],\"depl
 # production-teardown: no reviewer (a schedule cannot wait for one); main only. Create it now: GitHub otherwise creates it
 # on first use, without any branch policy.
 echo '{"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}' | gh api -X PUT repos/espoem/proxyloom/environments/production-teardown --input -
-for environment in production production-teardown; do
+# apify: holds the Apify and ingest tokens for the two jobs that have no AWS credential; main only, no reviewer (the
+# production approval already covers the deploy that precedes the run).
+echo '{"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}' | gh api -X PUT repos/espoem/proxyloom/environments/apify --input -
+for environment in production production-teardown apify; do
   gh api -X POST "repos/espoem/proxyloom/environments/${environment}/deployment-branch-policies" -f name=main -f type=branch
 done
-for environment in production production-teardown; do
+for environment in production production-teardown apify; do
   gh api "repos/espoem/proxyloom/environments/${environment}/deployment-branch-policies" --jq '.branch_policies[].name'
 done
 ```
 
-The last loop must print `main` twice. Then run the teardown once, so the heartbeat the deploy checks exists (a dry run counts; its `teardown` job must succeed, which proves the environment, the role and its trust). If that run cannot assume the role, suspect the `sub`, `ref` and `job_workflow_ref` conditions; nothing has been created yet. GitHub lists a workflow for dispatch only once its file is on `main`, so this follows the merge of `mvp` into `main`:
+The last loop must print `main` three times. Then run the teardown once, so the heartbeat the deploy checks exists (a dry run counts; its `teardown` job must succeed, which proves the environment, the role and its trust). If that run cannot assume the role, suspect the `sub`, `ref` and `job_workflow_ref` conditions; nothing has been created yet. GitHub lists a workflow for dispatch only once its file is on `main`, so this follows the merge of `mvp` into `main`:
 
 ```sh
 gh workflow run teardown.yml --ref main -f dry_run=true
@@ -136,14 +139,22 @@ gh workflow list --all | grep teardown
 CloudFormation cannot create a SecureString, so the deploy only checks the names exist. Nothing below is echoed and the generated values are never printed.
 
 ```sh
-put() { aws ssm put-parameter --name "/proxyloom/$1" --type SecureString --overwrite --value "$2" --profile espoem --region eu-north-1 >/dev/null; }
-put database-password "$(openssl rand -hex 24)"
-put ingest-token "$(openssl rand -hex 32)"
+# One value for both places: SSM (what the ingest Lambda checks) and the `apify` environment (what the Apify run sends).
+# It is generated into a file only you can read, handed over by file:// and stdin, and never appears in a process list.
+umask 077
+secrets="$(mktemp -d)"
+openssl rand -hex 24 >"$secrets/database-password"
+openssl rand -hex 32 >"$secrets/ingest-token"
+for name in database-password ingest-token; do
+  aws ssm put-parameter --name "/proxyloom/$name" --type SecureString --overwrite --value "file://$secrets/$name" --profile espoem --region eu-north-1 >/dev/null
+done
+gh secret set INGEST_TOKEN --env apify <"$secrets/ingest-token"
+rm -rf "$secrets"
 # The Apify token (Apify console, Settings, API and integrations; it expires about 2027-02-26). It goes to GitHub, not AWS.
-gh secret set APIFY_TOKEN
+gh secret set APIFY_TOKEN --env apify
 ```
 
-`gh secret set` reads the value from the keyboard. `--overwrite` replaces a value, so rerunning `database-password` after a deploy would not match the running database: create it once. Rotating `ingest-token` needs no redeploy (the service reads it from SSM and caches it for five minutes).
+`gh secret set` reads the value from stdin or the keyboard, and `--value file://` makes the AWS CLI read the file, so no secret is on a command line. Both tokens live in the `apify` environment, not at repository level, so no other branch or job can read them. `--overwrite` replaces a value, so rerunning `database-password` after a deploy would not match the running database: create it once. Rotating `ingest-token` needs no redeploy (the service reads it from SSM and caches it for five minutes), but the `INGEST_TOKEN` secret must be set to the same value: a mismatch shows as a 401 in the `apify-run` job.
 
 ## 7. The budget
 
@@ -162,11 +173,15 @@ gh workflow run deploy.yml --ref main -f ttl_hours=1
 gh run watch "$(gh run list --workflow deploy.yml --limit 1 --json databaseId --jq '.[0].databaseId')"
 ```
 
-The first job, `armed`, fails at once unless step 5 is complete. The second waits for the owner's approval of the `production` environment. Then it validates `ttl_hours`, assumes the deploy role, checks the teardown role exists and both SSM parameters exist, builds the Actor bundle and pushes it to Apify (a failing Actor build stops the run before anything is created in AWS), deploys `proxyloom-demo-registry`, builds and pushes the two images tagged with the commit, deploys `proxyloom-demo` (renewing the AWS session before every long phase), runs the migration function, and runs the smoke:
+The first job, `armed`, fails at once unless step 5 is complete (it also checks `ACTOR_START_URL`). The second, `apify-push`, builds the Actor bundle and pushes it with the `apify-cli` the lockfile pins, in a job with the Apify token and no AWS credential at all; a failing Actor build stops the run before anything is created in AWS. The third waits for the owner's approval of the `production` environment. Then it validates `ttl_hours`, assumes the deploy role, checks the teardown role exists and both SSM parameters exist, deploys `proxyloom-demo-registry`, builds and pushes the two images tagged with the commit, deploys `proxyloom-demo` (renewing the AWS session before every long phase), runs the migration function, and runs the smoke:
 
 - `GET /health` answers; `POST /ingest` without a token and with a wrong token answers 401;
 - a fixture batch with a unique place-of-care id (`SMOKE-<run>`) is accepted (202), its payload is in S3 under `raw/<sha256>.json` byte for byte, the normalizer applies it, and the `provider.upserted` event (version 1) arrives in the probe queue; the dead-letter queue is empty;
-- the Actor runs once on the Apify platform on `nrpzs.uzis.cz` only (1 request per second, 20 records) with the deployed ingest URL; the run must end `SUCCEEDED` and `OUTPUT.ingested` must be at least 1. The job summary prints the run's cost.
+- after the deploy job ends, the job `apify-run` (Apify and ingest tokens, no AWS credential; the ingest URL arrives as a job output and is not printed in the summary) runs the Actor once on the platform on `nrpzs.uzis.cz` only (1 request per second, 20 records); the run must end `SUCCEEDED` and `OUTPUT.ingest.recordsDelivered` must be at least 1. The job summary prints the run's cost.
+
+Limits of that run (`scripts/apify-run.ts`): platform timeout 300 s, memory 512 MB (a Cheerio crawl of one host; raise it only if a run dies out of memory), `maxItems` 20 and `maxTotalChargeUsd` 0.05 (the platform honours these two only for pay-per-result and pay-per-event Actors, so here they are a guard), a local deadline of 330 s after which the script aborts the run and checks that it reached a terminal state. Free plan (checked on apify.com/pricing, 2026-12-05): 5 USD of prepaid usage a month, 0.2 USD per compute unit (1 GB-hour), max 5 concurrent runs; the ceiling of one run is 0.5 GB x 300 s / 3600 x 0.2 = 0.0083 USD, so the monthly budget allows several hundred runs. The 512 MB figure is unmeasured until the first real run: read the cost the summary prints.
+
+The ingest URL is a CloudFormation output, so `cdk deploy` prints it in the job log (CDK offers no switch against that). It is not a secret: without the bearer token the Function URL answers 401, and its reserved concurrency of 5 caps what a flood can take from the account pool (see the ADR).
 
 The last step, `Start the clock`, deploys both stacks once more with no grace, so the stack expires `ttl_hours` after the deployment is complete. The synthetic provider (`SMOKE-...`) stays in the database until the teardown.
 
@@ -243,6 +258,14 @@ A kept snapshot is named `proxyloom-demo-<expiry>`. Delete it when it is no long
 aws rds describe-db-snapshots --snapshot-type manual --query 'DBSnapshots[?starts_with(DBSnapshotIdentifier, `proxyloom-`)].[DBSnapshotIdentifier,Status,AllocatedStorage]' --output text --profile espoem --region eu-north-1
 aws rds delete-db-snapshot --db-snapshot-identifier <id> --profile espoem --region eu-north-1
 ```
+
+## A deploy that did not finish
+
+Every step of the deploy job has its own timeout and the sum (120 minutes) stays under the job's 130. A cancelled or timed-out run leaves the stack with the longer expiry of its last pass (`ttl_hours` plus a grace of 2 hours). To resume, start the workflow again: the registry stack, the image tags (immutable, reused when present) and `cdk deploy` are idempotent, and the concurrency group makes a second run wait for the first. To stop instead, run the teardown workflow with the stack name; the teardown re-reads a stack before every destructive step and leaves one alone that a deploy has just taken over.
+
+## Refresh the RDS CA bundle
+
+`apps/normalizer/Dockerfile.lambda` pins the RDS CA bundle by sha256, so a changed file fails the build instead of changing what the connection trusts. To refresh: download `https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem` into a new directory, read the certificates (`openssl crl2pkcs7 -nocrl -certfile global-bundle.pem | openssl pkcs7 -print_certs -noout`), compute `shasum -a 256`, replace the checksum in the `ADD` line, and build the image (`scripts/build-images.sh`). Do it when the build fails on the checksum, or when AWS announces a rotation.
 
 ## What was checked locally, and what only a deploy can check
 

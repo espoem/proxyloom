@@ -7,7 +7,8 @@ import {
 	CDK_QUALIFIER as IAM_QUALIFIER,
 	TOOLKIT_STACK_NAME as IAM_TOOLKIT,
 } from '../../../scripts/aws-oidc-policy.ts';
-import { StackOutputs } from '../../../scripts/aws-smoke-core.ts';
+import { smokeBatch, StackOutputs } from '../../../scripts/aws-smoke-core.ts';
+import { SMOKE_NAME_PREFIX } from '../lib/proxyloom-stack.ts';
 import { BOUNDARY_POLICY_NAME, buildApp, CDK_QUALIFIER, TOOLKIT_STACK_NAME } from '../lib/proxyloom-app.ts';
 
 const SHA = '0123456789abcdef0123456789abcdef01234567';
@@ -115,6 +116,10 @@ describe('ingest-api', () => {
 		});
 	});
 
+	it('has a reserved concurrency, so a flood of anonymous requests cannot take the account pool shared with teleward', () => {
+		expect(ingest().Properties['ReservedConcurrentExecutions']).toBe(5);
+	});
+
 	it('may write only raw/ in the bucket and read only its token parameter', () => {
 		const statements = JSON.stringify(
 			Object.entries(template.findResources('AWS::IAM::Policy'))
@@ -140,10 +145,11 @@ describe('normalizer and the queue', () => {
 		template.hasResourceProperties('AWS::SQS::Queue', { QueueName: 'proxyloom-demo-ingested-dlq' });
 	});
 
-	it('consumes with partial batch failures', () => {
+	it('consumes with partial batch failures and at most two concurrent batches (one small database)', () => {
 		template.hasResourceProperties('AWS::Lambda::EventSourceMapping', {
 			FunctionResponseTypes: ['ReportBatchItemFailures'],
 			BatchSize: 10,
+			ScalingConfig: { MaximumConcurrency: 2 },
 		});
 	});
 
@@ -166,19 +172,36 @@ describe('normalizer and the queue', () => {
 	});
 });
 
-const targetsOf = (template: Template) =>
-	values(template.findResources('AWS::Events::Rule')).find((r) => r.Properties['Name'] === 'proxyloom-demo-upserted')!
-		.Properties['Targets'];
+const rulesOf = (template: Template) =>
+	values(template.findResources('AWS::Events::Rule')).map((r) => ({
+		name: r.Properties['Name'] as string,
+		rule: r.Properties,
+	}));
 
 describe('the optional forward to teleward', () => {
 	it('is absent by default, so the repository deploys alone', () => {
-		expect(targetsOf(synth().template)).toHaveLength(1);
+		const rules = rulesOf(synth().template);
+		expect(rules.map((r) => r.name)).not.toContain('proxyloom-demo-upserted-forward');
+		expect(JSON.stringify(rules)).not.toContain('teleward');
 	});
 
-	it('adds one target on the named bus when asked', () => {
-		const targets = targetsOf(synth({ forwardBusArn: FORWARD }).template);
-		expect(targets).toHaveLength(2);
-		expect(JSON.stringify(targets)).toContain(FORWARD);
+	it('adds a rule with one target on the named bus when asked, and the probe keeps its one target', () => {
+		const rules = rulesOf(synth({ forwardBusArn: FORWARD }).template);
+		const forward = rules.find((r) => r.name === 'proxyloom-demo-upserted-forward')!;
+		expect(forward.rule['Targets']).toHaveLength(1);
+		expect(JSON.stringify(forward.rule['Targets'])).toContain(FORWARD);
+		expect(rules.find((r) => r.name === 'proxyloom-demo-upserted')!.rule['Targets']).toHaveLength(1);
+	});
+
+	it('never forwards the synthetic provider of the deploy smoke', () => {
+		const forward = rulesOf(synth({ forwardBusArn: FORWARD }).template).find(
+			(r) => r.name === 'proxyloom-demo-upserted-forward',
+		)!;
+		expect(forward.rule['EventPattern']).toEqual({
+			'detail-type': ['cz.espoem.proxyloom.provider.upserted.v1'],
+			detail: { data: { provider: { name: [{ 'anything-but': { prefix: SMOKE_NAME_PREFIX } }] } } },
+		});
+		expect(JSON.parse(smokeBatch(new Date(), 'abcdef012345')).records[0].name.startsWith(SMOKE_NAME_PREFIX)).toBe(true);
 	});
 
 	it.each([
