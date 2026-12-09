@@ -5,6 +5,9 @@ import { metrics } from '@opentelemetry/api';
 import type { CheerioAPI } from 'cheerio';
 import type { RecordValidation } from './record-validator.js';
 
+/** What a list page says about the records it links, carried to each detail page (the district a search was filtered to). */
+export type ListContext = Readonly<Record<string, string>>;
+
 /** What the crawler needs to know about one Source: where its links are and how to read a detail page. */
 export interface SourceAdapter {
 	/** For logs only. */
@@ -18,12 +21,17 @@ export interface SourceAdapter {
 	/** Dot paths of the fields a page must yield (`address.postal_code`). A blank one means the layout drifted. */
 	readonly requiredFields: readonly string[];
 	/**
+	 * Dot paths of fields the contract does not require but the extractor reads. A page may lack one for good reason (a
+	 * provider with no website), so a blank one is warned about and never fails a page or a run.
+	 */
+	readonly optionalFields: readonly string[];
+	/**
 	 * What a list page says about every record it links and a detail page does not (the district a search was filtered
 	 * to). It travels with each detail request. Absent: nothing is carried.
 	 */
-	listContext?($: CheerioAPI): Record<string, string> | undefined;
+	listContext?($: CheerioAPI): ListContext | undefined;
 	/** Reads a detail page into the shape of the contract, with no promise that it is valid. `context` is the list page's. */
-	extract($: CheerioAPI, pageUrl: string, context: Readonly<Record<string, string>>): unknown;
+	extract($: CheerioAPI, pageUrl: string, context: ListContext): unknown;
 }
 
 /** Where valid records go. In the Actor this is the default dataset. */
@@ -93,7 +101,7 @@ function countLayoutDrift(source: string, page: 'list' | 'detail'): void {
 }
 
 /** The context a list page attached to a detail request: strings only, whatever else the queue stored. */
-function asContext(userData: Readonly<Record<string, unknown>>): Readonly<Record<string, string>> {
+function asContext(userData: Readonly<Record<string, unknown>>): ListContext {
 	return Object.fromEntries(
 		Object.entries(userData).filter((entry): entry is [string, string] => typeof entry[1] === 'string'),
 	);
@@ -189,6 +197,15 @@ export async function crawlSource<T>(source: SourceAdapter, options: CrawlOption
 						page: 'detail',
 						url: new URL(request.url).pathname,
 						missingFields: missing,
+					});
+				}
+				const missingOptional = source.optionalFields.filter((path) => isBlank(valueAt(candidate, path)));
+				if (missingOptional.length > 0) {
+					logger.warning('Layout drift in optional fields', {
+						source: source.name,
+						page: 'detail',
+						url: new URL(request.url).pathname,
+						missingFields: missingOptional,
 					});
 				}
 				const result = validate(candidate);

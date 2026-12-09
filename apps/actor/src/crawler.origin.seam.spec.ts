@@ -33,6 +33,7 @@ const SOURCE: SourceAdapter = {
 	detailLinkSelector: 'a.detail',
 	listLinkSelector: 'a.list',
 	requiredFields: [],
+	optionalFields: [],
 	extract: () => ({}),
 };
 

@@ -72,5 +72,6 @@ export const EMA_SOURCE: SourceAdapter = {
 		'authorisation_status',
 		'marketing_authorisation_holder',
 	],
+	optionalFields: ['therapeutic_areas', 'atc_code', 'authorised_on'],
 	extract: extractMedicineCandidate,
 };

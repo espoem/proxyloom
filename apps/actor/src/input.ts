@@ -72,14 +72,12 @@ const hostRatesSchema = z.string().check(
 /** Whether the rate list has an entry for the host of `url`, so a Source is never crawled under the rotator's default rate. */
 function hasRateFor(hostRates: string, url: string): boolean {
 	// An unparseable URL or rate list is reported by its own field's check, so this one has nothing to add.
-	if (!URL.canParse(url) || !isValidHostRates(hostRates)) {
-		return true;
-	}
-	return parseHostRates(hostRates).has(normalizeHost(new URL(url).hostname));
+	const host = hostKeyOf(url);
+	return host === undefined || !isValidHostRates(hostRates) || parseHostRates(hostRates).has(host);
 }
 
 /** The rate-list key of a URL's host, or undefined when the URL does not parse (its own field reports that). */
-function hostKeyOf(url: string): string | undefined {
+export function hostKeyOf(url: string): string | undefined {
 	return URL.canParse(url) ? normalizeHost(new URL(url).hostname) : undefined;
 }
 
@@ -111,12 +109,13 @@ const inputSchema = z
 	)
 	.check(
 		z.refine(
-			({ emaStartUrl, emaEparUrls, hostRates }) =>
-				[emaStartUrl, ...(emaEparUrls ?? [])].every(
+			({ startUrl, emaStartUrl, emaEparUrls, hostRates }) =>
+				[startUrl, emaStartUrl, ...(emaEparUrls ?? [])].every(
 					(url) => url === undefined || hasRateFor(hostRates ?? DEFAULT_HOST_RATES, url),
 				),
 			{
-				error: 'must list a rate for the host of emaStartUrl and emaEparUrls, so EMA has its own limit',
+				error:
+					'must list a rate for the host of startUrl, emaStartUrl and emaEparUrls, so every Source has its own limit',
 				path: ['hostRates'],
 			},
 		),

@@ -102,6 +102,19 @@ describe('crawler through the rotator and a proxy upstream pool', () => {
 		expect(summary).toMatchObject({ driftedDetailPages: 1, emptyListPages: 0 });
 	});
 
+	it('warns about optional fields a page lacks, by name only, and does not count it as drift', () => {
+		const optional = warnings.filter((warning) => warning.message === 'Layout drift in optional fields');
+		expect(optional.length).toBeGreaterThan(0);
+		for (const { data } of optional) {
+			expect(Object.keys(data ?? {}).toSorted()).toEqual(['missingFields', 'page', 'source', 'url']);
+			for (const field of (data?.['missingFields'] as string[]) ?? []) {
+				expect(NRPZS_SOURCE.optionalFields).toContain(field);
+			}
+		}
+		// Page 2004 is the only drifted page; the pages that lack contacts or geo are valid records.
+		expect(summary.driftedDetailPages).toBe(1);
+	});
+
 	it('fetches robots.txt and never requests the disallowed path', () => {
 		const paths = fixture.requests.map((request) => request.path);
 		expect(paths).toContain('/robots.txt');

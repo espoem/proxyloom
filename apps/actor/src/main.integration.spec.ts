@@ -234,7 +234,7 @@ describe('Actor process lifecycle', () => {
 
 	it('exits 1 on a failed start, with a fixed message and no credentials in the output', async () => {
 		const result = await runActor({
-			input: { startUrl: `${fixture.origin}/poskytovatele/` },
+			input: { startUrl: `${fixture.origin}/poskytovatele/`, hostRates: '127.0.0.1=20/s' },
 			env: { APIFY_PROXY_PASSWORD: 'hunter2-secret' },
 		});
 		try {

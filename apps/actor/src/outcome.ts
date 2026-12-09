@@ -12,7 +12,8 @@ export interface RunOutcome {
  * Decides whether a finished crawl counts as a failed run, so a total outage does not end as a green run with an
  * empty dataset. A run fails when no page was fetched at all (an upstream outage makes the robots.txt fetch fail with
  * a 5xx, which RFC 9309 reads as "disallow everything", so a total outage can end with zero requests), or when a list page linked no detail page (the layout drifted), or when requests
- * failed and either nothing was pushed or the failure ratio is above `MAX_FAILURE_RATIO`. A run that was asked to
+ * failed and either nothing was pushed or the failure ratio is above `MAX_FAILURE_RATIO`, or when more than that share
+ * of the detail pages read missed required fields. A run that was asked to
  * stop is never a failure.
  */
 export function evaluateOutcome(summary: CrawlSummary, stopped: boolean): RunOutcome {
@@ -40,10 +41,16 @@ export function evaluateOutcome(summary: CrawlSummary, stopped: boolean): RunOut
 	if (driftedDetailPages > 0 && recordsPushed === 0) {
 		return { failed: true, statusMessage: `Failed: layout drift, no detail page had its required fields; ${totals}` };
 	}
+	// Some detail pages drifted and others did not: a layout variant changed. More than half of the pages read fails the
+	// run, like the failure ratio; fewer finish, with the drift named in the status message.
+	if (driftedDetailPages > 0 && driftedDetailPages / (recordsPushed + recordsInvalid) > MAX_FAILURE_RATIO) {
+		return { failed: true, statusMessage: `Failed: layout drift, most detail pages missed required fields; ${totals}` };
+	}
 	const total = requestsFailed + requestsSucceeded;
 	const ratioExceeded = requestsFailed / total > MAX_FAILURE_RATIO;
 	if (requestsFailed > 0 && (recordsPushed === 0 || ratioExceeded)) {
 		return { failed: true, statusMessage: `Failed: ${totals}` };
 	}
-	return { failed: false, statusMessage: `Finished: ${totals}` };
+	const drift = driftedDetailPages > 0 ? ' (partial layout drift: see the Layout drift warnings)' : '';
+	return { failed: false, statusMessage: `Finished${drift}: ${totals}` };
 }

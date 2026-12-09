@@ -176,7 +176,7 @@ mise exec -- podman compose down -v
 
 ## 4. Run against the live Sources
 
-The live NRPZS and EMA sites are public registries; keep a run small and slow. The Actor sends its own user agent, honours `robots.txt` and goes through the rotator. **The crawler's own interval is what enforces the host limit**: the Actor sets the crawler's minimum time between two requests to a host from that host's `hostRates` entry (`1/s` is one request a second, `10/m` one every six seconds). The rotator alone does not hold the limit over HTTPS, because it sees one request per tunnel and a tunnel carries several (tracked as G-30). A Source that answers 429 is not asked again: the crawler stops and the run fails (`rateLimited` in `OUTPUT`). The rotator repeats a 429 request on its own with backoff, so set `ROTATOR_BACKOFF_MAX_ATTEMPTS=0` for a live run. Bound every run with `maxRecords` and `maxRequests` (page requests per Source, `robots.txt` not counted).
+The live NRPZS and EMA sites are public registries; keep a run small and slow. The Actor sends its own user agent, honours `robots.txt` and goes through the rotator. **The crawler's own interval is what enforces the host limit**: the Actor sets the crawler's minimum time between two requests to a host from that host's `hostRates` entry (`1/s` is one request a second, `10/m` one every six seconds). The rotator alone does not hold the limit over HTTPS, because it sees one request per tunnel and a tunnel carries several (tracked as G-30). A Source that answers 429 is not asked again: the crawler stops and the run fails (`rateLimited` in `OUTPUT`). The Actor's rotator retries nothing by default (`ROTATOR_BACKOFF_MAX_ATTEMPTS` defaults to `0` there), so a 429 reaches the crawler at once; an operator who raises it lets the rotator ask the Source again before the crawler sees the 429. A 429 from one Source ends the run: the Sources after it (EMA after NRPZS) are not crawled. `hostRates` must have an entry for the host of `startUrl` as well as for the EMA host, or the input is refused: a host with no entry would run unpaced. Bound every run with `maxRecords` and `maxRequests` (page requests per Source, `robots.txt` not counted).
 
 **NRPZS starts at a per-district list.** The detail page prints no region and no district, which `provider.record.v1` requires. The search lists a district's providers at a stable URL, and its page echoes the district as the selected `okres` option, which the Actor carries into each record as `address.district`. The region comes from a committed table of the 77 districts, `apps/actor/src/nrpzs-districts.ts` (CZ-LAU1 codes, CZ-NUTS 3 regions; tested against the search form). Take the code of a district from the `okres` select of the search form (for example `CZ0642`, Brno-město):
 
@@ -186,7 +186,9 @@ https://nrpzs.uzis.cz/index.php?pg=vyhledavani-poskytovatele--pro-verejnost&q=&k
 
 A free-text search (`q=ordinace`) selects no district, so its records lack both fields and fail validation; the `Layout drift` warning names them.
 
-**EMA has no list a crawler can read**: `/en/medicines/human/EPAR` is a 404 and the medicines search answers 403 "Disallowed by robots.txt". Name the EPAR pages in `emaEparUrls`.
+**EMA has no list a crawler can read**: `/en/medicines/human/EPAR` is a 404 and the medicines search answers 403 "Disallowed by robots.txt". Name the EPAR pages in `emaEparUrls`. The EMA list selectors (`emaStartUrl` crawls: the EPAR links and the `a[rel="next"]` pager arrow) are **unverified against the live site**: they are tested on the fixture site only. The NRPZS pager arrow (`ul.pagination li.arrow a`) was captured on the first page only; on later pages a "previous" arrow may match too, which is harmless because Crawlee queues each URL once.
+
+**A website the register links without a scheme** (`//www.example.cz`, seen on the live site) takes the scheme of the page it is on, as a browser resolves it, so `https://www.example.cz` from NRPZS. A bare host name (`www.example.cz`) gets `http://`. Any other shape is kept as written and the record is rejected, never repaired by guessing.
 
 With the compose upstream pool from section 2 up (`podman compose up -d --wait tinyproxy-1 tinyproxy-2`) and `actor:build` done:
 
@@ -195,7 +197,7 @@ cd apps/actor
 rm -rf storage
 mkdir -p storage/key_value_stores/default
 printf '%s\n' '{"startUrl":"https://nrpzs.uzis.cz/index.php?pg=vyhledavani-poskytovatele--pro-verejnost&q=&kraj=&okres=CZ0642&obec=&ulice=&obvod=&smisto_typ=0&centrum=&obor=&forma=&druh=&Submit=Hledat","emaEparUrls":["https://www.ema.europa.eu/en/medicines/human/EPAR/ozempic"],"maxRecords":5,"maxRequests":6,"hostRates":"nrpzs.uzis.cz=1/s,www.ema.europa.eu=10/m:burst=1"}' > storage/key_value_stores/default/INPUT.json
-ROTATOR_UPSTREAMS=http://127.0.0.1:8881,http://127.0.0.1:8882 ROTATOR_BACKOFF_MAX_ATTEMPTS=0 APIFY_CLI_DISABLE_TELEMETRY=1 \
+ROTATOR_UPSTREAMS=http://127.0.0.1:8881,http://127.0.0.1:8882 APIFY_CLI_DISABLE_TELEMETRY=1 \
 mise exec -- pnpm dlx apify-cli@1.14.0 run --purge
 cat storage/key_value_stores/default/OUTPUT
 cd ../..
@@ -205,4 +207,4 @@ To forward the records, add `"ingestUrl"` and `"ingestToken"` to the input and r
 
 ### Layout drift
 
-A page that no longer matches its extractor is not skipped silently. The Actor logs `Layout drift` with the Source, the page kind, the path and the names of the missing fields (never their values), adds 1 to the `proxyloom.actor.layout_drift` metric (attributes `source` and `page`), and reports `emptyListPages` and `driftedDetailPages` in `OUTPUT`. The run exits 1 when a list page links no detail page, and when no detail page had its required fields.
+A page that no longer matches its extractor is not skipped silently. The Actor logs `Layout drift` with the Source, the page kind, the path and the names of the missing fields (never their values), adds 1 to the `proxyloom.actor.layout_drift` metric (attributes `source` and `page`), and reports `emptyListPages` and `driftedDetailPages` in `OUTPUT`. The run exits 1 when a list page links no detail page, when no detail page had its required fields, and when more than half of the detail pages read missed required fields. Fewer than that (a layout variant changed, the rest read fine) exits 0, with `Finished (partial layout drift ...)` in the status message and the `Layout drift` warnings: alert on the `proxyloom.actor.layout_drift` metric to catch it. A detail page that lacks an optional field (`care_forms`, `geo`, `contacts`, `legal_name` for NRPZS; `therapeutic_areas`, `atc_code`, `authorised_on` for EMA) logs `Layout drift in optional fields` with the field names, and is neither counted nor failed: a provider with no website is normal, a field missing on every page is not.

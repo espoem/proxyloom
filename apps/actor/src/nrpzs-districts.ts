@@ -7,6 +7,11 @@
  * search form lists them (captured 2026-12-09 in `fixtures/live-2026-12-09/nrpzs-list.html`: the `data-krajcode` of
  * each okres option names its kraj). `nrpzs.spec.ts` checks every row against that capture and against the code
  * rule that a district code starts with its region's NUTS 3 code.
+ *
+ * Limit: both checks use the search form, which is the table's own origin, so a change in the ČSÚ list that the form
+ * does not follow is not caught. The ČSÚ code list (`OKRES_LAU`, code list 109) was not committed as a second fixture:
+ * its machine-readable export could not be fetched (the export URL answered 404; only the description is public
+ * there). A reviewer compared the 77 rows with the ČSÚ list by hand and found no difference.
  */
 export const REGION_BY_DISTRICT_CODE: ReadonlyMap<string, string> = new Map([
 	['CZ0100', 'Hlavní město Praha'], // Hlavní město Praha

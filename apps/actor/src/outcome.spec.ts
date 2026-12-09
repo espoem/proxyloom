@@ -34,8 +34,25 @@ describe('evaluateOutcome', () => {
 		['a Source that answered 429', summary({ rateLimited: true }), true],
 		['no detail page with its required fields', summary({ recordsPushed: 0, driftedDetailPages: 3 }), true],
 		['a few drifted detail pages among many records', summary({ driftedDetailPages: 2 }), false],
+		[
+			'exactly half the detail pages drifted',
+			summary({ recordsPushed: 3, recordsInvalid: 3, driftedDetailPages: 3 }),
+			false,
+		],
+		[
+			'most detail pages drifted, though some records came through',
+			summary({ recordsPushed: 2, recordsInvalid: 4, driftedDetailPages: 4 }),
+			true,
+		],
 	])('%s', (_name, input, failed) => {
 		expect(evaluateOutcome(input, false).failed).toBe(failed);
+	});
+
+	it('names partial layout drift in the status of a run that finished', () => {
+		expect(evaluateOutcome(summary({ driftedDetailPages: 2 }), false).statusMessage).toMatch(
+			/^Finished \(partial layout drift.*2 detail pages missing required fields/,
+		);
+		expect(evaluateOutcome(summary({}), false).statusMessage).toMatch(/^Finished: /);
 	});
 
 	it('never fails a run that was asked to stop', () => {

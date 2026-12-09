@@ -112,7 +112,9 @@ describe('layout drift guard', () => {
 
 	it('guards EMA the same way', () => {
 		expect(blankMedicine).toMatchObject({ recordsPushed: 0, driftedDetailPages: 1 });
-		const drift = warnings.filter((warning) => warning.data?.['source'] === 'EMA');
+		const drift = warnings.filter(
+			(warning) => warning.message === 'Layout drift' && warning.data?.['source'] === 'EMA',
+		);
 		expect(drift).toHaveLength(1);
 		// The page's own `h1` still gives a name, so every other required field is reported missing.
 		expect(drift[0]?.data?.['missingFields']).toEqual(EMA_SOURCE.requiredFields.filter((field) => field !== 'name'));

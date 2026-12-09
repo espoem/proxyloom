@@ -5,11 +5,21 @@ import { DEFAULT_HOST_RATES, parseActorInput } from './input.js';
 
 describe('parseActorInput', () => {
 	it('fills defaults for the optional fields', () => {
-		expect(parseActorInput({ startUrl: 'http://fixture:8080/poskytovatele/' })).toEqual({
-			startUrl: 'http://fixture:8080/poskytovatele/',
+		expect(parseActorInput({ startUrl: 'https://nrpzs.uzis.cz/' })).toEqual({
+			startUrl: 'https://nrpzs.uzis.cz/',
 			maxRecords: 1_000,
 			hostRates: DEFAULT_HOST_RATES,
 		});
+	});
+
+	it('refuses a startUrl whose host has no rate, so the crawl is never unpaced', () => {
+		expect(() => parseActorInput({ startUrl: 'http://fixture:8080/poskytovatele/' })).toThrow(/startUrl.*hostRates/s);
+		expect(() =>
+			parseActorInput({ startUrl: 'https://nrpzs.uzis.cz/', hostRates: 'www.ema.europa.eu=10/m:burst=1' }),
+		).toThrow(/hostRates/);
+		expect(parseActorInput({ startUrl: 'http://fixture:8080/', hostRates: 'FIXTURE=5/s' }).hostRates).toBe(
+			'FIXTURE=5/s',
+		);
 	});
 
 	it.each([
