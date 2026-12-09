@@ -112,6 +112,17 @@ const term = (caption: string, value: string) => `<dl><dt><div>${caption}</div><
 describe('extractMedicineCandidate on hostile pages', () => {
 	const url = `${URL_BASE}/x/`;
 
+	it('refuses a product number stated twice with different values, and accepts the same one twice', () => {
+		const same = load(
+			`${term('EMA product number', 'EMEA/H/C/004174')}${term('EMA product number', 'EMEA/H/C/004174')}`,
+		);
+		expect(extractMedicineCandidate(same, url)['product_number']).toBe('EMEA/H/C/004174');
+		const conflicting = load(
+			`${term('EMA product number', 'EMEA/H/C/000001')}${term('EMA product number', 'EMEA/H/C/004174')}`,
+		);
+		expect(extractMedicineCandidate(conflicting, url)['product_number']).toBe('');
+	});
+
 	it.each([
 		['a date in another format', term('Marketing authorisation issued', '2018-02-08'), 'authorised_on', '2018-02-08'],
 		['an impossible date', term('Marketing authorisation issued', '31/02/2018'), 'authorised_on', '2018-02-31'],

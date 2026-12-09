@@ -35,6 +35,31 @@ export function definition($: CheerioAPI, term: string): Selection {
 	return firstLabelled($, 'dt', term)?.next('dd') ?? $([]);
 }
 
+/**
+ * The value of an identifying field (`IČO`, `ID záznamu`) that the page must state once: the pages repeat a caption in
+ * several tabs with the same value, but two different values under one caption leave no way to tell which is the
+ * provider's. Then the value is blank, which the drift guard reports.
+ */
+export function labelledOnce($: CheerioAPI, label: string): string {
+	return uniqueValue($, 'label', label, 'p');
+}
+
+/** The `dd` text of a term the page must state once, as `labelledOnce` does for NRPZS. */
+export function definitionOnce($: CheerioAPI, term: string): string {
+	return uniqueValue($, 'dt', term, 'dd');
+}
+
+function uniqueValue($: CheerioAPI, captions: string, caption: string, value: 'p' | 'dd'): string {
+	const wanted = normalizeLabel(caption);
+	const values = new Set(
+		$(captions)
+			.filter((_, element) => normalizeLabel($(element).text()) === wanted)
+			.map((_, element) => squash($(element).next(value).text()))
+			.get(),
+	);
+	return values.size === 1 ? [...values][0]! : '';
+}
+
 /** The text of `element`, squashed. An empty selection gives `''`. */
 export function textOf(element: Selection): string {
 	return squash(element.first().text());

@@ -1,7 +1,7 @@
 import type { CheerioAPI } from 'cheerio';
 import type { ListContext, SourceAdapter } from './crawler.js';
-import { REGION_BY_DISTRICT_CODE } from './nrpzs-districts.js';
-import { labelled, setIfPresent, squash, textOf, type Selection } from './page-fields.js';
+import { DISTRICT_BY_CODE } from './nrpzs-districts.js';
+import { labelled, labelledOnce, setIfPresent, squash, textOf, type Selection } from './page-fields.js';
 
 /** What the extractor hands to the validator: the shape of `ProviderRecord`, with no promise that it is valid. */
 export type ProviderCandidate = Record<string, unknown>;
@@ -14,14 +14,20 @@ const MAILTO = /Mailto\(\s*"([^"]*)"\s*,\s*"([^"]*)"\s*\)/;
 const POSTAL_LINE = /^([0-9]{3} ?[0-9]{2}) (.+)$/;
 
 /**
- * The district a result list was filtered to: the selected option of its `okres` filter. The region comes from the
- * committed district table by the option's code. A list with no district selected (a free-text search) carries nothing.
+ * The district a result list was filtered to: the one selected option of its `okres` filter. The region comes from the
+ * committed district table by the option's code, and the option's text must be the table's name for that code. A list
+ * with no district selected (a free-text search), with more than one, or whose text and code disagree carries nothing,
+ * so its records are rejected and reported as drift rather than filed under a guessed district.
  */
 export function districtOfList($: CheerioAPI): ListContext | undefined {
-	const option = $('select[name="okres"] option[selected]').first();
-	const district = squash(option.text());
-	const region = REGION_BY_DISTRICT_CODE.get(option.attr('value') ?? '');
-	return district === '' || region === undefined ? undefined : { district, region };
+	const selected = $('select[name="okres"] option[selected]');
+	if (selected.length !== 1) {
+		return undefined;
+	}
+	const known = DISTRICT_BY_CODE.get(selected.attr('value') ?? '');
+	return known !== undefined && squash(selected.text()) === known.district
+		? { district: known.district, region: known.region }
+		: undefined;
 }
 
 /** The lines of a paragraph that a `br` breaks, squashed, with blank lines dropped. */
@@ -109,20 +115,55 @@ function readGeo($: CheerioAPI): Record<string, unknown> | undefined {
 	return { latitude: toCoordinate(match[1]), longitude: toCoordinate(match[2]) };
 }
 
-/** A host name with at least one dot and an optional path, no scheme: `www.example.cz/ordinace`. */
-const BARE_HOST = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+(?:[/?#]\S*)?$/i;
+/** A top-level domain as the register's hosts write it: letters, or the punycode form of an international one. */
+const TLD = /^(?:[a-z]{2,24}|xn--[a-z0-9-]{2,59})$/;
+/** One label of a host name: letters, digits and inner hyphens. */
+const HOST_LABEL = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/;
+/** A file name's extension, which makes `ordinace.html` a page of the register's own site, not a host. */
+const FILE_EXTENSIONS = new Set([
+	'html',
+	'htm',
+	'php',
+	'asp',
+	'aspx',
+	'jsp',
+	'pdf',
+	'txt',
+	'doc',
+	'docx',
+	'jpg',
+	'png',
+]);
+/** A value that starts with a scheme (`mailto:`, `https:`, `host:8080`). */
+const HAS_SCHEME = /^[a-z][a-z0-9+.-]*:/i;
 
 /**
  * The address of a provider's own site, as the page links it. A scheme-relative link (`//www.example.cz`, which the
  * register publishes) takes the scheme of the page, as a browser resolves it. A bare host name (`www.example.cz`) gets
- * `http://`, the scheme that cannot refuse a site that has no certificate. Anything else is returned as written, so
- * the record validator rejects it.
+ * `http://`, the scheme that cannot refuse a site that has no certificate. Either must be a host name with a dot and a
+ * top-level domain, written in ASCII or punycode (an international name is converted by `URL`); a credential in front
+ * of the host is dropped. Anything else (a path like `ordinace.html`, a host with no dot, a scheme other than http) is
+ * returned as written, so the record validator rejects it rather than a guess repairing it.
  */
 export function websiteOf(href: string, pageUrl: string): string {
-	if (href.startsWith('//')) {
-		return `${new URL(pageUrl).protocol}${href}`;
+	if (HAS_SCHEME.test(href) || href.startsWith('///') || /[\s\\]/u.test(href)) {
+		return href;
 	}
-	return BARE_HOST.test(href) ? `http://${href}` : href;
+	const candidate = href.startsWith('//') ? `${new URL(pageUrl).protocol}${href}` : `http://${href}`;
+	const url = URL.canParse(candidate) ? new URL(candidate) : undefined;
+	const labels = url?.hostname.split('.') ?? [];
+	const tld = labels.at(-1) ?? '';
+	if (
+		url === undefined ||
+		labels.length < 2 ||
+		!TLD.test(tld) ||
+		FILE_EXTENSIONS.has(tld) ||
+		!labels.every((label) => HOST_LABEL.test(label))
+	) {
+		return href;
+	}
+	const rest = `${url.pathname}${url.search}${url.hash}`;
+	return `${url.protocol}//${url.host}${rest === '/' ? '' : rest}`;
 }
 
 function readContacts($: CheerioAPI, pageUrl: string): Record<string, unknown> | undefined {
@@ -153,8 +194,8 @@ export function extractProviderCandidate(
 ): ProviderCandidate {
 	const care = readCare($);
 	const candidate: ProviderCandidate = {
-		ico: textOf(labelled($, 'IČO')),
-		place_of_care_id: textOf(labelled($, 'ID záznamu')),
+		ico: labelledOnce($, 'IČO'),
+		place_of_care_id: labelledOnce($, 'ID záznamu'),
 		name: squash($('h1').first().text()),
 		provider_type: textOf(labelled($, 'Druh zařízení')) || textOf(labelled($, 'Druh poskytovatele')),
 		specialties: care.specialties,

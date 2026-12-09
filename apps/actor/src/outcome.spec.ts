@@ -33,24 +33,54 @@ describe('evaluateOutcome', () => {
 		['a list page that linked nothing, though records came from the others', summary({ emptyListPages: 1 }), true],
 		['a Source that answered 429', summary({ rateLimited: true }), true],
 		['no detail page with its required fields', summary({ recordsPushed: 0, driftedDetailPages: 3 }), true],
-		['a few drifted detail pages among many records', summary({ driftedDetailPages: 2 }), false],
 		[
-			'exactly half the detail pages drifted',
-			summary({ recordsPushed: 3, recordsInvalid: 3, driftedDetailPages: 3 }),
+			'a few drifted detail pages among many records',
+			summary({ recordsPushed: 8, recordsInvalid: 1, driftedDetailPages: 1 }),
 			false,
 		],
 		[
-			'most detail pages drifted, though some records came through',
-			summary({ recordsPushed: 2, recordsInvalid: 4, driftedDetailPages: 4 }),
+			'a run with records and fewer than 5 pages, none drifted',
+			summary({ recordsPushed: 3, recordsInvalid: 1 }),
+			false,
+		],
+		['one detail page, drifted', summary({ recordsPushed: 0, recordsInvalid: 1, driftedDetailPages: 1 }), true],
+		['two detail pages, one drifted', summary({ recordsPushed: 1, recordsInvalid: 1, driftedDetailPages: 1 }), true],
+		['four detail pages, one drifted', summary({ recordsPushed: 3, recordsInvalid: 1, driftedDetailPages: 1 }), true],
+		[
+			'five detail pages, one drifted (exactly 20%)',
+			summary({ recordsPushed: 4, recordsInvalid: 1, driftedDetailPages: 1 }),
+			false,
+		],
+		[
+			'five detail pages, two drifted (40%)',
+			summary({ recordsPushed: 3, recordsInvalid: 2, driftedDetailPages: 2 }),
 			true,
 		],
+		[
+			'999 detail pages, 199 drifted (19.9%)',
+			summary({ recordsPushed: 800, recordsInvalid: 199, driftedDetailPages: 199 }),
+			false,
+		],
+		[
+			'999 detail pages, 200 drifted (20.02%)',
+			summary({ recordsPushed: 799, recordsInvalid: 200, driftedDetailPages: 200 }),
+			true,
+		],
+		[
+			'999 detail pages, all drifted',
+			summary({ recordsPushed: 0, recordsInvalid: 999, driftedDetailPages: 999 }),
+			true,
+		],
+		['pages read but not one record valid, with no drift', summary({ recordsPushed: 0, recordsInvalid: 6 }), true],
 	])('%s', (_name, input, failed) => {
 		expect(evaluateOutcome(input, false).failed).toBe(failed);
 	});
 
 	it('names partial layout drift in the status of a run that finished', () => {
-		expect(evaluateOutcome(summary({ driftedDetailPages: 2 }), false).statusMessage).toMatch(
-			/^Finished \(partial layout drift.*2 detail pages missing required fields/,
+		const outcome = evaluateOutcome(summary({ recordsPushed: 8, recordsInvalid: 1, driftedDetailPages: 1 }), false);
+		expect(outcome.failed).toBe(false);
+		expect(outcome.statusMessage).toMatch(
+			/^Finished \(partial layout drift: 1 of 9 detail pages.*1 detail pages missing required fields/,
 		);
 		expect(evaluateOutcome(summary({}), false).statusMessage).toMatch(/^Finished: /);
 	});

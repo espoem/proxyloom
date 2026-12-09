@@ -1,7 +1,7 @@
 import type { EmaAcknowledgement } from '@espoem/proxyloom-contracts';
 import type { CheerioAPI } from 'cheerio';
 import type { SourceAdapter } from './crawler.js';
-import { definition, listItems, setIfPresent, squash, textOf, type Selection } from './page-fields.js';
+import { definition, definitionOnce, listItems, setIfPresent, squash, textOf, type Selection } from './page-fields.js';
 
 /**
  * The EMA legal notice: reproduction is allowed provided the source is acknowledged. Every record the Actor reads
@@ -44,7 +44,7 @@ export function extractMedicineCandidate($: CheerioAPI, pageUrl: string): Medici
 	const areas = listItems($, therapeuticArea);
 	const status = $('[data-medicine-status]').first().attr('data-medicine-status') ?? textOf($('.status-title'));
 	const candidate: MedicineCandidate = {
-		product_number: textOf(definition($, 'EMA product number')),
+		product_number: definitionOnce($, 'EMA product number'),
 		name: textOf(definition($, 'Name of medicine')) || squash($('h1').first().text()),
 		active_substance: textOf(definition($, 'Active substance')),
 		therapeutic_areas: areas.length > 0 || textOf(therapeuticArea) === '' ? areas : [textOf(therapeuticArea)],

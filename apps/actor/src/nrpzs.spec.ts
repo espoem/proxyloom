@@ -3,8 +3,10 @@ import { join } from 'node:path';
 import { load } from 'cheerio';
 import { describe, expect, it } from 'vitest';
 import { districtOfList, extractProviderCandidate, NRPZS_SOURCE, websiteOf } from './nrpzs.js';
-import { REGION_BY_DISTRICT_CODE } from './nrpzs-districts.js';
+import { DISTRICT_BY_CODE } from './nrpzs-districts.js';
 import { createRecordValidator } from './record-validator.js';
+
+const squashText = (text: string) => text.replace(/\s+/g, ' ').trim();
 
 const FIXTURES = join(import.meta.dirname, '..', 'fixtures');
 const LIVE = join(FIXTURES, 'live-2026-12-09');
@@ -77,6 +79,19 @@ describe('extractProviderCandidate on live pages', () => {
 		['www.exa mple.cz', 'https://nrpzs.uzis.cz/detail-1.html', 'www.exa mple.cz'],
 		['localhost', 'https://nrpzs.uzis.cz/detail-1.html', 'localhost'],
 		['-a.example.cz', 'https://nrpzs.uzis.cz/detail-1.html', '-a.example.cz'],
+		['ordinace.html', 'https://nrpzs.uzis.cz/detail-1.html', 'ordinace.html'],
+		['//ordinace.html', 'https://nrpzs.uzis.cz/detail-1.html', '//ordinace.html'],
+		['a.b', 'https://nrpzs.uzis.cz/detail-1.html', 'a.b'],
+		['//evil', 'https://nrpzs.uzis.cz/detail-1.html', '//evil'],
+		['///evil.cz', 'https://nrpzs.uzis.cz/detail-1.html', '///evil.cz'],
+		['//user:pw@evil.cz', 'https://nrpzs.uzis.cz/detail-1.html', 'https://evil.cz'],
+		['//user@evil.cz/path', 'https://nrpzs.uzis.cz/detail-1.html', 'https://evil.cz/path'],
+		['//www.čeština.cz', 'https://nrpzs.uzis.cz/detail-1.html', 'https://www.xn--etina-gya30d.cz'],
+		['www.čeština.cz', 'https://nrpzs.uzis.cz/detail-1.html', 'http://www.xn--etina-gya30d.cz'],
+		['//1.2.3.4', 'https://nrpzs.uzis.cz/detail-1.html', '//1.2.3.4'],
+		['//www.example.cz:8080', 'https://nrpzs.uzis.cz/detail-1.html', 'https://www.example.cz:8080'],
+		['host:8080', 'https://nrpzs.uzis.cz/detail-1.html', 'host:8080'],
+		['//a.cz\\b', 'https://nrpzs.uzis.cz/detail-1.html', '//a.cz\\b'],
 	])('websiteOf(%j) on %s gives %j', (href, pageUrl, expected) => {
 		expect(websiteOf(href, pageUrl)).toBe(expected);
 	});
@@ -128,6 +143,14 @@ describe('extractProviderCandidate on live pages', () => {
 		['an unknown district code', '<select name="okres"><option value="CZ9999" selected>Nikde</option></select>'],
 		['a blank selected option', '<select name="okres"><option value="CZ0642" selected> </option></select>'],
 		['no selected option', '<select name="okres"><option value="CZ0642">Brno-město</option></select>'],
+		[
+			'two selected options, which a browser would resolve to the last',
+			'<select name="okres"><option value="CZ0100" selected>Hlavní město Praha</option><option value="CZ0642" selected>Brno-město</option></select>',
+		],
+		[
+			'a name that is not the name of its code',
+			'<select name="okres"><option value="CZ0642" selected>Hlavní město Praha</option></select>',
+		],
 	])('carries nothing for %s', (_name, html) => {
 		expect(districtOfList(load(html))).toBeUndefined();
 	});
@@ -217,6 +240,15 @@ describe('extractProviderCandidate on hostile pages', () => {
 	const page = hostilePage;
 	const label = labelled;
 
+	it('reads an identifying caption stated twice with the same value, and refuses two different values', () => {
+		const same = page(label('IČO', '05440416') + label('IČO', '05440416'));
+		expect(extractProviderCandidate(same)['ico']).toBe('05440416');
+		const conflicting = page(
+			label('IČO', '00000000') + label('IČO', '05440416') + label('ID záznamu', '1') + label('ID záznamu', '2'),
+		);
+		expect(extractProviderCandidate(conflicting)).toMatchObject({ ico: '', place_of_care_id: '' });
+	});
+
 	it('keeps a malformed coordinate as text so the contract rejects it', () => {
 		const $ = page('<script>marker = L.marker(L.latLng(abc, 14.4));</script>');
 		expect(extractProviderCandidate($)).not.toHaveProperty('geo');
@@ -263,7 +295,7 @@ describe('extractProviderCandidate on hostile pages', () => {
 	});
 });
 
-describe('REGION_BY_DISTRICT_CODE', () => {
+describe('DISTRICT_BY_CODE', () => {
 	const form = live('nrpzs-list.html');
 	const regionOfCode = new Map(
 		form('select[name="okres"] option[data-krajcode]')
@@ -274,8 +306,8 @@ describe('REGION_BY_DISTRICT_CODE', () => {
 	);
 
 	it('has every district the live search form offers, and no other', () => {
-		expect(new Set(REGION_BY_DISTRICT_CODE.keys())).toEqual(new Set(regionOfCode.keys()));
-		expect(REGION_BY_DISTRICT_CODE.size).toBe(77);
+		expect(new Set(DISTRICT_BY_CODE.keys())).toEqual(new Set(regionOfCode.keys()));
+		expect(DISTRICT_BY_CODE.size).toBe(77);
 	});
 
 	it('names the region the form names for each district', () => {
@@ -284,16 +316,27 @@ describe('REGION_BY_DISTRICT_CODE', () => {
 				.map((_, option) => [[form(option).attr('value') ?? '', form(option).text().trim()]] as const)
 				.get(),
 		);
-		for (const [code, region] of REGION_BY_DISTRICT_CODE) {
+		for (const [code, { region }] of DISTRICT_BY_CODE) {
 			expect(region).toBe(regionName.get(regionOfCode.get(code) ?? ''));
 		}
 	});
 
+	it('names the district as the form does for each code', () => {
+		const nameOfCode = new Map(
+			form('select[name="okres"] option[data-krajcode]')
+				.map((_, option) => [[form(option).attr('value') ?? '', squashText(form(option).text())]] as const)
+				.get(),
+		);
+		for (const [code, { district }] of DISTRICT_BY_CODE) {
+			expect(district).toBe(nameOfCode.get(code));
+		}
+	});
+
 	it('follows the code rule: a district code starts with the NUTS 3 code of its region', () => {
-		for (const code of REGION_BY_DISTRICT_CODE.keys()) {
+		for (const code of DISTRICT_BY_CODE.keys()) {
 			expect(code).toMatch(/^CZ[0-9]{3}[0-9A-Z]$/);
 			expect(regionOfCode.get(code)).toBe(code.slice(0, 5));
 		}
-		expect(new Set(REGION_BY_DISTRICT_CODE.values()).size).toBe(14);
+		expect(new Set([...DISTRICT_BY_CODE.values()].map(({ region }) => region)).size).toBe(14);
 	});
 });
