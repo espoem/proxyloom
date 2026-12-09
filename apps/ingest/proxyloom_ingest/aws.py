@@ -47,6 +47,7 @@ def fetch_ingest_token(settings: Settings, *, clock: Callable[[], float] = time.
 	if cached is not None and now < cached[1]:
 		return cached[0]
 	response = ssm_client(settings).get_parameter(Name=settings.ssm_parameter_name, WithDecryption=True)
-	token = str(response["Parameter"]["Value"])
+	# `aws ssm put-parameter --value file://...` stores a file byte for byte, trailing newline included.
+	token = str(response["Parameter"]["Value"]).strip()
 	_token_cache[settings.ssm_parameter_name] = (token, now + settings.token_cache_ttl_seconds)
 	return token

@@ -1,0 +1,9 @@
+{
+	"name": "@proxyloom/apify-cli-pin",
+	"version": "0.0.0",
+	"private": true,
+	"description": "The Apify CLI the deploy workflow pushes with, in a lockfile of its own so that its tree is held to 14 days without holding the rest of the repository to it.",
+	"devDependencies": {
+		"apify-cli": "1.13.0"
+	}
+}

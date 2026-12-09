@@ -13,5 +13,19 @@
 		"afterEach": "readonly",
 		"vi": "readonly"
 	},
+	"overrides": [
+		{
+			// CDK constructs register themselves with their scope; the instance is never read.
+			"files": ["infra/cdk/**/*.ts"],
+			"rules": { "eslint/no-new": "off" }
+		},
+		{
+			// aws-cdk-lib/assertions: the Template matchers are the assertions.
+			"files": ["infra/cdk/test/**/*.ts"],
+			"rules": {
+				"vitest/expect-expect": ["error", { "assertFunctionNames": ["expect", "template.*"] }]
+			}
+		}
+	],
 	"ignorePatterns": ["dist", "coverage", "node_modules", ".nx", "out-tsc", "test-output"]
 }
