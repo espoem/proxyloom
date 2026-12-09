@@ -9,7 +9,7 @@ The domain language of proxyloom. Code, APIs, events, and docs use these terms w
 - **CloudEvent**: the CloudEvents 1.0 envelope every proxyloom event uses, with `dataschema` (versioned schema URL) and a `type` ending in a major version (`cz.espoem.proxyloom.provider.upserted.v1`).
 - **Provider**: a healthcare organization or practitioner registered in NRPZS (identified by IČO) operating one or more Places of care.
 - **Place of care**: a specific physical facility or service site operated by a Provider (`MistoPoskytovaniId` in NRPZS), carrying its own address, specialties, optional coordinates, and contacts.
-- **IČO**: Czech 8-digit business registration number (`Identifikační číslo osoby`) assigned to a legal or natural person, validated with the ČSÚ modulo-11 check digit.
+- **IČO (ico)**: Czech 8-digit business registration number (`Identifikační číslo osoby`) assigned to a legal or natural person, validated with the ČSÚ modulo-11 check digit.
 - **Natural key**: the deterministic cross-run entity identifier combining the Source with the record's own identifiers in that Source (`nrpzs:<ico>:<place_of_care_id>` for NRPZS Places of care), used for deduplication and upsert lookup.
 - **Content hash**: a lowercase SHA-256 hex digest (`sha256:<64 hex chars>`) of the canonical normalized record payload; identical hashes cause the normalizer to skip unchanged reruns without emitting duplicate events.
 - **Version (record)**: a monotonically increasing integer starting at `1` that increments each time a record's Content hash changes, giving every historical state an ordered sequence number.
@@ -23,9 +23,9 @@ The domain language of proxyloom. Code, APIs, events, and docs use these terms w
 - **Backoff**: bounded retry delay applied after `429` or `503` responses — honouring `Retry-After` as a host-scoped pause when present, or falling back to full-jitter exponential backoff up to a configured max delay and attempt limit.
 - **Destination policy**: the rotator's SSRF guard that refuses HTTP and `CONNECT` targets in loopback, link-local (`169.254.0.0/16`, `fe80::/10`, including cloud metadata), and unspecified address ranges with `403 application/problem+json` unless `ROTATOR_ALLOW_PRIVATE_TARGETS=true`.
 - **Resolved addresses**: the addresses a target name resolves to, each checked by the destination policy (`checkResolvedAddresses`); the rotator resolves once and connects to the checked address so DNS rebinding cannot swap it.
-- **Generation token**: the circuit breaker's state-epoch number returned by `acquire` and required by `recordSuccess`, `recordFailure` and `releaseProbe`, so a stale result from an earlier state is ignored.
+- **Generation token (generation)**: the circuit breaker's state-epoch number returned by `acquire` and required by `recordSuccess`, `recordFailure` and `releaseProbe`, so a stale result from an earlier state is ignored.
 - **Actor**: the Apify program in `apps/actor` that crawls a Source and pushes records to its dataset; it runs locally with `apify run` and on the Apify platform from the same code.
-- **Dataset**: the Apify (and Crawlee) append-only store where the Actor pushes one item per valid record; locally `storage/datasets/default`.
+- **Dataset (pushData)**: the Apify (and Crawlee) append-only store where the Actor pushes one item per valid record; locally `storage/datasets/default`.
 - **NRPZS**: the Czech national register of healthcare providers (`Národní registr poskytovatelů zdravotních služeb`, ÚZIS ČR), the primary Source, published under CC BY 4.0.
 - **Fixture site**: the static look-alike of the NRPZS list and detail pages in `apps/actor/fixtures`, served on loopback or the compose network so crawls and tests never touch the real Source.
 - **robots.txt exclusion (skippedByRobots)**: a URL the Source's `robots.txt` disallows for the crawler; Crawlee skips it before any request and the Actor reports it in `skippedByRobots`.
@@ -41,13 +41,13 @@ The domain language of proxyloom. Code, APIs, events, and docs use these terms w
 
 - **Ingest token**: the shared secret stored in SSM SecureString that authorizes calls to `/ingest`, compared in constant time.
 - **Raw payload**: the original request body stored verbatim in S3 under a content-addressed key.
-- **Content-addressed key**: an S3 object key derived from the SHA-256 of the stored bytes (`raw/<sha256>.json`).
+- **Content-addressed key (sha256)**: an S3 object key derived from the SHA-256 of the stored bytes (`raw/<sha256>.json`).
 - **Normalizer**: the SQS-triggered Lambda that upserts provider records by natural key with content-hash idempotency and emits `provider.upserted`.
-- **Version row**: a row in `provider_versions` capturing one historical state of a provider Place of care.
-- **Partial batch failure**: an SQS Lambda response listing only the messages that failed, so successful ones are not reprocessed.
+- **Version row (provider_versions)**: a row in `provider_versions` capturing one historical state of a provider Place of care.
+- **Partial batch failure (reportBatchItemFailures)**: an SQS Lambda response listing only the messages that failed, so successful ones are not reprocessed.
 - **Dead-letter queue (DLQ)**: the SQS queue that receives messages after `maxReceiveCount` (3) failed processing attempts.
 - **Ordering key**: the pair (event `time`, event `id`) of the ingest CloudEvent, taken from the producer (the run's `crawled_at` and the record position, not any server clock); the normalizer applies an event only when its ordering key is strictly newer than the stored one.
-- **Crawl time**: the `crawled_at` the Actor stamps on a batch, shared by every record of one run.
+- **Crawl time (crawled_at)**: the `crawled_at` the Actor stamps on a batch, shared by every record of one run.
 - **Outbox**: the `outbox` table in which the normalizer writes `provider.upserted` events in the same transaction as the state change, and marks them sent after EventBridge accepts them.
 - **Trusted proxy hops**: the number of reverse proxies whose `X-Forwarded-For` entry the ingest service believes; 0 ignores the header.
 
@@ -56,16 +56,15 @@ The domain language of proxyloom. Code, APIs, events, and docs use these terms w
 - **Product number**: the EMA identifier of a centrally authorised medicine, `EMEA/H/C/NNNNNN` (six digits, never all zeros). It is the natural key of a medicine, written `ema:<product number>`.
 - **Medicine record**: the normalized `medicine.record.v1` record of one EPAR page; its upsert emits `medicine.upserted.v1`.
 - **Source acknowledgement (acknowledgement)**: the structured `acknowledgement` (`source`, `licence`, `notice_url`, `credited_to`, each a fixed enum value) stored with every record and event, so a consumer can render the credit the Source's licence requires: the EMA legal notice for EMA, CC BY 4.0 for NRPZS.
-- **Host limit**: the rotator's rate for one host name. NRPZS and EMA have entries of their own in `hostRates`, and an `emaStartUrl` without one is an input error.
+- **Host limit (hostRates)**: the rotator's rate for one host name. NRPZS and EMA have entries of their own in `hostRates`, and an `emaStartUrl` without one is an input error.
 - **Detail type**: the EventBridge `detail-type` of an event. It always equals the CloudEvent `type` (for example `cz.espoem.proxyloom.medicine.upserted.v1`), and consumers match on it.
 
 - **Ground truth**: the official dataset a Source publishes (the NRPZS open-data CSV or the EMA medicines XLSX report), used as the reference for accuracy evaluation, never crawled as a web page.
-- **Accuracy evaluation**: the job that runs after a crawl, compares the normalized database with both Ground-truth files by natural key and publishes `accuracy.evaluated.v1`.
+- **Accuracy evaluation (accuracy_eval)**: the job that runs after a crawl, compares the normalized database with both Ground-truth files by natural key and publishes `accuracy.evaluated.v1`.
 - **Completeness**: the share of distinct Ground-truth keys present in the normalized database; `n/a` when the Ground truth has no keys.
 - **Field accuracy**: for one compared field, the share of matched records whose normalized values agree; `n/a` when no records matched. Whitespace, case, diacritics and dates follow explicit per-field rules (ADR 0007).
 - **Freshness**: the age distribution of `crawled_at` against the evaluation time, plus the share of records crawled inside the run window; buckets are disjoint and the share is `n/a` with no records.
 - **Run window**: the configurable interval ending at the evaluation time (default 15 minutes) used as the first Freshness bucket.
-- **n/a**: an explicit JSON `null` for a metric whose denominator is zero; never `NaN`, never `0.0` and never an
   absent key (`completeness` and `within_run_window_share` are required, nullable fields in accuracy.evaluated.v1).
 - **Ground-truth key**: the natural key of a Ground-truth row: IČO plus place-of-care ID for NRPZS, EMA product number for EMA. A duplicate keeps its first row and is counted separately.
 
@@ -73,10 +72,10 @@ The domain language of proxyloom. Code, APIs, events, and docs use these terms w
 - **Local profile (values-local)**: the chart values that add PostgreSQL, floci, Valkey, a tinyproxy upstream and the fixture site, with throwaway dev Secrets; the **smoke profile** layers a short crawl and smaller resources on it.
 - **Smoke**: `scripts/k8s-smoke.sh`: a unique kind cluster, the chart, one Actor Job and a check of the `provider.upserted` events, deleted on exit.
 - **Policy matrix**: the list of client/server/port pairs the NetworkPolicies admit under default-deny; `scripts/k8s-policy-check.ts` fails on any missing or extra flow.
-- **SQS worker**: `python -m proxyloom_normalizer.worker`, the normalizer's Lambda handler run in a poll loop outside Lambda.
-- **Root span**: the `crawl run` span the Actor starts; its trace id is what every later hop continues and what the run's `OUTPUT` reports as `traceId`.
+- **SQS worker (poll_once)**: `python -m proxyloom_normalizer.worker`, the normalizer's Lambda handler run in a poll loop outside Lambda.
+- **Root span (traceId)**: the `crawl run` span the Actor starts; its trace id is what every later hop continues and what the run's `OUTPUT` reports as `traceId`.
 - **Trace context**: the W3C `traceparent` carried on the ingest request header and, as a CloudEvents extension attribute, on `provider.record.ingested` and `provider.upserted`.
-- **Consumer span (SpanKind.CONSUMER)**: the `CONSUMER` span the normalizer opens for one SQS message, parented on the event's `traceparent`.
+- **Consumer span (CONSUMER)**: the `CONSUMER` span the normalizer opens for one SQS message, parented on the event's `traceparent`.
 
 ## AWS and Apify deploy
 
@@ -86,13 +85,12 @@ The domain language of proxyloom. Code, APIs, events, and docs use these terms w
 - **Bridge**: the optional rule that forwards `provider.upserted` events to a teleward event bus (`forwardBusArn`). A deployment never needs it.
 - **Ingest URL**: the Function URL of ingest-api. It has no AWS authentication; the service checks the bearer token.
 - **Probe queue**: the SQS queue that receives a copy of every `provider.upserted` event, so the deploy smoke can see the normalizer's result.
-- **Migration function**: the Lambda in the VPC that applies the SQL migrations, because the database has no route from the GitHub runner.
+- **Migration function (migrate)**: the Lambda in the VPC that applies the SQL migrations, because the database has no route from the GitHub runner.
 - **Platform bundle**: the directory `apify push` uploads (`tmp/actor-platform`), with the dependencies under `vendor/` because the Apify CLI never uploads `node_modules`.
 - **Teardown role**: `proxyloom-github-teardown`, the role the hourly workflow assumes. It deletes only resources tagged `project=proxyloom` or named `proxyloom-*`.
 
 ## Documentation and evidence
 
 - **Evidence**: the dated numbers of the README, each with the commands and the environment that produced it, kept as data in `docs/evidence/measurements.json` and rendered into the README by `scripts/evidence.ts`.
-- **Raw file**: a file a measurement command wrote (`crawl-raw.json`, `accuracy-raw.json`), committed as it was written so the README block can be re-derived and a hand-edited number is caught.
-- **Real run**: an evidence run in which the Actor crawled the live Sources and the evaluation compared the result with the official files. When a live Source is unreachable or refuses, the run is a **fixture run**: it is labelled `fixture` and states the failure; no unlabelled fixture number goes into the README.
-- **Coverage matrix**: the README table that names, for each technology, the files that use it, the tests that exercise it and the ADR that records the decision; `scripts/docs-index.spec.ts` matches its identifiers in code, never in comments.
+- **Raw file (crawlRaw)**: a file a measurement command wrote (`crawl-raw.json`, `accuracy-raw.json`), committed as it was written so the README block can be re-derived and a hand-edited number is caught.
+- **Real run (RawRun)**: an evidence run in which the Actor crawled the live Sources and the evaluation compared the result with the official files. When a live Source is unreachable or refuses, the run is a **fixture run**: it is labelled `fixture` and states the failure; no unlabelled fixture number goes into the README.

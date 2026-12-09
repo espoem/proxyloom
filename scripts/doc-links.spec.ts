@@ -15,15 +15,25 @@ import {
 
 const root = resolve(import.meta.dirname, '..');
 
-/** The fastest of three scans, so a busy machine does not fail a timing test. */
-const fastest = (input: string) =>
+/** The fastest of five runs of `scan`, so a busy machine does not fail a timing test. */
+const fastest = (scan: (input: string) => void, input: string) =>
 	Math.min(
-		...Array.from({ length: 3 }, () => {
+		...Array.from({ length: 5 }, () => {
 			const started = performance.now();
-			linkTargets(input);
+			scan(input);
 			return performance.now() - started;
 		}),
 	);
+/** How much longer `scan` takes for 4 times the input: about 4 when linear, about 16 when quadratic. */
+const growth = (scan: (input: string) => void, make: (size: number) => string, small = 25_000) =>
+	fastest(scan, make(small * 4)) / fastest(scan, make(small));
+/** `linkTargets` plus a moderate quadratic cost: one pass over half the input for each character. */
+function withQuadraticCost(input: string): void {
+	linkTargets(input);
+	let sink = 0;
+	for (let i = 0; i < input.length; i += 1) for (let j = 0; j < input.length / 2; j += 1) sink += j;
+	if (sink < 0) throw new Error('unreachable');
+}
 
 describe('linkTargets', () => {
 	it('finds inline links, images, reference definitions and autolinks', () => {
@@ -36,13 +46,17 @@ describe('linkTargets', () => {
 	});
 
 	it('costs linear time: 4 times the unbalanced brackets take well under 16 times as long', () => {
-		// A quadratic scan would take 16 times as long for 4 times the input; a linear one 4 times. There is no wall-clock
-		// floor: the small input is measured at 5 ms at least, so timer noise cannot make the ratio large.
-		const small = Math.max(fastest('['.repeat(25_000)), 5);
-		expect(fastest('['.repeat(100_000)) / small).toBeLessThan(10);
-		const links = Math.max(fastest('(a)'.repeat(4_000)), 5);
-		expect(fastest('(a)'.repeat(16_000)) / links).toBeLessThan(10);
-	});
+		// No wall-clock bound: only the growth. Linear is about 4 and the limit is 7, so a scan that gains a quadratic
+		// part (see the next test) fails it.
+		expect(growth(linkTargets, (size) => '['.repeat(size))).toBeLessThan(7);
+		expect(growth(linkTargets, (size) => '[a](b '.repeat(size / 6))).toBeLessThan(7);
+	}, 60_000);
+
+	it('would notice a quadratic slowdown: the same check fails for a scan that has one', () => {
+		// The quadratic part is what the check can see once it costs about as much as the parse itself; here it costs
+		// several times more (a smaller input and a heavy pass), so the ratio is near 16 on any machine.
+		expect(growth(withQuadraticCost, (size) => '['.repeat(size), 10_000)).toBeGreaterThan(7);
+	}, 60_000);
 });
 
 describe('headingAnchors', () => {

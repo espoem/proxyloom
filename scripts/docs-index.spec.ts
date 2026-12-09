@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { codeOf, hashCommentsRemoved, typescriptCode } from './code-text.ts';
+import { hasToken, lineTokens, tokensOf, typescriptTokens, type CodeTokens, type Needle } from './code-tokens.ts';
 import { gitFiles, linkTargets } from './doc-links.ts';
 
 const root = resolve(import.meta.dirname, '..');
@@ -28,79 +28,76 @@ function tableRows(text: string, firstHeader: string): string[][] {
 
 /**
  * What each matrix row has to show, so the table cannot cite a file or an ADR that is not about the technology.
- * Every `where` identifier must occur in the code (comments, docstrings and prose removed) of at least one linked source
- * file, and every `proof` identifier in at least one linked test; `adr` must occur in the text of every linked ADR (a
- * row with no ADR says "none" and has no `adr`).
+ * Every `where` needle must be a token of the code (identifiers and module specifiers of TypeScript and Python, never a
+ * string literal or a comment) of at least one linked source file, and every `proof` needle a token of at least one
+ * linked test; a string is an exact token, a pattern is tried on each token. In YAML, Dockerfiles, shell and JSON a
+ * token is a line. `adr` must occur in the text of every linked ADR (a row with no ADR says "none" and has no `adr`).
  */
 interface Rule {
-	where: RegExp[];
-	proof: RegExp[];
+	where: Needle[];
+	proof: Needle[];
 	adr?: RegExp;
 }
 const COVERAGE: Record<string, Rule> = {
-	FastAPI: { where: [/\bFastAPI\b/], proof: [/\bTestClient\b/], adr: /FastAPI/ },
-	Pydantic: { where: [/\bBaseModel\b/], proof: [/\bValidationError\b/], adr: /Pydantic/ },
+	FastAPI: { where: ['FastAPI'], proof: ['TestClient'], adr: /FastAPI/ },
+	Pydantic: { where: ['BaseModel'], proof: ['ValidationError'], adr: /Pydantic/ },
 	'Apify Actor': {
-		where: [/\bActor\.init\b/, /\bapify\/actor-node\b/],
-		proof: [/\brunActor\b/, /\bverdict\b/],
+		where: ['Actor', 'apify', /^FROM .*apify\/actor-node/],
+		proof: ['runActor', 'verdict'],
 		adr: /Apify/,
 	},
-	Crawlee: { where: [/\bCheerioCrawler\b/], proof: [/\bcrawlSource\b/], adr: /Crawlee/ },
+	Crawlee: { where: ['CheerioCrawler'], proof: ['crawlSource'], adr: /Crawlee/ },
 	'Rotating HTTP proxy': {
-		where: [/\bcomputeGcraParameters\b/, /\bcreateRotatorProxyServer\b/],
-		proof: [/\bcreateRotatorProxyServer\b/, /\bInMemoryRateLimitStore\b/],
+		where: ['computeGcraParameters', 'createRotatorProxyServer'],
+		proof: ['createRotatorProxyServer', 'InMemoryRateLimitStore'],
 		adr: /GCRA/,
 	},
-	'Event-driven': { where: [/\bput_events_checked\b/], proof: [/\b_consume\b|\bput_events_checked\b/], adr: /outbox/i },
+	'Event-driven': {
+		where: ['put_events_checked', 'drain_outbox'],
+		proof: ['_consume', 'put_events_checked'],
+		adr: /outbox/i,
+	},
 	OpenTelemetry: {
-		where: [/\bTracerProvider\b|\bstartNodeSdk\b/],
-		proof: [/\bstartActorTelemetry\b|\bbuild_tracer_provider\b/],
+		where: ['TracerProvider', 'startNodeSdk'],
+		proof: ['startActorTelemetry', 'build_tracer_provider'],
 		adr: /OpenTelemetry/,
 	},
 	'AWS Lambda': {
-		where: [/\bdef handler\b|\bDockerImageFunction\b/],
-		proof: [/\bAWS::Lambda::Function\b|\bhandler\.parse_message\b/],
+		where: ['handler', 'DockerImageFunction'],
+		proof: ['parse_message', 'resourceCountIs'],
 		adr: /Lambda/,
 	},
-	'AWS CDK': {
-		where: [/\bextends Stack\b/, /\bnew App\b/],
-		proof: [/\bTemplate\.fromStack\b/],
-		adr: /CDK/,
-	},
+	'AWS CDK': { where: ['Stack', 'App'], proof: ['Template', 'fromStack'], adr: /CDK/ },
 	'EventBridge bridge': {
-		where: [/\bnew targets\.EventBus\b/],
-		proof: [/\bforwardBusArn\b/],
+		where: ['forwardBusArn', 'targets', 'EventBus'],
+		proof: ['forwardBusArn', 'rulesOf'],
 		adr: /forwardBusArn/,
 	},
 	'Python normalizer': {
-		where: [/\bdef upsert_provider\b/, /\bdef poll_once\b/],
-		proof: [/\bpoll_once\b/, /\b_consume\b/],
+		where: ['upsert_provider', 'poll_once'],
+		proof: ['poll_once', 'drain_outbox'],
 		adr: /normalizer/i,
 	},
 	'Contracts package': {
-		where: [/\bclass ProviderUpsertedEvent\b/, /\bproviderUpsertedV1Schema\b/],
-		proof: [/\bDraft202012Validator\b/, /\bproviderUpsertedV1Schema\b/],
+		where: ['ProviderUpsertedEvent', 'providerUpsertedV1Schema'],
+		proof: ['Draft202012Validator', 'providerUpsertedV1Schema'],
 		adr: /contracts/i,
 	},
-	'zod/mini': {
-		where: [/from 'zod\/mini'/],
-		proof: [/\bparseActorInput\b/],
-		adr: /zod\/mini/,
-	},
+	'zod/mini': { where: ['zod/mini'], proof: ['parseActorInput'], adr: /zod\/mini/ },
 	Kubernetes: {
-		where: [/^kind: Deployment\b/m, /^kind: Service\b/m, /^kind: NetworkPolicy\b/m],
-		proof: [/\bNetworkPolicy\b/, /\bkind create cluster\b/],
+		where: [/^kind: Deployment\b/, /^kind: Service\b/, /^kind: NetworkPolicy\b/],
+		proof: ['checkPolicies', /\bkind create cluster\b/],
 		adr: /Kubernetes/,
 	},
 	Containers: {
-		where: [/^FROM /m, /^services:/m],
-		proof: [/\brun --rm\b|'Dockerfile'/],
+		where: [/^FROM /, /^services:/],
+		proof: [/\brun --rm\b/],
 		adr: /image/i,
 	},
 	Monorepo: {
-		where: [/\bnamedInputs\b/, /^packages:/m, /\[tool\.uv\.workspace\]/],
+		where: [/"namedInputs"/, /^\s+- apps\/\*$/, /^\[tool\.uv\.workspace\]$/],
 		// Tests that import across workspace packages: the TypeScript package name and the Python one.
-		proof: [/@espoem\/proxyloom-contracts/, /\bfrom proxyloom_contracts import\b/],
+		proof: ['@espoem/proxyloom-contracts', /^proxyloom_contracts\b/],
 		adr: /Nx/,
 	},
 };
@@ -111,6 +108,28 @@ const isTest = (path: string) =>
 	/(?:\.spec\.ts|\.test\.ts|(?:^|\/)[a-z0-9-]*(?:check|smoke|validate|probe)[a-z0-9-]*\.sh|(?:^|\/)test_[a-z0-9_]+\.py|^\.github\/workflows\/ci\.yml)$/.test(
 		path,
 	);
+
+/** What is missing from a row, given the tokens of the files it links. */
+function coverageProblems(
+	technology: string,
+	wanted: Rule,
+	where: string[],
+	proof: string[],
+	tokens: Record<string, CodeTokens>,
+): string[] {
+	const problems: string[] = [];
+	for (const needle of wanted.where) {
+		if (!where.some((href) => hasToken(tokens[href]!, needle)))
+			problems.push(`${technology}: no linked file has ${needle}`);
+	}
+	for (const href of proof) if (!isTest(href)) problems.push(`${technology}: ${href} is not a test`);
+	const tests = proof.filter((href) => isTest(href) && !href.startsWith('.github/'));
+	for (const needle of wanted.proof) {
+		if (!tests.some((href) => hasToken(tokens[href]!, needle)))
+			problems.push(`${technology}: no linked test has ${needle}`);
+	}
+	return problems;
+}
 
 describe('the README coverage matrix', () => {
 	const rows = tableRows(read('README.md'), 'Technology');
@@ -154,27 +173,38 @@ describe('the README coverage matrix', () => {
 	});
 
 	it('links source files that use the technology and tests that exist and exercise it, matched in code only', () => {
-		const problems: string[] = [];
-		const linked = rows.map(([technology, where, proof]) => ({
-			technology: technology!,
-			where: linkTargets(where!),
-			proof: linkTargets(proof!),
-		}));
-		const code = codeOf(root, [...new Set(linked.flatMap((row) => [...row.where, ...row.proof]))]);
-		for (const { technology, where, proof } of linked) {
-			const wanted = rule(technology)!;
-			for (const pattern of wanted.where) {
-				if (!where.some((href) => pattern.test(code[href]!)))
-					problems.push(`${technology}: no linked file has ${pattern}`);
-			}
-			for (const href of proof) if (!isTest(href)) problems.push(`${technology}: ${href} is not a test`);
-			const tests = proof.filter((href) => isTest(href) && !href.startsWith('.github/'));
-			for (const pattern of wanted.proof) {
-				if (!tests.some((href) => pattern.test(code[href]!)))
-					problems.push(`${technology}: no linked test has ${pattern}`);
-			}
-		}
+		const tokens = tokensOf(root, [
+			...new Set(rows.flatMap(([, where, proof]) => [...linkTargets(where!), ...linkTargets(proof!)])),
+		]);
+		const problems = rows.flatMap(([technology, where, proof]) =>
+			coverageProblems(technology!, rule(technology!)!, linkTargets(where!), linkTargets(proof!), tokens),
+		);
 		expect(problems).toEqual([]);
+	});
+
+	// The mutation a refactor makes without noticing: the technology is gone and a constant, a message or a comment is left.
+	describe.each(Object.keys(COVERAGE))('%s', (name) => {
+		const row = rows.find(([technology]) => technology!.startsWith(name))!;
+		const where = linkTargets(row[1]!);
+		const proof = linkTargets(row[2]!);
+		const real = tokensOf(root, [...where, ...proof]);
+		const wanted = COVERAGE[name]!;
+		const needles = [...wanted.where, ...wanted.proof].map(String);
+		const gutted = (replacement: CodeTokens): Record<string, CodeTokens> =>
+			Object.fromEntries(Object.keys(real).map((href) => [href, replacement]));
+
+		it('fails when every linked file is reduced to a string that names it', () => {
+			const literals: CodeTokens = { code: [], literals: needles };
+			expect(coverageProblems(name, wanted, where, proof, gutted(literals))).not.toEqual([]);
+		});
+
+		it('fails when every linked file is reduced to a comment (no tokens)', () => {
+			expect(coverageProblems(name, wanted, where, proof, gutted({ code: [], literals: [] }))).not.toEqual([]);
+		});
+
+		it('passes on the real files', () => {
+			expect(coverageProblems(name, wanted, where, proof, real)).toEqual([]);
+		});
 	});
 
 	it('sends every other technology of the spec to the teleward repository and claims no file for them', () => {
@@ -224,38 +254,46 @@ describe('the README coverage matrix', () => {
 });
 
 describe('the code a guard reads', () => {
-	const dir = mkdtempSync(join(tmpdir(), 'code-text-'));
+	const dir = mkdtempSync(join(tmpdir(), 'code-tokens-'));
 	mkdirSync(join(dir, 'scripts'));
 	writeFileSync(join(dir, 'scripts', 'py_code_text.py'), read('scripts/py_code_text.py'));
 	const write = (name: string, text: string) => {
 		writeFileSync(join(dir, name), text);
-		return codeOf(dir, [name])[name]!;
+		return tokensOf(dir, [name])[name]!;
 	};
 
-	it('drops a TypeScript comment but keeps the code and a string that looks like a comment', () => {
-		const code = typescriptCode('a.ts', "// GCRA here\n/* Foo */ const url = 'https://x'; // tail Bar\n");
-		expect(code).toContain("'https://x'");
-		expect(code).not.toMatch(/GCRA|Foo|Bar/);
+	it('keeps TypeScript identifiers and module specifiers, and sets string literals and comments apart', () => {
+		const tokens = typescriptTokens(
+			'a.ts',
+			"import { Actor } from 'apify';\n// GCRA here\n/* Foo */ const url = 'https://x'; // tail Bar\nconst note = `Zed`;\n",
+		);
+		expect(tokens.code).toEqual(expect.arrayContaining(['Actor', 'apify', 'url', 'note']));
+		expect(tokens.literals).toEqual(['https://x', 'Zed']);
+		expect([...tokens.code, ...tokens.literals].join(' ')).not.toMatch(/GCRA|Foo|Bar/);
 	});
 
-	it('drops a Python comment and a docstring but keeps the code', () => {
-		const code = write(
+	it('keeps Python names and sets string constants apart; comments and docstrings are gone', () => {
+		const tokens = write(
 			'a.py',
-			'"""FastAPI module."""\n\n# FastAPI comment\n\ndef handler():\n\t"""FastAPI docstring."""\n\treturn TestClient\n',
+			'"""FastAPI module."""\n\n# FastAPI comment\nfrom fastapi import FastAPI as App\n\ndef handler():\n\t"""FastAPI docstring."""\n\tNOTE = "TestClient"\n\treturn client.TestClient2\n',
 		);
-		expect(code).toContain('TestClient');
-		expect(code).not.toContain('FastAPI');
+		expect(tokens.code).toEqual(
+			expect.arrayContaining(['fastapi', 'FastAPI', 'App', 'handler', 'NOTE', 'TestClient2']),
+		);
+		expect(tokens.code).not.toContain('TestClient');
+		expect(tokens.literals).toEqual(['TestClient']);
+		expect([...tokens.code, ...tokens.literals].join(' ')).not.toContain('docstring');
 	});
 
-	it('drops full-line hash comments of YAML, Dockerfiles and shell', () => {
-		expect(hashCommentsRemoved('# NetworkPolicy\nkind: Service\n  # NetworkPolicy\n')).toBe('kind: Service\n');
+	it('drops hash comments of YAML, Dockerfiles and shell, but not a # inside a word', () => {
+		expect(
+			lineTokens('a.yaml', '# NetworkPolicy\nkind: Service\n  # NetworkPolicy\nurl: http://x/#frag # tail\n').code,
+		).toEqual(['kind: Service', 'url: http://x/#frag']);
 	});
 
-	it('does not satisfy a rule from a comment', () => {
-		expect(COVERAGE['FastAPI']!.where[0]!.test(write('b.py', '# FastAPI\nx = 1\n'))).toBe(false);
-		expect(COVERAGE['FastAPI']!.where[0]!.test(write('c.py', 'from fastapi import FastAPI\napp = FastAPI()\n'))).toBe(
-			true,
-		);
+	it('does not satisfy a rule from a comment or a string', () => {
+		expect(hasToken(write('b.py', '# FastAPI\nx = "FastAPI"\n'), 'FastAPI')).toBe(false);
+		expect(hasToken(write('c.py', 'from fastapi import FastAPI\napp = FastAPI()\n'), 'FastAPI')).toBe(true);
 	});
 });
 
@@ -278,6 +316,12 @@ describe('the ADR index', () => {
 	});
 });
 
+/** A test, a fixture or a seam: its words are not names in the source. */
+const isTestFile = (file: string) =>
+	/\.(?:spec|test)\.[cm]?tsx?$|(?:^|\/)tests?\/|(?:^|\/)test_[^/]+\.py$|(?:^|\/)conftest\.py$|\.seam\.|\/fixtures?\//.test(
+		file,
+	);
+
 /** Lower case with every separator removed, so `Natural key`, `natural_key` and `naturalKey` agree. */
 const squash = (text: string) => text.toLowerCase().replaceAll(/[^\p{L}\p{N}]/gu, '');
 
@@ -293,25 +337,26 @@ describe('the glossary', () => {
 		expect(glossary).not.toMatch(/^## .*\b(?:ticket|slice) \d+/im);
 	});
 
-	// Code and configuration with the comments removed: where a term has to live. A document that repeats the glossary
-	// does not keep a dead term alive.
+	// The names of the source files: identifiers and module specifiers of TypeScript and Python, and the lines of other
+	// source and configuration (comments removed). Not tests, not JSON data, not string literals, not documents: a term
+	// that only a test title, a message or a note spells is not a name in the code.
 	const tracked = gitFiles(root).filter(
 		(file) =>
-			// This file lists the terms of its own negative control, so it cannot count as a use.
-			file !== 'GLOSSARY.md' &&
-			file !== 'scripts/docs-index.spec.ts' &&
+			/\.(?:ts|tsx|py|sql|ya?ml|sh|toml)$|(?:^|\/)Dockerfile[^/]*$/.test(file) &&
+			!isTestFile(file) &&
 			!/^(?:\.agents|\.claude|\.codex)\//.test(file) &&
 			!/lock/.test(file),
 	);
-	const code = codeOf(
-		root,
-		tracked.filter((file) => /\.(?:ts|tsx|py|sql|ya?ml|json|json5|sh|toml)$|(?:^|\/)Dockerfile[^/]*$/.test(file)),
+	const names = new Set(
+		Object.values(tokensOf(root, tracked))
+			.flatMap((tokens) => tokens.code)
+			.map(squash),
 	);
-	const text = Object.values(code).join('\n');
-	const haystack = squash(text);
+	const nameList = [...names];
+	const usedAsName = (variant: string) => nameList.some((name) => name.includes(variant));
 
 	/**
-	 * The terms that no code, configuration or document uses. A term is known by its name or by the abbreviation in
+	 * The terms that no source file uses as a name. A term is known by its name or by the abbreviation in
 	 * brackets (`Dead-letter queue (DLQ)`). A variant under 3 characters (`n`, `a` of `n/a`) would match any text, so a
 	 * term with none left must occur as written.
 	 */
@@ -322,18 +367,19 @@ describe('the glossary', () => {
 				.split('/')
 				.map(squash)
 				.filter((variant) => variant.length >= 3);
-			if (variants.length === 0) return !text.toLowerCase().includes(term.toLowerCase());
-			return !variants.some((variant) => haystack.includes(variant));
+			if (variants.length === 0) return !nameList.some((name) => name === squash(term));
+			return !variants.some(usedAsName);
 		});
 
 	it('has no dead term: each is a name in code or configuration, not only a word in a document', () => {
 		expect(deadTerms(terms)).toEqual([]);
 	});
 
-	it('reports a term that nothing uses, and one that is only a short word', () => {
+	it('reports a term that no name spells, and a short word that is no name', () => {
 		expect(deadTerms(['Zorblax frobnication', 'Natural key', 'Qzx (Wvj)', 'n/a', 'zz/yy'])).toEqual([
 			'Zorblax frobnication',
 			'Qzx (Wvj)',
+			'n/a',
 			'zz/yy',
 		]);
 	});

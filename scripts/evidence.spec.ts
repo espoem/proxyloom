@@ -12,6 +12,7 @@ import {
 	EVAL_COMMAND,
 	SETUP,
 	checkRun,
+	realRunProblems,
 	lastValidEvent,
 	readRaw,
 	readmeBlock,
@@ -179,18 +180,18 @@ describe('lastValidEvent', () => {
 	const line = JSON.stringify(event);
 
 	it('takes the last line that is a valid event, so a partial final write does not hide the result before it', () => {
-		expect(lastValidEvent(`${line}\n{"data": trunc\n`)).toEqual(event);
+		expect(lastValidEvent(`${line}\n{"data": trunc\n`)).toEqual(line);
 	});
 
 	it('skips a last line the schema refuses, such as a share beyond what a float holds', () => {
 		const refused = structuredClone(event);
 		refused.data.sources.nrpzs.completeness = 2;
-		expect(lastValidEvent(`${line}\n${JSON.stringify(refused)}\n`)).toEqual(event);
-		expect(lastValidEvent(`${line}\n${JSON.stringify(event).replace('0.5,', '1e999,')}\n`)).toEqual(event);
+		expect(lastValidEvent(`${line}\n${JSON.stringify(refused)}\n`)).toEqual(line);
+		expect(lastValidEvent(`${line}\n${JSON.stringify(event).replace('0.5,', '1e999,')}\n`)).toEqual(line);
 	});
 
 	it('skips blank lines and fails when no line is valid', () => {
-		expect(lastValidEvent(`\n${line}\n\n`)).toEqual(event);
+		expect(lastValidEvent(`\n${line}\n\n`)).toEqual(line);
 		expect(() => lastValidEvent('\n{"a": trunc\n{"a":1}\n')).toThrow(/no valid/);
 	});
 });
@@ -255,6 +256,41 @@ describe('checkRun: a ratio must agree with its counts', () => {
 	});
 });
 
+describe('checkRun: the two raw files tell one story', () => {
+	const full = structuredClone(event);
+	Object.assign(full.data.sources.nrpzs, { matched_keys: 41_190, missing_keys: 0, completeness: 1 });
+	Object.assign(full.data.sources.nrpzs.freshness, freshness(41_190, 41_190));
+	for (const name of Object.keys(full.data.sources.nrpzs.field_accuracy))
+		full.data.sources.nrpzs.field_accuracy[name] = 1;
+
+	it('refuses an event that matches more records than the crawl pushed, though its ratios agree with its own counts', () => {
+		const problems = checkRun(run, { crawl, event: full });
+		expect(problems).toContainEqual(expect.stringMatching(/nrpzs matched 41190 keys but the crawl pushed 2/));
+		expect(problems).toContainEqual(
+			expect.stringMatching(/nrpzs has 41190 records in the run window but the crawl pushed 2/),
+		);
+	});
+
+	it('refuses a real run whose OUTPUT crawled nothing or only one Source', () => {
+		expect(realRunProblems({ ...crawl, requestsSucceeded: 0, requestsFailed: 0 }, 'crawl.json')).toEqual([
+			'crawl.json: NRPZS made no request',
+		]);
+		expect(realRunProblems({ ...crawl, ema: undefined }, 'crawl.json')).toEqual([
+			'crawl.json: the OUTPUT has no EMA block',
+		]);
+		expect(
+			realRunProblems({ ...crawl, ema: { ...crawl.ema!, requestsSucceeded: 0, requestsFailed: 0 } }, 'crawl.json'),
+		).toEqual(['crawl.json: EMA made no request']);
+		expect(realRunProblems(crawl, 'crawl.json')).toEqual([]);
+	});
+
+	it('applies the real-run rule to the data entry, and not to a fixture run', () => {
+		const noEma = { crawl: { ...crawl, ema: undefined }, event };
+		expect(checkRun(run, noEma)).toContainEqual(expect.stringMatching(/no EMA block/));
+		expect(checkRun({ ...run, kind: 'fixture', failure: 'down' }, noEma)).toEqual([]);
+	});
+});
+
 describe('checkRun: records pushed must reach the evaluated database', () => {
 	it('refuses a crawl that pushed records into an empty database', () => {
 		const problems = checkRun(run, {
@@ -273,7 +309,15 @@ describe('checkRun: records pushed must reach the evaluated database', () => {
 	});
 
 	it('accepts a crawl that pushed nothing into an empty database, as the committed run did', () => {
-		expect(checkRun(run, { crawl: { ...crawl, recordsPushed: 0, ema: undefined }, event })).toEqual([]);
+		const empty = structuredClone(event);
+		Object.assign(empty.data.sources.nrpzs, {
+			matched_keys: 0,
+			missing_keys: 41_190,
+			completeness: 0,
+			field_accuracy: { name: null },
+			freshness: freshness(0, 0),
+		});
+		expect(checkRun(run, { crawl: { ...crawl, recordsPushed: 0 }, event: empty })).toEqual([]);
 	});
 });
 

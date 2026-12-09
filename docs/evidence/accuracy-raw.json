@@ -21,7 +21,7 @@
 				"extra_keys": 0,
 				"duplicate_ground_truth_keys": 0,
 				"duplicate_stored_keys": 0,
-				"completeness": 0,
+				"completeness": 0.0,
 				"rejected_truth_rows": 9,
 				"field_accuracy": {
 					"name": null,
@@ -48,7 +48,7 @@
 				"extra_keys": 0,
 				"duplicate_ground_truth_keys": 0,
 				"duplicate_stored_keys": 0,
-				"completeness": 0,
+				"completeness": 0.0,
 				"rejected_truth_rows": 524,
 				"field_accuracy": {
 					"name": null,

@@ -6,7 +6,7 @@
 // "Refresh the evidence".
 //
 //   node scripts/evidence.ts record <real|fixture> --crawl <OUTPUT file> --event <jsonl file> --note N [--failure F]
-//                                                 copy the raw files (every field kept) into docs/evidence and replace the run in the data
+//                                                 copy the raw files byte for byte into docs/evidence and replace the run in the data
 //   node scripts/evidence.ts render               rewrite the README block
 //   node scripts/evidence.ts check                exit 1 when the README block is stale or the raw files disagree with the data
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -257,14 +257,13 @@ export function readmeBlock(readme: string): string {
 }
 
 /**
- * The last line of a JSONL file that parses as an `accuracy.evaluated.v1` event: a partial final write or a line the
- * schema refuses must not hide the valid result before it, the rule of the Python renderer this script replaced.
+ * The last line of a JSONL file that parses as an `accuracy.evaluated.v1` event, as written: a partial final write or a
+ * line the schema refuses must not hide the valid result before it, the rule of the Python renderer this script replaced.
  */
-export function lastValidEvent(jsonl: string): unknown {
+export function lastValidEvent(jsonl: string): string {
 	for (const line of jsonl.split('\n').toReversed()) {
 		try {
-			const parsed = JSON.parse(line) as unknown;
-			if (z.safeParse(AccuracyEvent, parsed).success) return parsed;
+			if (z.safeParse(AccuracyEvent, JSON.parse(line) as unknown).success) return line;
 		} catch {
 			continue;
 		}
@@ -306,6 +305,18 @@ function checkMetrics(source: string, metric: AccuracyEvent['data']['sources']['
 	return problems;
 }
 
+/**
+ * What a real run must show of the crawl: the OUTPUT names both Sources and each made a request. A run that crawled
+ * nothing, or only one Source, is not a "real run against the live NRPZS and EMA sites".
+ */
+export function realRunProblems(crawl: CrawlOutput, file: string): string[] {
+	const problems: string[] = [];
+	if (crawl.requestsSucceeded + crawl.requestsFailed === 0) problems.push(`${file}: NRPZS made no request`);
+	if (crawl.ema === undefined) problems.push(`${file}: the OUTPUT has no EMA block`);
+	else if (crawl.ema.requestsSucceeded + crawl.ema.requestsFailed === 0) problems.push(`${file}: EMA made no request`);
+	return problems;
+}
+
 /** The consistency a run must keep between its data entry and its raw files. */
 export function checkRun(run: Run, raw: RawRun): string[] {
 	const problems: string[] = [];
@@ -315,13 +326,27 @@ export function checkRun(run: Run, raw: RawRun): string[] {
 	for (const source of ['nrpzs', 'ema'] as const) {
 		problems.push(...checkMetrics(source, raw.event.data.sources[source], run.eventRaw));
 	}
-	// Records the Actor pushed must be in the database the evaluation read, or the run skipped the ingest leg.
+	// The two files must tell one story. Records the Actor pushed must be in the database the evaluation read, or the run
+	// skipped the ingest leg; and the evaluation cannot match or date more records than the crawl pushed into a database
+	// that started empty (the runbook starts it so), which also bounds the completeness by the crawl counts.
 	const pushed = { nrpzs: raw.crawl.recordsPushed, ema: raw.crawl.ema?.recordsPushed ?? 0 };
 	for (const source of ['nrpzs', 'ema'] as const) {
-		if (pushed[source] > 0 && raw.event.data.sources[source].freshness.records === 0) {
+		const metric = raw.event.data.sources[source];
+		if (pushed[source] > 0 && metric.freshness.records === 0) {
 			problems.push(`${run.crawlRaw}: ${source} records were pushed but the evaluated database holds none`);
 		}
+		if (metric.matched_keys > pushed[source]) {
+			problems.push(
+				`${run.eventRaw}: ${source} matched ${metric.matched_keys} keys but the crawl pushed ${pushed[source]} records`,
+			);
+		}
+		if (metric.freshness.within_run_window > pushed[source]) {
+			problems.push(
+				`${run.eventRaw}: ${source} has ${metric.freshness.within_run_window} records in the run window but the crawl pushed ${pushed[source]}`,
+			);
+		}
 	}
+	if (run.kind === 'real') problems.push(...realRunProblems(raw.crawl, run.crawlRaw));
 	return problems;
 }
 
@@ -351,11 +376,16 @@ function render() {
 function record(kind: 'real' | 'fixture', values: ReturnType<typeof parseCli>['values']) {
 	const { crawl, event, note, failure } = values;
 	if (!crawl || !event || !note) throw new Error('record needs --crawl, --event and --note');
-	// The event file is the emitted JSONL; the raw file keeps the one event that was read, as pretty JSON.
-	const emitted = lastValidEvent(readFileSync(event, 'utf8'));
-	const parsed = z.parse(AccuracyEvent, emitted);
-	// Loose: the file keeps every field the Actor wrote, `skippedByRobots` included.
-	const crawlOutput = z.parse(CrawlOutput, JSON.parse(readFileSync(crawl, 'utf8')) as unknown);
+	// Both raw files are copied as they were written, after they validate: the OUTPUT as a whole file (every field kept),
+	// the event as the one JSONL line that was read.
+	const eventLine = lastValidEvent(readFileSync(event, 'utf8'));
+	const parsed = z.parse(AccuracyEvent, JSON.parse(eventLine) as unknown);
+	const crawlText = readFileSync(crawl, 'utf8');
+	const crawlOutput = z.parse(CrawlOutput, JSON.parse(crawlText) as unknown);
+	if (kind === 'real') {
+		const problems = realRunProblems(crawlOutput, crawl);
+		if (problems.length > 0) throw new Error(`${problems.join('; ')}. A real run crawled both live Sources`);
+	}
 	const accuracy = z.parse(Measurements, {
 		accuracy: {
 			kind,
@@ -371,8 +401,8 @@ function record(kind: 'real' | 'fixture', values: ReturnType<typeof parseCli>['v
 		},
 	});
 	mkdirSync(join(root, 'docs/evidence'), { recursive: true });
-	writeFileSync(join(root, CRAWL_RAW), `${JSON.stringify(crawlOutput, null, '\t')}\n`);
-	writeFileSync(join(root, EVENT_RAW), `${JSON.stringify(emitted, null, '\t')}\n`);
+	writeFileSync(join(root, CRAWL_RAW), crawlText);
+	writeFileSync(join(root, EVENT_RAW), `${eventLine}\n`);
 	writeFileSync(join(root, MEASUREMENTS), `${JSON.stringify(accuracy, null, '\t')}\n`);
 	console.log(`recorded the ${kind} run of ${accuracy.accuracy.measuredOn} in ${MEASUREMENTS}`);
 }
@@ -412,4 +442,11 @@ function main(argv: string[]) {
 	}
 }
 
-if (process.argv[1]?.endsWith('evidence.ts')) main(process.argv.slice(2));
+if (process.argv[1]?.endsWith('evidence.ts')) {
+	try {
+		main(process.argv.slice(2));
+	} catch (error) {
+		console.error(error instanceof Error ? error.message : String(error));
+		process.exitCode = 1;
+	}
+}
