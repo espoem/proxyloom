@@ -7,6 +7,8 @@
 		"recordsPushed": 0,
 		"recordsInvalid": 0,
 		"requestsSucceeded": 1,
-		"requestsFailed": 0
-	}
+		"requestsFailed": 0,
+		"skippedByRobots": []
+	},
+	"skippedByRobots": []
 }

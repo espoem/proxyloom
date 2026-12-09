@@ -24,14 +24,12 @@ The domain language of proxyloom. Code, APIs, events, and docs use these terms w
 - **Destination policy**: the rotator's SSRF guard that refuses HTTP and `CONNECT` targets in loopback, link-local (`169.254.0.0/16`, `fe80::/10`, including cloud metadata), and unspecified address ranges with `403 application/problem+json` unless `ROTATOR_ALLOW_PRIVATE_TARGETS=true`.
 - **Resolved addresses**: the addresses a target name resolves to, each checked by the destination policy (`checkResolvedAddresses`); the rotator resolves once and connects to the checked address so DNS rebinding cannot swap it.
 - **Generation token**: the circuit breaker's state-epoch number returned by `acquire` and required by `recordSuccess`, `recordFailure` and `releaseProbe`, so a stale result from an earlier state is ignored.
-- **Host bucket**: the GCRA state kept per target host, shared across all ports of that host.
 - **Actor**: the Apify program in `apps/actor` that crawls a Source and pushes records to its dataset; it runs locally with `apify run` and on the Apify platform from the same code.
 - **Dataset**: the Apify (and Crawlee) append-only store where the Actor pushes one item per valid record; locally `storage/datasets/default`.
 - **NRPZS**: the Czech national register of healthcare providers (`Národní registr poskytovatelů zdravotních služeb`, ÚZIS ČR), the primary Source, published under CC BY 4.0.
 - **Fixture site**: the static look-alike of the NRPZS list and detail pages in `apps/actor/fixtures`, served on loopback or the compose network so crawls and tests never touch the real Source.
-- **robots.txt exclusion**: a URL the Source's `robots.txt` disallows for the crawler; Crawlee skips it before any request and the Actor reports it in `skippedByRobots`.
-- **In-process rotator**: the rotator started inside the Actor process on loopback and an ephemeral port, used identically locally and on Apify (ADR 4).
-- **tinyproxy pool**: the two tinyproxy containers in `compose.yaml` that serve as the Upstream pool for local runs.
+- **robots.txt exclusion (skippedByRobots)**: a URL the Source's `robots.txt` disallows for the crawler; Crawlee skips it before any request and the Actor reports it in `skippedByRobots`.
+- **In-process rotator (createRotatorProxyServer)**: the rotator started inside the Actor process on loopback and an ephemeral port, used identically locally and on Apify (ADR 4).
 - **Record validator**: the Ajv `Ajv2020` check of each scraped record against `provider.record.v1` from `@espoem/proxyloom-contracts`, plus the IČO checksum and control-character rules the generated schema lacks; invalid records are counted and logged by path and rule, never by value.
 - **release-please**: the tool that opens release pull requests, versions the product, and creates tags and GitHub Releases from Conventional Commits.
 - **Renovate**: the self-hosted dependency update bot that proposes upgrades through pull requests.
@@ -57,7 +55,7 @@ The domain language of proxyloom. Code, APIs, events, and docs use these terms w
 - **EPAR**: the European public assessment report page of one centrally authorised medicine on the EMA site, the page the Actor turns into one medicine record.
 - **Product number**: the EMA identifier of a centrally authorised medicine, `EMEA/H/C/NNNNNN` (six digits, never all zeros). It is the natural key of a medicine, written `ema:<product number>`.
 - **Medicine record**: the normalized `medicine.record.v1` record of one EPAR page; its upsert emits `medicine.upserted.v1`.
-- **Source acknowledgement**: the structured `acknowledgement` (`source`, `licence`, `notice_url`, `credited_to`, each a fixed enum value) stored with every record and event, so a consumer can render the credit the Source's licence requires: the EMA legal notice for EMA, CC BY 4.0 for NRPZS.
+- **Source acknowledgement (acknowledgement)**: the structured `acknowledgement` (`source`, `licence`, `notice_url`, `credited_to`, each a fixed enum value) stored with every record and event, so a consumer can render the credit the Source's licence requires: the EMA legal notice for EMA, CC BY 4.0 for NRPZS.
 - **Host limit**: the rotator's rate for one host name. NRPZS and EMA have entries of their own in `hostRates`, and an `emaStartUrl` without one is an input error.
 - **Detail type**: the EventBridge `detail-type` of an event. It always equals the CloudEvent `type` (for example `cz.espoem.proxyloom.medicine.upserted.v1`), and consumers match on it.
 
@@ -72,17 +70,17 @@ The domain language of proxyloom. Code, APIs, events, and docs use these terms w
 - **Ground-truth key**: the natural key of a Ground-truth row: IČO plus place-of-care ID for NRPZS, EMA product number for EMA. A duplicate keeps its first row and is counted separately.
 
 - **Chart**: the Helm chart in `deploy/helm/proxyloom` that deploys ingest, the normalizer worker, the standalone rotator and the Actor CronJob to kind (ADR 8).
-- **Local profile**: the chart values that add PostgreSQL, floci, Valkey, a tinyproxy upstream and the fixture site, with throwaway dev Secrets; the **smoke profile** layers a short crawl and smaller resources on it.
+- **Local profile (values-local)**: the chart values that add PostgreSQL, floci, Valkey, a tinyproxy upstream and the fixture site, with throwaway dev Secrets; the **smoke profile** layers a short crawl and smaller resources on it.
 - **Smoke**: `scripts/k8s-smoke.sh`: a unique kind cluster, the chart, one Actor Job and a check of the `provider.upserted` events, deleted on exit.
 - **Policy matrix**: the list of client/server/port pairs the NetworkPolicies admit under default-deny; `scripts/k8s-policy-check.ts` fails on any missing or extra flow.
 - **SQS worker**: `python -m proxyloom_normalizer.worker`, the normalizer's Lambda handler run in a poll loop outside Lambda.
 - **Root span**: the `crawl run` span the Actor starts; its trace id is what every later hop continues and what the run's `OUTPUT` reports as `traceId`.
 - **Trace context**: the W3C `traceparent` carried on the ingest request header and, as a CloudEvents extension attribute, on `provider.record.ingested` and `provider.upserted`.
-- **Consumer span**: the `CONSUMER` span the normalizer opens for one SQS message, parented on the event's `traceparent`.
+- **Consumer span (SpanKind.CONSUMER)**: the `CONSUMER` span the normalizer opens for one SQS message, parented on the event's `traceparent`.
 
 ## AWS and Apify deploy
 
-- **Deploy window**: the time between the first pass of `deploy.yml` and the teardown that removes its stack. It lasts the deploy itself, `ttl_hours` counted from completion, and up to one hour until the next hourly teardown.
+- **Deploy window (ttl_hours)**: the time between the first pass of `deploy.yml` and the teardown that removes its stack. It lasts the deploy itself, `ttl_hours` counted from completion, and up to one hour until the next hourly teardown.
 - **Armed**: the state in which the teardown can be trusted to run: its variable is set, its workflow is active and a run of its `teardown` job succeeded in the last three hours. `deploy.yml` creates nothing unless it is armed.
 - **Boundary**: the managed policy `proxyloom-boundary`, which every IAM role of a stack carries and which caps what that role can ever do. It denies teleward's resources, except `events:PutEvents` on teleward's event buses.
 - **Bridge**: the optional rule that forwards `provider.upserted` events to a teleward event bus (`forwardBusArn`). A deployment never needs it.

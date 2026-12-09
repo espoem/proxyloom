@@ -26,6 +26,9 @@ const read = (path: string) => readFileSync(join(root, path), 'utf8');
 const freshness = (records: number, within: number) => ({
 	records,
 	within_run_window: within,
+	under_one_hour: records - within,
+	under_one_day: 0,
+	older: 0,
 	within_run_window_share: records === 0 ? null : within / records,
 });
 const sha = `sha256:${'a'.repeat(64)}`;
@@ -204,7 +207,51 @@ describe('checkRun', () => {
 	it('refuses keys that do not add up', () => {
 		const broken = structuredClone(event);
 		broken.data.sources.nrpzs.matched_keys = 3;
-		expect(checkRun(run, { crawl, event: broken })).toEqual([expect.stringMatching(/do not add up/)]);
+		expect(checkRun(run, { crawl, event: broken })).toContainEqual(expect.stringMatching(/do not add up/));
+	});
+});
+
+/** The run with one NRPZS metric edited, as `evidence check` reads it. */
+const edited = (change: (source: AccuracyEvent['data']['sources']['nrpzs']) => void) => {
+	const next = structuredClone(event);
+	change(next.data.sources.nrpzs);
+	return checkRun(run, { crawl, event: next });
+};
+
+describe('checkRun: a ratio must agree with its counts', () => {
+	it('refuses a completeness edited without its counts', () => {
+		expect(edited((source) => (source.completeness = 0.5))).toEqual([expect.stringMatching(/completeness/)]);
+	});
+
+	it('refuses a null completeness beside a ground truth with keys, and a number beside none', () => {
+		expect(edited((source) => (source.completeness = null))).toEqual([expect.stringMatching(/completeness/)]);
+		const empty = structuredClone(event);
+		empty.data.sources.ema.completeness = 0;
+		expect(checkRun(run, { crawl, event: empty })).toEqual([expect.stringMatching(/ema completeness/)]);
+	});
+
+	it('refuses a window share edited without its counts, and buckets that do not add up', () => {
+		expect(edited((source) => (source.freshness.within_run_window_share = 0.9))).toEqual([
+			expect.stringMatching(/within_run_window_share/),
+		]);
+		expect(edited((source) => (source.freshness.older = 5))).toEqual([expect.stringMatching(/buckets/)]);
+	});
+
+	it('refuses a field share that is no count of matched keys, and one beside no matches', () => {
+		expect(edited((source) => (source.field_accuracy.name = 0.3))).toEqual([
+			expect.stringMatching(/field accuracy of name/),
+		]);
+		const none = structuredClone(event);
+		Object.assign(none.data.sources.nrpzs, { matched_keys: 0, missing_keys: 41_190, completeness: 0 });
+		Object.assign(none.data.sources.nrpzs.freshness, freshness(0, 0));
+		expect(checkRun(run, { crawl: { ...crawl, recordsPushed: 0 }, event: none })).toHaveLength(2);
+	});
+
+	it('refuses a ratio edited in the committed raw event', () => {
+		const committed = z.parse(Measurements, JSON.parse(read('docs/evidence/measurements.json')));
+		const committedRaw = readRaw(committed);
+		committedRaw.event.data.sources.nrpzs.completeness = 0.5;
+		expect(checkRun(committed.accuracy, committedRaw)).toEqual([expect.stringMatching(/completeness/)]);
 	});
 });
 
@@ -297,6 +344,11 @@ describe('the data schema refuses hostile input', () => {
 		expect(z.safeParse(AccuracyEvent, url).success).toBe(false);
 	});
 
+	it('keeps a field of the OUTPUT it does not render, such as the robots.txt skips', () => {
+		const output = { ...crawl, skippedByRobots: ['https://x.example/a'], ema: { ...crawl.ema!, skippedByRobots: [] } };
+		expect(z.parse(CrawlOutput, output)).toEqual(output);
+	});
+
 	it('refuses an OUTPUT with a negative or fractional count', () => {
 		expect(z.safeParse(CrawlOutput, { ...crawl, recordsPushed: -1 }).success).toBe(false);
 		expect(z.safeParse(CrawlOutput, { ...crawl, requestsFailed: 0.5 }).success).toBe(false);
@@ -306,6 +358,11 @@ describe('the data schema refuses hostile input', () => {
 describe('the committed evidence', () => {
 	const committed = z.parse(Measurements, JSON.parse(read('docs/evidence/measurements.json')));
 	const committedRaw = readRaw(committed);
+
+	it('keeps the robots.txt evidence of the Actor OUTPUT in the raw crawl file', () => {
+		expect(committedRaw.crawl).toHaveProperty('skippedByRobots', []);
+		expect(committedRaw.crawl.ema).toHaveProperty('skippedByRobots', []);
+	});
 
 	it('is consistent with its raw files', () => {
 		expect(checkRun(committed.accuracy, committedRaw)).toEqual([]);

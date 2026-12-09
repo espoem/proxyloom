@@ -28,39 +28,79 @@ function tableRows(text: string, firstHeader: string): string[][] {
 
 /**
  * What each matrix row has to show, so the table cannot cite a file or an ADR that is not about the technology.
- * `where` and `proof` are identifiers that must occur in the code (comments, docstrings and prose removed) of at least
- * one linked source file and one linked test; `adr` must occur in the text of every linked ADR (a row with no ADR says
- * "none" and has no `adr`).
+ * Every `where` identifier must occur in the code (comments, docstrings and prose removed) of at least one linked source
+ * file, and every `proof` identifier in at least one linked test; `adr` must occur in the text of every linked ADR (a
+ * row with no ADR says "none" and has no `adr`).
  */
-const COVERAGE: Record<string, { where: RegExp; proof: RegExp; adr?: RegExp }> = {
-	FastAPI: { where: /\bFastAPI\b/, proof: /\bTestClient\b/, adr: /FastAPI/ },
-	Pydantic: { where: /\bBaseModel\b/, proof: /\bValidationError\b/, adr: /Pydantic/ },
-	'Apify Actor': { where: /\bActor\.init\b|\bapify\/actor-node\b/, proof: /'main\.js'/, adr: /Apify/ },
+interface Rule {
+	where: RegExp[];
+	proof: RegExp[];
+	adr?: RegExp;
+}
+const COVERAGE: Record<string, Rule> = {
+	FastAPI: { where: [/\bFastAPI\b/], proof: [/\bTestClient\b/], adr: /FastAPI/ },
+	Pydantic: { where: [/\bBaseModel\b/], proof: [/\bValidationError\b/], adr: /Pydantic/ },
+	'Apify Actor': {
+		where: [/\bActor\.init\b/, /\bapify\/actor-node\b/],
+		proof: [/\brunActor\b/, /\bverdict\b/],
+		adr: /Apify/,
+	},
+	Crawlee: { where: [/\bCheerioCrawler\b/], proof: [/\bcrawlSource\b/], adr: /Crawlee/ },
 	'Rotating HTTP proxy': {
-		where: /\bcomputeGcraParameters\b|\bcreateRotatorProxyServer\b/,
-		proof: /\bcreateRotatorProxyServer\b|\bInMemoryRateLimitStore\b/,
+		where: [/\bcomputeGcraParameters\b/, /\bcreateRotatorProxyServer\b/],
+		proof: [/\bcreateRotatorProxyServer\b/, /\bInMemoryRateLimitStore\b/],
 		adr: /GCRA/,
 	},
-	'Event-driven': { where: /\bput_events_checked\b/, proof: /\b_consume\b|\bput_events_checked\b/, adr: /outbox/i },
+	'Event-driven': { where: [/\bput_events_checked\b/], proof: [/\b_consume\b|\bput_events_checked\b/], adr: /outbox/i },
 	OpenTelemetry: {
-		where: /\bTracerProvider\b|\bstartNodeSdk\b/,
-		proof: /\bstartActorTelemetry\b|\bbuild_tracer_provider\b/,
+		where: [/\bTracerProvider\b|\bstartNodeSdk\b/],
+		proof: [/\bstartActorTelemetry\b|\bbuild_tracer_provider\b/],
 		adr: /OpenTelemetry/,
 	},
 	'AWS Lambda': {
-		where: /\bdef handler\b|\bDockerImageFunction\b/,
-		proof: /\bAWS::Lambda::Function\b|\bhandler\.parse_message\b/,
+		where: [/\bdef handler\b|\bDockerImageFunction\b/],
+		proof: [/\bAWS::Lambda::Function\b|\bhandler\.parse_message\b/],
 		adr: /Lambda/,
 	},
+	'AWS CDK': {
+		where: [/\bextends Stack\b/, /\bnew App\b/],
+		proof: [/\bTemplate\.fromStack\b/],
+		adr: /CDK/,
+	},
+	'EventBridge bridge': {
+		where: [/\bnew targets\.EventBus\b/],
+		proof: [/\bforwardBusArn\b/],
+		adr: /forwardBusArn/,
+	},
+	'Python normalizer': {
+		where: [/\bdef upsert_provider\b/, /\bdef poll_once\b/],
+		proof: [/\bpoll_once\b/, /\b_consume\b/],
+		adr: /normalizer/i,
+	},
+	'Contracts package': {
+		where: [/\bclass ProviderUpsertedEvent\b/, /\bproviderUpsertedV1Schema\b/],
+		proof: [/\bDraft202012Validator\b/, /\bproviderUpsertedV1Schema\b/],
+		adr: /contracts/i,
+	},
+	'zod/mini': {
+		where: [/from 'zod\/mini'/],
+		proof: [/\bparseActorInput\b/],
+		adr: /zod\/mini/,
+	},
 	Kubernetes: {
-		where: /\bkind: NetworkPolicy\b/,
-		proof: /\bNetworkPolicy\b|\bkind create cluster\b/,
+		where: [/^kind: Deployment\b/m, /^kind: Service\b/m, /^kind: NetworkPolicy\b/m],
+		proof: [/\bNetworkPolicy\b/, /\bkind create cluster\b/],
 		adr: /Kubernetes/,
 	},
-	Containers: { where: /^FROM |^services:/m, proof: /\brun --rm\b|'Dockerfile'/, adr: /image/i },
+	Containers: {
+		where: [/^FROM /m, /^services:/m],
+		proof: [/\brun --rm\b|'Dockerfile'/],
+		adr: /image/i,
+	},
 	Monorepo: {
-		where: /\bnamedInputs\b|^packages:|\[tool\.uv\.workspace\]/m,
-		proof: /\bnx affected\b|\bsharedGlobals\b/,
+		where: [/\bnamedInputs\b/, /^packages:/m, /\[tool\.uv\.workspace\]/],
+		// Tests that import across workspace packages: the TypeScript package name and the Python one.
+		proof: [/@espoem\/proxyloom-contracts/, /\bfrom proxyloom_contracts import\b/],
 		adr: /Nx/,
 	},
 };
@@ -74,19 +114,9 @@ const isTest = (path: string) =>
 
 describe('the README coverage matrix', () => {
 	const rows = tableRows(read('README.md'), 'Technology');
-	// The proxyloom-owned entries of the must-have list in the spec.
-	const required = [
-		'FastAPI',
-		'Pydantic',
-		'Apify Actor',
-		'Rotating HTTP proxy',
-		'Event-driven',
-		'OpenTelemetry',
-		'AWS Lambda',
-		'Kubernetes',
-		'Containers',
-		'Monorepo',
-	];
+	// The proxyloom-owned entries of the must-have list in the spec, and what else the code is built on: Crawlee, CDK, the
+	// bridge to teleward, the normalizer, the contracts package and zod/mini.
+	const required = Object.keys(COVERAGE);
 
 	it.each(required)('has a row for %s', (name) => {
 		expect(rows.some(([technology]) => technology!.startsWith(name))).toBe(true);
@@ -133,11 +163,16 @@ describe('the README coverage matrix', () => {
 		const code = codeOf(root, [...new Set(linked.flatMap((row) => [...row.where, ...row.proof]))]);
 		for (const { technology, where, proof } of linked) {
 			const wanted = rule(technology)!;
-			if (!where.some((href) => wanted.where.test(code[href]!))) problems.push(`${technology}: no linked file uses it`);
+			for (const pattern of wanted.where) {
+				if (!where.some((href) => pattern.test(code[href]!)))
+					problems.push(`${technology}: no linked file has ${pattern}`);
+			}
 			for (const href of proof) if (!isTest(href)) problems.push(`${technology}: ${href} is not a test`);
 			const tests = proof.filter((href) => isTest(href) && !href.startsWith('.github/'));
-			if (!tests.some((href) => wanted.proof.test(code[href]!)))
-				problems.push(`${technology}: no linked test exercises it`);
+			for (const pattern of wanted.proof) {
+				if (!tests.some((href) => pattern.test(code[href]!)))
+					problems.push(`${technology}: no linked test has ${pattern}`);
+			}
 		}
 		expect(problems).toEqual([]);
 	});
@@ -217,8 +252,10 @@ describe('the code a guard reads', () => {
 	});
 
 	it('does not satisfy a rule from a comment', () => {
-		expect(COVERAGE['FastAPI']!.where.test(write('b.py', '# FastAPI\nx = 1\n'))).toBe(false);
-		expect(COVERAGE['FastAPI']!.where.test(write('c.py', 'from fastapi import FastAPI\napp = FastAPI()\n'))).toBe(true);
+		expect(COVERAGE['FastAPI']!.where[0]!.test(write('b.py', '# FastAPI\nx = 1\n'))).toBe(false);
+		expect(COVERAGE['FastAPI']!.where[0]!.test(write('c.py', 'from fastapi import FastAPI\napp = FastAPI()\n'))).toBe(
+			true,
+		);
 	});
 });
 
@@ -256,7 +293,8 @@ describe('the glossary', () => {
 		expect(glossary).not.toMatch(/^## .*\b(?:ticket|slice) \d+/im);
 	});
 
-	// Code and configuration (comments removed) and the documents outside the glossary: where a term has to live.
+	// Code and configuration with the comments removed: where a term has to live. A document that repeats the glossary
+	// does not keep a dead term alive.
 	const tracked = gitFiles(root).filter(
 		(file) =>
 			// This file lists the terms of its own negative control, so it cannot count as a use.
@@ -269,8 +307,7 @@ describe('the glossary', () => {
 		root,
 		tracked.filter((file) => /\.(?:ts|tsx|py|sql|ya?ml|json|json5|sh|toml)$|(?:^|\/)Dockerfile[^/]*$/.test(file)),
 	);
-	const docs = tracked.filter((file) => file.endsWith('.md')).map(read);
-	const text = [...Object.values(code), ...docs].join('\n');
+	const text = Object.values(code).join('\n');
 	const haystack = squash(text);
 
 	/**
@@ -289,7 +326,7 @@ describe('the glossary', () => {
 			return !variants.some((variant) => haystack.includes(variant));
 		});
 
-	it('has no dead term: each is used in code, configuration or the docs outside the glossary', () => {
+	it('has no dead term: each is a name in code or configuration, not only a word in a document', () => {
 		expect(deadTerms(terms)).toEqual([]);
 	});
 

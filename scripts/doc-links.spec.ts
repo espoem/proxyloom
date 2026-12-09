@@ -5,8 +5,9 @@ import { describe, expect, it } from 'vitest';
 import {
 	brokenLinks,
 	gitFiles,
+	hasHtmlLink,
 	headingAnchors,
-	indexOf,
+	buildIndex,
 	isRelativePath,
 	linkTargets,
 	markdownFiles,
@@ -64,7 +65,7 @@ describe('brokenLinks', () => {
 	const dir = mkdtempSync(join(tmpdir(), 'doc-links-'));
 	mkdirSync(join(dir, 'docs'));
 	writeFileSync(join(dir, 'docs', 'real.md'), '# Real\n\n## Second part\n');
-	const index = indexOf(['docs/real.md', 'docs/page.md', 'docs/bad.md', 'docs/anchors.md', 'docs/cased.md']);
+	const index = buildIndex(['docs/real.md', 'docs/page.md', 'docs/bad.md', 'docs/anchors.md', 'docs/cased.md']);
 	const check = (name: string, text: string) => {
 		writeFileSync(join(dir, 'docs', name), text);
 		return brokenLinks(dir, `docs/${name}`, index);
@@ -101,6 +102,13 @@ describe('brokenLinks', () => {
 		]);
 	});
 
+	it('fails a document with a raw HTML link instead of skipping it', () => {
+		expect(check('bad.md', '<a href="nope.md">x</a>\n\n<img src="gone.png">\n')).toEqual([
+			{ file: 'docs/bad.md', href: '<a href> or <img src>', reason: 'raw HTML link, not checked' },
+		]);
+		expect(hasHtmlLink('<details><summary>x</summary></details>\n\n`<a href="x">`\n')).toBe(false);
+	});
+
 	it('reports a link with a malformed percent escape as broken instead of throwing', () => {
 		expect(check('bad.md', '[a](100%.md) [b](%E0%A4%A.md)\n')).toHaveLength(2);
 	});
@@ -108,7 +116,7 @@ describe('brokenLinks', () => {
 
 describe('the repository documentation', () => {
 	const paths = gitFiles(root);
-	const index = indexOf(paths);
+	const index = buildIndex(paths);
 
 	it('has no broken relative link or anchor (README coverage matrix, ADRs, runbooks, glossary)', () => {
 		const files = markdownFiles(paths);

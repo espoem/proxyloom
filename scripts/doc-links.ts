@@ -1,7 +1,11 @@
-// Checks that every relative link in the tracked Markdown points at a file or directory the repository holds, and that
-// a `#fragment` names a heading of the target. Offline by design: absolute URLs are never fetched.
-// A path is matched against `git ls-files` (tracked files plus new, not-ignored ones), not the file system, so a link
-// with the wrong letter case fails on macOS as it would on Linux, and a link to an ignored file fails too.
+// A copy of scripts/doc-links.ts of the teleward repository at commit c2f904d (espoem/teleward), unchanged; see ADR 0011.
+// Checks that every relative Markdown link points at a file or directory the repository holds, and that a `#fragment`
+// names a heading of the target. Offline by design: absolute URLs are never fetched.
+// A path is matched against `git ls-files` (tracked files plus new files that are not ignored), not the file system,
+// so a link with the wrong letter case fails on macOS as it does on Linux, and a link to an ignored or missing file
+// fails. A new file that is not yet added passes; on CI every file is tracked, so the check there is exact.
+// Raw HTML (`<a href>`, `<img src>`) is not parsed: a document that uses it fails with its own reason, so no link
+// goes unchecked unseen.
 // `node scripts/doc-links.ts` exits 1 and prints each broken link.
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
@@ -12,7 +16,7 @@ import MarkdownIt from 'markdown-it';
 export interface BrokenLink {
 	file: string;
 	href: string;
-	reason: 'missing' | 'no such heading';
+	reason: 'missing' | 'no such heading' | 'raw HTML link, not checked';
 }
 
 export interface RepoIndex {
@@ -21,6 +25,8 @@ export interface RepoIndex {
 }
 
 const markdown = new MarkdownIt();
+/** The same parser with raw HTML on, to find the HTML links the other one drops. */
+const markdownWithHtml = new MarkdownIt({ html: true });
 type Tokens = ReturnType<typeof markdown.parse>;
 
 /** Every link target in one Markdown text, from inline links, images and reference definitions. */
@@ -35,6 +41,17 @@ export function linkTargets(text: string): string[] {
 	};
 	visit(markdown.parse(text, {}));
 	return targets;
+}
+
+/** True when the text has raw HTML with an `href` or `src` attribute outside code. */
+export function hasHtmlLink(text: string): boolean {
+	const visit = (tokens: Tokens): boolean =>
+		tokens.some(
+			(token) =>
+				((token.type === 'html_block' || token.type === 'html_inline') && /\s(href|src)\s*=/i.test(token.content)) ||
+				visit(token.children ?? []),
+		);
+	return visit(markdownWithHtml.parse(text, {}));
 }
 
 /** The anchors GitHub gives the headings of a Markdown text (`## A b` is `a-b`, a repeated one gets `-1`). */
@@ -59,7 +76,7 @@ export function isRelativePath(href: string): boolean {
 }
 
 /** The index of a list of repository-relative file paths. */
-export function indexOf(paths: readonly string[]): RepoIndex {
+export function buildIndex(paths: readonly string[]): RepoIndex {
 	const directories = new Set<string>(['']);
 	for (const path of paths) {
 		for (let dir = posix.dirname(path); dir !== '.'; dir = posix.dirname(dir)) directories.add(dir);
@@ -91,7 +108,9 @@ export function brokenLinks(root: string, file: string, index: RepoIndex): Broke
 	const text = readFileSync(join(root, file), 'utf8');
 	const own = headingAnchors(text);
 	const anchorsOf = new Map<string, Set<string>>();
-	const broken: BrokenLink[] = [];
+	const broken: BrokenLink[] = hasHtmlLink(text)
+		? [{ file, href: '<a href> or <img src>', reason: 'raw HTML link, not checked' }]
+		: [];
 	for (const href of linkTargets(text).filter(isRelativePath)) {
 		const [rawPath = '', ...rest] = href.split('#');
 		const fragment = rest.join('#');
@@ -125,7 +144,7 @@ export function markdownFiles(paths: readonly string[]): string[] {
 if (process.argv[1]?.endsWith('doc-links.ts')) {
 	const root = join(import.meta.dirname, '..');
 	const paths = gitFiles(root);
-	const index = indexOf(paths);
+	const index = buildIndex(paths);
 	const files = markdownFiles(paths);
 	const broken = files.flatMap((file) => brokenLinks(root, file, index));
 	for (const { file, href, reason } of broken) console.error(`${file}: ${reason}: ${href}`);

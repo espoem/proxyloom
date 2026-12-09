@@ -6,7 +6,7 @@
 // "Refresh the evidence".
 //
 //   node scripts/evidence.ts record <real|fixture> --crawl <OUTPUT file> --event <jsonl file> --note N [--failure F]
-//                                                 copy the raw files into docs/evidence and replace the run in the data
+//                                                 copy the raw files (every field kept) into docs/evidence and replace the run in the data
 //   node scripts/evidence.ts render               rewrite the README block
 //   node scripts/evidence.ts check                exit 1 when the README block is stale or the raw files disagree with the data
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -42,14 +42,17 @@ const Count = z.int().check(z.nonnegative());
 // A share is a number in [0, 1] or an explicit null: `n/a`, a denominator of zero (ADR 0007).
 const Ratio = z.nullable(z.number().check(z.nonnegative(), z.maximum(1)));
 
-/** What the Actor writes to the `OUTPUT` record of a run, one block per Source. */
-const CrawlCounts = z.object({
+/**
+ * What the Actor writes to the `OUTPUT` record of a run, one block per Source. The objects are loose: a field this
+ * script does not render (`skippedByRobots`, the crawl's robots.txt evidence) stays in the raw file as it was read.
+ */
+const CrawlCounts = z.looseObject({
 	recordsPushed: Count,
 	recordsInvalid: Count,
 	requestsSucceeded: Count,
 	requestsFailed: Count,
 });
-export const CrawlOutput = z.object({ ...CrawlCounts.shape, ema: z.optional(CrawlCounts) });
+export const CrawlOutput = z.looseObject({ ...CrawlCounts.shape, ema: z.optional(CrawlCounts) });
 export type CrawlOutput = z.infer<typeof CrawlOutput>;
 
 const SourceMetrics = z.object({
@@ -60,7 +63,14 @@ const SourceMetrics = z.object({
 	completeness: Ratio,
 	rejected_truth_rows: Count,
 	field_accuracy: z.record(z.string(), Ratio),
-	freshness: z.object({ records: Count, within_run_window: Count, within_run_window_share: Ratio }),
+	freshness: z.object({
+		records: Count,
+		within_run_window: Count,
+		under_one_hour: Count,
+		under_one_day: Count,
+		older: Count,
+		within_run_window_share: Ratio,
+	}),
 });
 const GroundTruth = z.object({
 	url: z.string().check(z.regex(/^https?:\/\/[^\s\p{Cc}]+$/u)),
@@ -262,6 +272,40 @@ export function lastValidEvent(jsonl: string): unknown {
 	throw new Error('no valid accuracy.evaluated.v1 event in the event file');
 }
 
+const SAME_NUMBER = 1e-9;
+const sameShare = (stored: number | null, part: number, total: number): boolean =>
+	total === 0 ? stored === null : stored !== null && Math.abs(stored - part / total) < SAME_NUMBER;
+
+/** The ratios of one Source recomputed from its counts (ADR 0007): a hand-edited ratio disagrees with them. */
+function checkMetrics(source: string, metric: AccuracyEvent['data']['sources']['nrpzs'], file: string): string[] {
+	const problems: string[] = [];
+	if (metric.matched_keys + metric.missing_keys !== metric.ground_truth_keys) {
+		problems.push(`${file}: ${source} matched and missing keys do not add up to the ground-truth keys`);
+	}
+	if (!sameShare(metric.completeness, metric.matched_keys, metric.ground_truth_keys)) {
+		problems.push(`${file}: ${source} completeness is not matched keys over ground-truth keys`);
+	}
+	const { freshness } = metric;
+	const buckets = freshness.within_run_window + freshness.under_one_hour + freshness.under_one_day + freshness.older;
+	if (buckets !== freshness.records) {
+		problems.push(`${file}: ${source} freshness buckets do not add up to the records`);
+	}
+	if (!sameShare(freshness.within_run_window_share, freshness.within_run_window, freshness.records)) {
+		problems.push(`${file}: ${source} within_run_window_share is not within_run_window over records`);
+	}
+	// A field share is correct values over matched keys: null without matches, a whole number of matches otherwise.
+	for (const [name, value] of Object.entries(metric.field_accuracy)) {
+		const correct = value === null ? null : value * metric.matched_keys;
+		const consistent =
+			metric.matched_keys === 0
+				? value === null
+				: value !== null && Math.abs(correct! - Math.round(correct!)) < SAME_NUMBER * metric.matched_keys;
+		if (!consistent)
+			problems.push(`${file}: ${source} field accuracy of ${name} is not a count of matched keys over matched keys`);
+	}
+	return problems;
+}
+
 /** The consistency a run must keep between its data entry and its raw files. */
 export function checkRun(run: Run, raw: RawRun): string[] {
 	const problems: string[] = [];
@@ -269,10 +313,7 @@ export function checkRun(run: Run, raw: RawRun): string[] {
 		problems.push(`${run.eventRaw}: run_date ${raw.event.data.run_date} is not the measured date ${run.measuredOn}`);
 	}
 	for (const source of ['nrpzs', 'ema'] as const) {
-		const metric = raw.event.data.sources[source];
-		if (metric.matched_keys + metric.missing_keys !== metric.ground_truth_keys) {
-			problems.push(`${run.eventRaw}: ${source} matched and missing keys do not add up to the ground-truth keys`);
-		}
+		problems.push(...checkMetrics(source, raw.event.data.sources[source], run.eventRaw));
 	}
 	// Records the Actor pushed must be in the database the evaluation read, or the run skipped the ingest leg.
 	const pushed = { nrpzs: raw.crawl.recordsPushed, ema: raw.crawl.ema?.recordsPushed ?? 0 };
@@ -313,6 +354,7 @@ function record(kind: 'real' | 'fixture', values: ReturnType<typeof parseCli>['v
 	// The event file is the emitted JSONL; the raw file keeps the one event that was read, as pretty JSON.
 	const emitted = lastValidEvent(readFileSync(event, 'utf8'));
 	const parsed = z.parse(AccuracyEvent, emitted);
+	// Loose: the file keeps every field the Actor wrote, `skippedByRobots` included.
 	const crawlOutput = z.parse(CrawlOutput, JSON.parse(readFileSync(crawl, 'utf8')) as unknown);
 	const accuracy = z.parse(Measurements, {
 		accuracy: {
