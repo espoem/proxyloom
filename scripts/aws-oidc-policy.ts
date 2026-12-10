@@ -742,6 +742,14 @@ export function executionPolicies(account: string): { name: string; document: Po
 			Resource: arn('ssm', account, 'parameter/proxyloom/*'),
 		},
 		{
+			// Every CDK template has a rule that checks the bootstrap version, and CloudFormation reads it with these
+			// credentials. Without it the first stack fails before it creates anything.
+			Sid: 'ReadTheBootstrapVersion',
+			Effect: 'Allow',
+			Action: ['ssm:GetParameters'],
+			Resource: arn('ssm', account, `parameter/cdk-bootstrap/${CDK_QUALIFIER}/version`),
+		},
+		{
 			Sid: 'ReadTheAssetBucket',
 			Effect: 'Allow',
 			Action: ['s3:GetObject'],

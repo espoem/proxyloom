@@ -193,6 +193,22 @@ export const cases = (account: string): Case[] => {
 			expect: 'allowed',
 		},
 		{
+			name: 'read the CDK bootstrap version (the template rule CloudFormation checks)',
+			policy: 'execution',
+			action: 'ssm:GetParameters',
+			resource: `arn:aws:ssm:${REGION}:${account}:parameter/cdk-bootstrap/pxloom/version`,
+			context: region,
+			expect: 'allowed',
+		},
+		{
+			name: 'read the other project CDK bootstrap version',
+			policy: 'execution',
+			action: 'ssm:GetParameters',
+			resource: `arn:aws:ssm:${REGION}:${account}:parameter/cdk-bootstrap/tlward/version`,
+			context: region,
+			expect: 'denied',
+		},
+		{
 			name: 'delete an untagged security group',
 			policy: 'execution',
 			action: 'ec2:DeleteSecurityGroup',
