@@ -117,7 +117,16 @@ describe.each([
 	it('denies everything of teleward by name and by tag, and its CDK roles', () => {
 		const name = statements.find((s) => s.Sid === 'NothingOfTheOtherProjectByName');
 		expect(name).toMatchObject({ Effect: 'Deny', Action: ['*'] });
-		expect(name?.Resource).toEqual(['arn:aws:*:*:*:*teleward*', 'arn:aws:*:*:*:*tlward*']);
+		expect(name?.Resource).toEqual(
+			expect.arrayContaining([
+				'arn:aws:s3:::*teleward*',
+				'arn:aws:iam::*:*teleward*',
+				'arn:aws:iam::*:*tlward*',
+				'arn:aws:s3:::*tlward*',
+				'arn:aws:ecr:*:*:repository/*tlward*',
+				'arn:aws:ssm:*:*:parameter/*tlward*',
+			]),
+		);
 		const tag = statements.find((s) => s.Sid === 'NothingOfTheOtherProjectByTag');
 		expect(tag).toMatchObject({
 			Effect: 'Deny',
@@ -231,10 +240,6 @@ describe('the teardown role', () => {
 describe('the CDK execution policies', () => {
 	const policies = executionPolicies(ACCOUNT);
 	const statements = policies.flatMap((policy) => policy.document.Statement);
-
-	it('fit the 6,144 character limit of a managed policy, each', () => {
-		for (const policy of policies) expect(JSON.stringify(policy.document).replace(/\s/g, '').length).toBeLessThan(6144);
-	});
 
 	it('are not an administrator: no action wildcard, a region lock, no other account', () => {
 		for (const action of actionsOf(statements)) expect(action).not.toMatch(/\*/);
@@ -440,5 +445,30 @@ describe('the teardown role never touches the CDK toolkit', () => {
 				'arn:aws:ecr:eu-north-1:111111111111:repository/cdk-pxloom-*',
 			]),
 		);
+	});
+});
+
+describe('every generated document', () => {
+	const plan = buildPlan(ACCOUNT, { teardownRole: true });
+	const identity = [
+		...plan.roles.map((role) => ({ name: role.name, document: role.policy })),
+		...plan.executionPolicies.map((policy) => ({ name: policy.name, document: policy.document })),
+		{ name: plan.boundary.name, document: plan.boundary.document },
+	];
+
+	it.each(identity)(
+		'$name fits the 6,144 character limit of a managed policy (whitespace excluded)',
+		({ document }) => {
+			expect(JSON.stringify(document).replace(/\s/g, '').length).toBeLessThanOrEqual(6144);
+		},
+	);
+
+	it.each(identity)('$name has no wildcard in the service segment of any Resource or NotResource', ({ document }) => {
+		for (const statement of document.Statement) {
+			for (const resource of [statement.Resource ?? [], statement.NotResource ?? []].flat()) {
+				if (resource === '*') continue;
+				expect(resource).toMatch(/^arn:aws(-[a-z-]+)?:[a-z0-9-]+:/);
+			}
+		}
 	});
 });

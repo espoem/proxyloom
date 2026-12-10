@@ -114,21 +114,54 @@ const project = { StringEquals: { 'aws:ResourceTag/project': 'proxyloom' } };
 
 /** The other project that shares this account. Nothing here may touch it (docs/adr/0009). */
 export const OTHER_PROJECT = 'teleward';
-/** The other project's CDK qualifier: its bootstrap roles are named `cdk-tlward-*`. */
+/** The other project's CDK qualifier: its bootstrap resources are named `cdk-tlward-*`, its parameter `/cdk-bootstrap/tlward/*`. */
 const OTHER_QUALIFIER = 'tlward';
 
 /**
+ * Every ARN shape in which teleward can own a resource whose name appears in the ARN. IAM rejects a wildcard in the
+ * service segment ("Resource vendor must be fully qualified and cannot contain regexes"), so each service is spelled
+ * out. The services come from teleward's CDK app (infra/cdk) and its execution policy, plus the CDK bootstrap
+ * (S3 `cdk-tlward-*`, ECR `cdk-tlward-*`, IAM `cdk-tlward-*`, SSM `/cdk-bootstrap/tlward/*`). EC2, Cognito and
+ * Application Auto Scaling name nothing in their ARNs (ids only): the tag deny covers them. Teleward creates no SNS
+ * topic, Secrets Manager secret, KMS alias or Lambda layer of its own (the ADOT layer belongs to another account).
+ */
+const TELEWARD_ARNS = (name: string): string[] => [
+	`arn:aws:cloudformation:*:*:stack/*${name}*`,
+	`arn:aws:iam::*:*${name}*`,
+	`arn:aws:s3:::*${name}*`,
+	`arn:aws:ecr:*:*:repository/*${name}*`,
+	`arn:aws:ssm:*:*:parameter/*${name}*`,
+	`arn:aws:lambda:*:*:function:*${name}*`,
+	`arn:aws:sqs:*:*:*${name}*`,
+	`arn:aws:events:*:*:*/*${name}*`,
+	`arn:aws:logs:*:*:log-group:*${name}*`,
+	`arn:aws:rds:*:*:*:*${name}*`,
+	`arn:aws:ecs:*:*:*/*${name}*`,
+	`arn:aws:elasticloadbalancing:*:*:*/*${name}*`,
+	`arn:aws:cloudwatch:*:*:alarm:*${name}*`,
+];
+
+/** The qualifier names only CDK bootstrap resources (the toolkit stack is `teleward-toolkit`): a bucket, a repository, roles, a parameter. */
+const BOOTSTRAP_ARNS = (name: string): string[] => [
+	`arn:aws:iam::*:*${name}*`,
+	`arn:aws:s3:::*${name}*`,
+	`arn:aws:ecr:*:*:repository/*${name}*`,
+	`arn:aws:ssm:*:*:parameter/*${name}*`,
+];
+
+/**
  * An explicit Deny on everything that belongs to teleward: any ARN naming it (stacks, roles, functions, queues, buses,
- * parameters, log groups, repositories, buckets, its CDK bootstrap roles) and anything tagged `project=teleward`. An
- * explicit Deny beats every Allow, so no policy of this repository can be widened into the other project by accident.
- * `except` lists the actions that stay open, for the one deliberate bridge of the boundary (publishing to its bus).
+ * parameters, log groups, repositories, buckets, its CDK bootstrap resources) and anything tagged `project=teleward`.
+ * An explicit Deny beats every Allow, so no policy of this repository can be widened into the other project by
+ * accident. `except` lists the actions that stay open, for the one deliberate bridge of the boundary (publishing to its
+ * bus).
  */
 export const denyTheOtherProject = (except: string[] = []): Statement[] => [
 	{
 		Sid: 'NothingOfTheOtherProjectByName',
 		Effect: 'Deny',
 		...(except.length > 0 ? { NotAction: except } : { Action: ['*'] }),
-		Resource: [`arn:aws:*:*:*:*${OTHER_PROJECT}*`, `arn:aws:*:*:*:*${OTHER_QUALIFIER}*`],
+		Resource: [...TELEWARD_ARNS(OTHER_PROJECT), ...BOOTSTRAP_ARNS(OTHER_QUALIFIER)],
 	},
 	{
 		// With an exception, the tag deny spares the other project's buses by resource (their own name deny above still
