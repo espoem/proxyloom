@@ -94,12 +94,12 @@ describe('database', () => {
 		expect(JSON.stringify(template.toJSON())).not.toMatch(/secretsmanager/i);
 	});
 
-	it('accepts port 5432 from the Lambda security group alone', () => {
+	it('accepts port 5432 from the two Lambda security groups alone', () => {
 		const ingress = values(template.findResources('AWS::EC2::SecurityGroupIngress')).filter(
 			(rule) => rule.Properties['FromPort'] === 5432,
 		);
-		expect(ingress).toHaveLength(1);
-		expect(ingress[0]!.Properties).toHaveProperty('SourceSecurityGroupId');
+		expect(ingress).toHaveLength(2);
+		for (const rule of ingress) expect(rule.Properties).toHaveProperty('SourceSecurityGroupId');
 	});
 });
 
@@ -191,6 +191,7 @@ describe('accuracy evaluation after each crawl (ADR 0013)', () => {
 	const { template } = synth();
 	const fn = (name: string) =>
 		values(template.findResources('AWS::Lambda::Function')).find((f) => f.Properties['FunctionName'] === name)!;
+	const groupsOf = (name: string) => text(fn(name).Properties['VpcConfig']['SecurityGroupIds']);
 	/** Every statement of the inline policies whose logical id starts with `owner`. */
 	const statementsOf = (owner: string) =>
 		Object.entries(template.findResources('AWS::IAM::Policy'))
@@ -256,11 +257,36 @@ describe('accuracy evaluation after each crawl (ADR 0013)', () => {
 		);
 	});
 
+	it('sends an evaluation that failed its asynchronous retries to the dead-letter queue', () => {
+		const config = values(template.findResources('AWS::Lambda::EventInvokeConfig')).find((c) =>
+			text(c.Properties['FunctionName']).includes('EvaluatorFunction'),
+		)!;
+		expect(config.Properties['MaximumRetryAttempts']).toBe(2);
+		expect(text(config.Properties['DestinationConfig']['OnFailure'])).toContain('AccuracyEvaluationDeadLetterQueue');
+		expect(text(statementsOf('AccuracyEvaluationEvaluatorFunctionServiceRole'))).toContain('sqs:SendMessage');
+	});
+
+	it('gives the S3 egress rule to the evaluator alone, not to the normalizer or the migration step', () => {
+		const groups = Object.entries(template.findResources('AWS::EC2::SecurityGroup'));
+		const open = groups.filter(([, group]) =>
+			(group.Properties['SecurityGroupEgress'] ?? []).some((rule: any) => rule['CidrIp'] === '0.0.0.0/0'),
+		);
+		expect(open.map(([id]) => id)).toEqual([expect.stringContaining('S3FunctionSecurityGroup')]);
+		expect(groupsOf('proxyloom-demo-accuracy-eval')).toContain('S3FunctionSecurityGroup');
+		for (const other of ['proxyloom-demo-normalizer', 'proxyloom-demo-migrate']) {
+			expect(groupsOf(other)).not.toContain('S3FunctionSecurityGroup');
+		}
+	});
+
 	it('lets the evaluator read only the staged files and write only accuracy/, and the stager write only ground-truth/', () => {
 		const evaluator = statementsOf('AccuracyEvaluationEvaluatorFunctionServiceRole');
 		const read = evaluator.find((s) => text(s['Action']).includes('s3:GetObject'))!;
 		expect(text(read['Resource'])).toContain('/ground-truth/*');
 		expect(text(read['Resource'])).not.toContain('/raw/');
+		// Listing is limited to the staged prefix: no `s3:List*` on the whole bucket, so `raw/` cannot be enumerated.
+		expect(text(evaluator.filter((s) => text(s['Action']).includes('s3:List*')))).toBe('[]');
+		const list = evaluator.find((s) => text(s['Action']).includes('s3:ListBucket'))!;
+		expect(list['Condition']).toEqual({ StringLike: { 's3:prefix': ['ground-truth/*'] } });
 		const put = evaluator.find((s) => text(s['Action']).includes('s3:PutObject'))!;
 		expect(text(put['Resource'])).toContain('/accuracy/*');
 		expect(text(put['Resource'])).not.toContain('ground-truth');

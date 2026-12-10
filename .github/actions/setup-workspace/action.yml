@@ -9,6 +9,10 @@ inputs:
     description: A pnpm --filter selector to install only part of the workspace. Empty installs everything.
     required: false
     default: ""
+  store-cache:
+    description: Restore and save the pnpm store. Off for a job that holds cloud credentials, which has no use for a cache another run wrote.
+    required: false
+    default: "true"
 runs:
   using: composite
   steps:
@@ -16,6 +20,7 @@ runs:
       with:
         cache: true
     - name: Cache pnpm store
+      if: inputs.store-cache == 'true'
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.local/share/pnpm/store
@@ -23,6 +28,7 @@ runs:
         restore-keys: pnpm-${{ runner.os }}-
     - name: Install dependencies
       shell: bash
+      timeout-minutes: 10
       # pnpm 12 ignores credentials in the project .npmrc; the token reaches only this step, through pnpm_config__auth
       # (pnpm expands ${NODE_AUTH_TOKEN} itself, so the literal never holds the secret).
       env:

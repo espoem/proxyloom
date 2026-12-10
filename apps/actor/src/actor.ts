@@ -33,6 +33,8 @@ interface RunSummary {
 	readonly ema?: CrawlSummary;
 	/** Records the ingest API accepted. Absent when the run has no ingest target. */
 	readonly ingested?: number;
+	/** The lowercase UUID that names the accuracy evaluation of this run (`accuracy/<crawlId>.json`). Absent with no ingest target. */
+	readonly crawlId?: string;
 	/** Whether the ingest API took the end-of-crawl notice that starts the accuracy evaluation. Absent when it was not sent. */
 	readonly crawlFinished?: boolean;
 }
@@ -78,7 +80,8 @@ async function crawl(signal: AbortSignal, crawledAt: Date): Promise<RunSummary> 
 	const finish = async (summary: RunSummary): Promise<RunSummary> => {
 		if (target === undefined) return summary;
 		const ingested = delivered();
-		if (signal.aborted) return { ...summary, ingested };
+		log.info(`Crawl id ${crawlId}`);
+		if (signal.aborted) return { ...summary, ingested, crawlId };
 		try {
 			await announceCrawlFinished(target, {
 				crawlId,
@@ -87,10 +90,10 @@ async function crawl(signal: AbortSignal, crawledAt: Date): Promise<RunSummary> 
 				providersSent: providerIngest?.recordsSent ?? 0,
 				medicinesSent: medicineIngest?.recordsSent ?? 0,
 			});
-			return { ...summary, ingested, crawlFinished: true };
+			return { ...summary, ingested, crawlId, crawlFinished: true };
 		} catch (error) {
 			log.warning(`The ingest API was not told the crawl finished: ${formatSafeError(error)}`);
-			return { ...summary, ingested, crawlFinished: false };
+			return { ...summary, ingested, crawlId, crawlFinished: false };
 		}
 	};
 	if (signal.aborted) {
@@ -166,12 +169,13 @@ export async function runActor(signal: AbortSignal): Promise<void> {
 	if (telemetry.enabled) log.info('Trace started', { traceId: root.spanContext().traceId });
 	let exit: { exitCode: number; statusMessage: string };
 	try {
-		const { nrpzs, ema, ingested, crawlFinished } = await context.with(trace.setSpan(context.active(), root), () =>
-			crawl(signal, new Date()),
+		const { nrpzs, ema, ingested, crawlId, crawlFinished } = await context.with(
+			trace.setSpan(context.active(), root),
+			() => crawl(signal, new Date()),
 		);
 		await Actor.setValue('OUTPUT', {
 			...(ema === undefined ? nrpzs : { ...nrpzs, ema }),
-			...(ingested === undefined ? {} : { ingest: { recordsDelivered: ingested, crawlFinished } }),
+			...(ingested === undefined ? {} : { ingest: { crawlId, recordsDelivered: ingested, crawlFinished } }),
 			...reportedTraceId,
 		});
 		const outcomes = [evaluateOutcome(nrpzs, signal.aborted), ...(ema ? [evaluateOutcome(ema, signal.aborted)] : [])];

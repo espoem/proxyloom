@@ -13,7 +13,7 @@ Prices are the public AWS price list for eu-north-1, downloaded on 2026-12-04 (l
 | RDS PostgreSQL db.t4g.micro, single-AZ                              | 0.016 per hour                       | 1                                         | 0.0160         |
 | RDS gp3 storage                                                     | 0.12 per GB-month                    | 20 GB (per hour: 20 x 0.12 / 730)         | 0.0033         |
 | Interface endpoints (SSM and EventBridge, one zone each)            | 0.0105 per endpoint-hour             | 2                                         | 0.0210         |
-| Lambda (5 functions), SQS (3 queues), EventBridge, SSM standard, S3 | free tier or below one cent per hour | a demo's traffic                          | about 0        |
+| Lambda (5 functions), SQS (5 queues), EventBridge, SSM standard, S3 | free tier or below one cent per hour | a demo's traffic                          | about 0        |
 | ECR storage                                                         | 0.10 per GB-month                    | 2 images, under 1 GB, removed at teardown | about 0        |
 | CloudWatch Logs                                                     | 0.54 per GB ingested                 | one-day retention, a few MB               | about 0        |
 | **Total**                                                           |                                      |                                           | **about 0.04** |
@@ -65,7 +65,7 @@ for file in iam-documents/trust-*.json; do
 done
 ```
 
-`iam-documents/` is git-ignored output; delete it afterwards. The identity documents report only `REDUNDANT_RESOURCE` suggestions (an `s3:::proxyloom-*` and its `/*` listed side by side, on purpose); each trust document reports `CONFIRM_AUDIENCE_CLAIM_TYPE`. Then prove what the documents allow and refuse with `aws iam simulate-custom-policy` (read-only; it creates nothing). The script runs 79 cases: a role is created only with the boundary and never over `proxyloom-github-*`; every document refuses teleward resources by name and by `project=teleward` tag; the boundary allows `events:PutEvents` on `event-bus/teleward-*` and no other teleward action; the deploy role cannot assume the lookup, cfn-exec or default-qualifier roles and cannot read the database password; the teardown role deletes only tagged or `proxyloom-*` resources. It exits 1 on the first surprise:
+`iam-documents/` is git-ignored output; delete it afterwards. The identity documents report only `REDUNDANT_RESOURCE` suggestions (an `s3:::proxyloom-*` and its `/*` listed side by side, on purpose); each trust document reports `CONFIRM_AUDIENCE_CLAIM_TYPE`. Then prove what the documents allow and refuse with `aws iam simulate-custom-policy` (read-only; it creates nothing). The script runs 79 cases (the four added for the accuracy evaluation are counted from the source, and the total is unverified until the script runs against AWS): a role is created only with the boundary and never over `proxyloom-github-*`; every document refuses teleward resources by name and by `project=teleward` tag; the boundary allows `events:PutEvents` on `event-bus/teleward-*` and no other teleward action; the deploy role cannot assume the lookup, cfn-exec or default-qualifier roles and cannot read the database password; the teardown role deletes only tagged or `proxyloom-*` resources. It exits 1 on the first surprise:
 
 ```sh
 AWS_PROFILE=espoem AWS_REGION=eu-north-1 node scripts/aws-simulate-policies.ts
@@ -84,6 +84,8 @@ Read it. Each role trusts one environment of `espoem/proxyloom`, one workflow fi
 ```sh
 AWS_PROFILE=espoem AWS_REGION=eu-north-1 node scripts/aws-bootstrap-oidc.ts --apply
 ```
+
+If a deploy is the first after the accuracy evaluation was added, run the `--apply` command again first: the deploy role's execution policy gained four `lambda:*FunctionEventInvokeConfig` actions ([ADR 13](../adr/0013-accuracy-evaluation-after-each-crawl.md)).
 
 Do not use `--deploy-role-only`: the deploy workflow refuses to start without the teardown armed (step 5).
 

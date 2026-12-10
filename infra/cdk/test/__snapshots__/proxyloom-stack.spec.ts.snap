@@ -443,7 +443,7 @@ exports[`synth snapshot > keeps the template of the stack and of the registry st
           "SecurityGroupIds": [
             {
               "Fn::GetAtt": [
-                "NetworkFunctionSecurityGroup04BC7CB9",
+                "NetworkS3FunctionSecurityGroup7C43D434",
                 "GroupId",
               ],
             },
@@ -456,6 +456,29 @@ exports[`synth snapshot > keeps the template of the stack and of the registry st
         },
       },
       "Type": "AWS::Lambda::Function",
+    },
+    "AccuracyEvaluationEvaluatorFunctionEventInvokeConfig30CA3B14": {
+      "DependsOn": [
+        "NetworkVpcisolatedSubnet1RouteTableAssociation2AF38785",
+      ],
+      "Properties": {
+        "DestinationConfig": {
+          "OnFailure": {
+            "Destination": {
+              "Fn::GetAtt": [
+                "AccuracyEvaluationDeadLetterQueue7C523E2E",
+                "Arn",
+              ],
+            },
+          },
+        },
+        "FunctionName": {
+          "Ref": "AccuracyEvaluationEvaluatorFunctionB39229D6",
+        },
+        "MaximumRetryAttempts": 2,
+        "Qualifier": "$LATEST",
+      },
+      "Type": "AWS::Lambda::EventInvokeConfig",
     },
     "AccuracyEvaluationEvaluatorFunctionServiceRole7A873571": {
       "DependsOn": [
@@ -541,6 +564,20 @@ exports[`synth snapshot > keeps the template of the stack and of the registry st
         "PolicyDocument": {
           "Statement": [
             {
+              "Action": [
+                "sqs:SendMessage",
+                "sqs:GetQueueAttributes",
+                "sqs:GetQueueUrl",
+              ],
+              "Effect": "Allow",
+              "Resource": {
+                "Fn::GetAtt": [
+                  "AccuracyEvaluationDeadLetterQueue7C523E2E",
+                  "Arn",
+                ],
+              },
+            },
+            {
               "Action": "ssm:GetParameter",
               "Effect": "Allow",
               "Resource": {
@@ -561,34 +598,39 @@ exports[`synth snapshot > keeps the template of the stack and of the registry st
               },
             },
             {
-              "Action": [
-                "s3:GetObject*",
-                "s3:GetBucket*",
-                "s3:List*",
-              ],
+              "Action": "s3:GetObject",
               "Effect": "Allow",
-              "Resource": [
-                {
-                  "Fn::GetAtt": [
-                    "RawBucket0C3EE094",
-                    "Arn",
+              "Resource": {
+                "Fn::Join": [
+                  "",
+                  [
+                    {
+                      "Fn::GetAtt": [
+                        "RawBucket0C3EE094",
+                        "Arn",
+                      ],
+                    },
+                    "/ground-truth/*",
+                  ],
+                ],
+              },
+            },
+            {
+              "Action": "s3:ListBucket",
+              "Condition": {
+                "StringLike": {
+                  "s3:prefix": [
+                    "ground-truth/*",
                   ],
                 },
-                {
-                  "Fn::Join": [
-                    "",
-                    [
-                      {
-                        "Fn::GetAtt": [
-                          "RawBucket0C3EE094",
-                          "Arn",
-                        ],
-                      },
-                      "/ground-truth/*",
-                    ],
-                  ],
-                },
-              ],
+              },
+              "Effect": "Allow",
+              "Resource": {
+                "Fn::GetAtt": [
+                  "RawBucket0C3EE094",
+                  "Arn",
+                ],
+              },
             },
             {
               "Action": [
@@ -1354,6 +1396,27 @@ exports[`synth snapshot > keeps the template of the stack and of the registry st
       },
       "Type": "AWS::EC2::SecurityGroupIngress",
     },
+    "DatabaseSecurityGroupfromproxyloomdemoNetworkS3FunctionSecurityGroup066A4FC754325C7EA24F": {
+      "Properties": {
+        "Description": "PostgreSQL from the Lambda functions",
+        "FromPort": 5432,
+        "GroupId": {
+          "Fn::GetAtt": [
+            "DatabaseSecurityGroup5C91FDCB",
+            "GroupId",
+          ],
+        },
+        "IpProtocol": "tcp",
+        "SourceSecurityGroupId": {
+          "Fn::GetAtt": [
+            "NetworkS3FunctionSecurityGroup7C43D434",
+            "GroupId",
+          ],
+        },
+        "ToPort": 5432,
+      },
+      "Type": "AWS::EC2::SecurityGroupIngress",
+    },
     "ForwardRuleEventsRole92A354FA": {
       "Properties": {
         "AssumeRolePolicyDocument": {
@@ -1820,18 +1883,30 @@ exports[`synth snapshot > keeps the template of the stack and of the registry st
       },
       "Type": "AWS::EC2::SecurityGroupIngress",
     },
+    "NetworkEndpointSecurityGroupfromproxyloomdemoNetworkS3FunctionSecurityGroup066A4FC7443D4EDEBFA": {
+      "Properties": {
+        "Description": "Lambda to the endpoints",
+        "FromPort": 443,
+        "GroupId": {
+          "Fn::GetAtt": [
+            "NetworkEndpointSecurityGroup6DEF6240",
+            "GroupId",
+          ],
+        },
+        "IpProtocol": "tcp",
+        "SourceSecurityGroupId": {
+          "Fn::GetAtt": [
+            "NetworkS3FunctionSecurityGroup7C43D434",
+            "GroupId",
+          ],
+        },
+        "ToPort": 443,
+      },
+      "Type": "AWS::EC2::SecurityGroupIngress",
+    },
     "NetworkFunctionSecurityGroup04BC7CB9": {
       "Properties": {
-        "GroupDescription": "proxyloom VPC Lambda functions: outbound to the database, the two endpoints and the S3 gateway endpoint only",
-        "SecurityGroupEgress": [
-          {
-            "CidrIp": "0.0.0.0/0",
-            "Description": "S3 through the gateway endpoint",
-            "FromPort": 443,
-            "IpProtocol": "tcp",
-            "ToPort": 443,
-          },
-        ],
+        "GroupDescription": "proxyloom VPC Lambda functions: outbound to the database and the two endpoints only",
         "Tags": [
           {
             "Key": "expires-at",
@@ -1886,6 +1961,80 @@ exports[`synth snapshot > keeps the template of the stack and of the registry st
         "GroupId": {
           "Fn::GetAtt": [
             "NetworkFunctionSecurityGroup04BC7CB9",
+            "GroupId",
+          ],
+        },
+        "IpProtocol": "tcp",
+        "ToPort": 443,
+      },
+      "Type": "AWS::EC2::SecurityGroupEgress",
+    },
+    "NetworkS3FunctionSecurityGroup7C43D434": {
+      "Properties": {
+        "GroupDescription": "proxyloom VPC Lambda function that reads and writes S3: the database, the two endpoints and the S3 gateway endpoint only",
+        "SecurityGroupEgress": [
+          {
+            "CidrIp": "0.0.0.0/0",
+            "Description": "S3 through the gateway endpoint",
+            "FromPort": 443,
+            "IpProtocol": "tcp",
+            "ToPort": 443,
+          },
+        ],
+        "Tags": [
+          {
+            "Key": "expires-at",
+            "Value": "2026-12-04T11:00:00Z",
+          },
+          {
+            "Key": "project",
+            "Value": "proxyloom",
+          },
+          {
+            "Key": "stage",
+            "Value": "demo",
+          },
+        ],
+        "VpcId": {
+          "Ref": "NetworkVpc7FB7348F",
+        },
+      },
+      "Type": "AWS::EC2::SecurityGroup",
+    },
+    "NetworkS3FunctionSecurityGrouptoproxyloomdemoDatabaseSecurityGroupFAF946125432FA626DFB": {
+      "Properties": {
+        "Description": "PostgreSQL",
+        "DestinationSecurityGroupId": {
+          "Fn::GetAtt": [
+            "DatabaseSecurityGroup5C91FDCB",
+            "GroupId",
+          ],
+        },
+        "FromPort": 5432,
+        "GroupId": {
+          "Fn::GetAtt": [
+            "NetworkS3FunctionSecurityGroup7C43D434",
+            "GroupId",
+          ],
+        },
+        "IpProtocol": "tcp",
+        "ToPort": 5432,
+      },
+      "Type": "AWS::EC2::SecurityGroupEgress",
+    },
+    "NetworkS3FunctionSecurityGrouptoproxyloomdemoNetworkEndpointSecurityGroup6822266B443AF2FEF4C": {
+      "Properties": {
+        "Description": "the two endpoints",
+        "DestinationSecurityGroupId": {
+          "Fn::GetAtt": [
+            "NetworkEndpointSecurityGroup6DEF6240",
+            "GroupId",
+          ],
+        },
+        "FromPort": 443,
+        "GroupId": {
+          "Fn::GetAtt": [
+            "NetworkS3FunctionSecurityGroup7C43D434",
             "GroupId",
           ],
         },

@@ -82,6 +82,7 @@ jobs:
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           filter: "@proxyloom/scripts..."
+          store-cache: "false"
       - name: Assume the teardown role (GitHub OIDC, the production-teardown environment)
         uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
         with:

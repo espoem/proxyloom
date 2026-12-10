@@ -1,5 +1,9 @@
 rules:
   # The composite action is called as `./.github/actions/...`, the form GitHub documents and actionlint accepts. actionlint
-  # rejects the `$/...` form this rule asks for (no ref), so the rule is off until actionlint reads it.
+  # rejects the `$/...` form this rule asks for (no ref), so the rule is ignored in the three workflows that call the action
+  # and stays on for every other file.
   self-repository:
-    disable: true
+    ignore:
+      - ci.yml
+      - deploy.yml
+      - teardown.yml

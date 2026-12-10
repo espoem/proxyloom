@@ -100,6 +100,12 @@ const ACTIONS: Record<string, string[]> = {
 		'ec2:DescribeVpcs',
 	],
 	'AWS::Lambda::Permission': ['lambda:AddPermission', 'lambda:RemovePermission'],
+	'AWS::Lambda::EventInvokeConfig': [
+		'lambda:PutFunctionEventInvokeConfig',
+		'lambda:UpdateFunctionEventInvokeConfig',
+		'lambda:DeleteFunctionEventInvokeConfig',
+		'lambda:GetFunctionEventInvokeConfig',
+	],
 	'AWS::Lambda::EventSourceMapping': [
 		'lambda:CreateEventSourceMapping',
 		'lambda:UpdateEventSourceMapping',

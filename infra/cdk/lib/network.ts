@@ -23,6 +23,8 @@ export class Network extends Construct {
 	/** The one subnet the functions and the two interface endpoints share, so the endpoints bill for one zone. */
 	readonly functionSubnet: ec2.ISubnet;
 	readonly functionSecurityGroup: ec2.SecurityGroup;
+	/** The group of the one function that also reaches S3 (the accuracy evaluator); the other functions do not get the S3 rule. */
+	readonly s3FunctionSecurityGroup: ec2.SecurityGroup;
 
 	constructor(scope: Construct, id: string) {
 		super(scope, id);
@@ -39,8 +41,13 @@ export class Network extends Construct {
 
 		this.functionSecurityGroup = new ec2.SecurityGroup(this, 'FunctionSecurityGroup', {
 			vpc: this.vpc,
+			description: 'proxyloom VPC Lambda functions: outbound to the database and the two endpoints only',
+			allowAllOutbound: false,
+		});
+		this.s3FunctionSecurityGroup = new ec2.SecurityGroup(this, 'S3FunctionSecurityGroup', {
+			vpc: this.vpc,
 			description:
-				'proxyloom VPC Lambda functions: outbound to the database, the two endpoints and the S3 gateway endpoint only',
+				'proxyloom VPC Lambda function that reads and writes S3: the database, the two endpoints and the S3 gateway endpoint only',
 			allowAllOutbound: false,
 		});
 		const endpointSecurityGroup = new ec2.SecurityGroup(this, 'EndpointSecurityGroup', {
@@ -48,8 +55,10 @@ export class Network extends Construct {
 			description: 'proxyloom interface endpoints: 443 from the VPC Lambda functions',
 			allowAllOutbound: false,
 		});
-		endpointSecurityGroup.addIngressRule(this.functionSecurityGroup, ec2.Port.tcp(443), 'Lambda to the endpoints');
-		this.functionSecurityGroup.addEgressRule(endpointSecurityGroup, ec2.Port.tcp(443), 'the two endpoints');
+		for (const group of [this.functionSecurityGroup, this.s3FunctionSecurityGroup]) {
+			endpointSecurityGroup.addIngressRule(group, ec2.Port.tcp(443), 'Lambda to the endpoints');
+			group.addEgressRule(endpointSecurityGroup, ec2.Port.tcp(443), 'the two endpoints');
+		}
 		for (const [name, service] of [
 			['Ssm', ec2.InterfaceVpcEndpointAwsService.SSM],
 			['Events', ec2.InterfaceVpcEndpointAwsService.EVENTBRIDGE],
@@ -65,11 +74,20 @@ export class Network extends Construct {
 			service: ec2.GatewayVpcEndpointAwsService.S3,
 			subnets: [{ subnets: [this.functionSubnet] }],
 		});
-		// The S3 gateway endpoint answers from public S3 addresses, so the group must let 443 out to them. The managed
+		// The S3 gateway endpoint answers from public S3 addresses, so the evaluator's group must let 443 out to them. The managed
 		// prefix list that names those addresses has an id per region that no template can look up without a custom
 		// resource, so the rule is `0.0.0.0/0` on 443. It reaches nothing else: the subnet has no route to the internet
 		// (the stack has no `AWS::EC2::Route`, which the synth test pins), only the endpoints answer.
-		this.functionSecurityGroup.addEgressRule(ec2.Peer.anyIpv4(), ec2.Port.tcp(443), 'S3 through the gateway endpoint');
+		this.s3FunctionSecurityGroup.addEgressRule(
+			ec2.Peer.anyIpv4(),
+			ec2.Port.tcp(443),
+			'S3 through the gateway endpoint',
+		);
+	}
+
+	/** Passed to the accuracy evaluator: the database, the endpoints and S3. */
+	get s3FunctionNetwork(): FunctionNetwork {
+		return { ...this.functionNetwork, securityGroups: [this.s3FunctionSecurityGroup] };
 	}
 
 	/** Passed to a `lambda.Function` that reads the database. */

@@ -4,6 +4,7 @@ import * as events from 'aws-cdk-lib/aws-events';
 import * as targets from 'aws-cdk-lib/aws-events-targets';
 import * as iam from 'aws-cdk-lib/aws-iam';
 import * as lambda from 'aws-cdk-lib/aws-lambda';
+import { SqsDestination } from 'aws-cdk-lib/aws-lambda-destinations';
 import { SqsEventSource } from 'aws-cdk-lib/aws-lambda-event-sources';
 import * as logs from 'aws-cdk-lib/aws-logs';
 import type * as s3 from 'aws-cdk-lib/aws-s3';
@@ -75,12 +76,23 @@ export class AccuracyEvaluation extends Construct {
 			resourceName: props.passwordParameterName.slice(1),
 		});
 
+		// One dead-letter queue for both functions: a staging message that failed three times, and an evaluation that the
+		// asynchronous invocation gave up on (an out-of-memory kill on a real file, an unreachable database).
+		this.deadLetterQueue = new sqs.Queue(this, 'DeadLetterQueue', {
+			queueName: `${props.prefix}-crawl-finished-dlq`,
+			retentionPeriod: Duration.days(14),
+			enforceSSL: true,
+		});
+
 		this.evaluator = new lambda.DockerImageFunction(this, 'EvaluatorFunction', {
 			functionName: `${props.prefix}-accuracy-eval`,
 			code: image('proxyloom_accuracy_eval.handler.evaluate_handler'),
 			timeout: EVALUATOR_TIMEOUT,
 			memorySize: EVALUATOR_MEMORY_MB,
-			// Lambda retries an asynchronous call twice by default; the result object and the event id are deterministic per crawl.
+			// Started with `InvocationType=Event`: Lambda retries twice, then sends the failed event to the dead-letter queue. The
+			// result object and the event id are deterministic per crawl, so a retry overwrites and does not duplicate.
+			retryAttempts: 2,
+			onFailure: new SqsDestination(this.deadLetterQueue),
 			environment: {
 				DATABASE_URL: props.databaseUrl,
 				DATABASE_PASSWORD_PARAMETER: props.passwordParameterName,
@@ -91,7 +103,21 @@ export class AccuracyEvaluation extends Construct {
 			logGroup: logGroup('EvaluatorLogs', 'accuracy-eval'),
 		});
 		this.evaluator.addToRolePolicy(new iam.PolicyStatement({ actions: ['ssm:GetParameter'], resources: [password] }));
-		props.rawBucket.grantRead(this.evaluator, `${GROUND_TRUTH_PREFIX}*`);
+		// Not `grantRead`: it also grants `s3:List*` on the whole bucket, which would let the evaluator list `raw/`. The
+		// list right is limited to the staged prefix, so a missing file answers 404 and not AccessDenied.
+		this.evaluator.addToRolePolicy(
+			new iam.PolicyStatement({
+				actions: ['s3:GetObject'],
+				resources: [props.rawBucket.arnForObjects(`${GROUND_TRUTH_PREFIX}*`)],
+			}),
+		);
+		this.evaluator.addToRolePolicy(
+			new iam.PolicyStatement({
+				actions: ['s3:ListBucket'],
+				resources: [props.rawBucket.bucketArn],
+				conditions: { StringLike: { 's3:prefix': [`${GROUND_TRUTH_PREFIX}*`] } },
+			}),
+		);
 		props.rawBucket.grantPut(this.evaluator, `${ACCURACY_RESULT_PREFIX}*`);
 		props.bus.grantPutEventsTo(this.evaluator);
 
@@ -110,11 +136,6 @@ export class AccuracyEvaluation extends Construct {
 		props.rawBucket.grantPut(this.stage, `${GROUND_TRUTH_PREFIX}*`);
 		this.evaluator.grantInvoke(this.stage);
 
-		this.deadLetterQueue = new sqs.Queue(this, 'DeadLetterQueue', {
-			queueName: `${props.prefix}-crawl-finished-dlq`,
-			retentionPeriod: Duration.days(14),
-			enforceSSL: true,
-		});
 		this.queue = new sqs.Queue(this, 'Queue', {
 			queueName: `${props.prefix}-crawl-finished`,
 			deliveryDelay: EVALUATION_DELAY,

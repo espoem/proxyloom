@@ -69,10 +69,12 @@ export class ProxyloomStack extends Stack {
 			vpc: network.vpc,
 			passwordParameterName: SECRET_PARAMETERS.databasePassword,
 			instanceIdentifier: `${prefix}-db`,
-			allowFrom: [network.functionSecurityGroup],
+			allowFrom: [network.functionSecurityGroup, network.s3FunctionSecurityGroup],
 		});
 		// The Lambda group has no open outbound rule, so the way to the database is a rule of its own.
-		network.functionSecurityGroup.addEgressRule(database.securityGroup, ec2.Port.tcp(5432), 'PostgreSQL');
+		for (const group of [network.functionSecurityGroup, network.s3FunctionSecurityGroup]) {
+			group.addEgressRule(database.securityGroup, ec2.Port.tcp(5432), 'PostgreSQL');
+		}
 
 		const ingest = new IngestApi(this, 'IngestApi', {
 			prefix,
@@ -101,7 +103,7 @@ export class ProxyloomStack extends Stack {
 			prefix,
 			repository: normalizerRepository,
 			imageTag: props.imageTag,
-			network: network.functionNetwork,
+			network: network.s3FunctionNetwork,
 			bus,
 			rawBucket,
 			databaseUrl: normalizerDatabaseUrl,

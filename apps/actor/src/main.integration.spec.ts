@@ -358,7 +358,10 @@ describe('Actor process lifecycle', () => {
 			expect(finished?.body).toMatchObject({ providers_sent: 5, medicines_sent: 5 });
 			expect(String(finished?.body['crawl_id'])).toMatch(/^[a-z0-9][a-z0-9-]{0,62}$/);
 			expect(finished?.body['crawled_at']).toBe(ingest.calls[0]?.body['crawled_at']);
-			expect(readOutput(result.storageDir)).toMatchObject({ ingest: { recordsDelivered: 10, crawlFinished: true } });
+			expect(readOutput(result.storageDir)).toMatchObject({
+				ingest: { crawlId: finished?.body['crawl_id'], recordsDelivered: 10, crawlFinished: true },
+			});
+			expect(result.output).toContain(`Crawl id ${String(finished?.body['crawl_id'])}`);
 			expect(result.output).not.toContain('secret-token-0123456789');
 		} finally {
 			rmSync(result.storageDir, { recursive: true, force: true });
