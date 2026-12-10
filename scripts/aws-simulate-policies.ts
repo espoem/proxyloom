@@ -671,6 +671,15 @@ export const cases = (account: string): Case[] => {
 		},
 		// The teardown role (scheduled, production-teardown environment).
 		{
+			// DescribeStacks without a stack name (the teardown's scan) is authorized as ListStacks.
+			name: 'the teardown role lists the stacks',
+			policy: 'teardown',
+			action: 'cloudformation:ListStacks',
+			resource: '*',
+			context: region,
+			expect: 'allowed',
+		},
+		{
 			name: 'the teardown role deletes a proxyloom stack',
 			policy: 'teardown',
 			action: 'cloudformation:DeleteStack',
