@@ -65,7 +65,7 @@ for file in iam-documents/trust-*.json; do
 done
 ```
 
-`iam-documents/` is git-ignored output; delete it afterwards. The identity documents report only `REDUNDANT_RESOURCE` suggestions (an `s3:::proxyloom-*` and its `/*` listed side by side, on purpose); each trust document reports `CONFIRM_AUDIENCE_CLAIM_TYPE`. Then prove what the documents allow and refuse with `aws iam simulate-custom-policy` (read-only; it creates nothing). The script runs 82 cases (the seven added for the accuracy evaluation are counted from the source; the total and all seven are unverified until the script runs against AWS): a role is created only with the boundary and never over `proxyloom-github-*`; every document refuses teleward resources by name and by `project=teleward` tag; the boundary allows `events:PutEvents` on `event-bus/teleward-*` and no other teleward action; the deploy role cannot assume the lookup, cfn-exec or default-qualifier roles and cannot read the database password; the teardown role deletes only tagged or `proxyloom-*` resources. It exits 1 on the first surprise:
+`iam-documents/` is git-ignored output; delete it afterwards. The identity documents report only `REDUNDANT_RESOURCE` suggestions (an `s3:::proxyloom-*` and its `/*` listed side by side, on purpose); each trust document reports `CONFIRM_AUDIENCE_CLAIM_TYPE`. Then prove what the documents allow and refuse with `aws iam simulate-custom-policy` (read-only; it creates nothing). The script runs 93 cases (all pass against AWS): a role is created only with the boundary and never over `proxyloom-github-*`; every document refuses teleward resources by name (including its CDK bootstrap bucket, repository and parameter) and by `project=teleward` tag; the boundary allows `events:PutEvents` on `event-bus/teleward-*` and no other teleward action; the deploy role cannot assume the lookup, cfn-exec or default-qualifier roles and cannot read the database password; the teardown role deletes only tagged or `proxyloom-*` resources. It exits 1 on the first surprise:
 
 ```sh
 AWS_PROFILE=espoem AWS_REGION=eu-north-1 node scripts/aws-simulate-policies.ts
@@ -97,7 +97,7 @@ The account is bootstrapped with this project's qualifier (`pxloom`) and toolkit
 ACCOUNT="$(aws sts get-caller-identity --query Account --output text --profile espoem)"
 pnpm -C infra/cdk exec cdk bootstrap "aws://${ACCOUNT}/eu-north-1" --profile espoem \
   --qualifier pxloom --toolkit-stack-name proxyloom-toolkit \
-  --cloudformation-execution-policies "arn:aws:iam::${ACCOUNT}:policy/proxyloom-cdk-execution-infrastructure,arn:aws:iam::${ACCOUNT}:policy/proxyloom-cdk-execution-services"
+  --cloudformation-execution-policies "arn:aws:iam::${ACCOUNT}:policy/proxyloom-cdk-execution-infrastructure,arn:aws:iam::${ACCOUNT}:policy/proxyloom-cdk-execution-services,arn:aws:iam::${ACCOUNT}:policy/proxyloom-cdk-execution-isolation"
 ```
 
 If a deploy later fails with `AccessDenied` in CloudFormation, the execution policy lacks an action the stack needs: add it to `executionPolicies()` in `scripts/aws-oidc-policy.ts` (and the resource type to the table in `infra/cdk/test/execution-policy.spec.ts`, which fails for a type it does not know), rerun step 3 `--apply` (it adds a policy version) and redeploy. Do not widen the policy to `*`.
