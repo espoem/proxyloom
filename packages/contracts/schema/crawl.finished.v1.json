@@ -1,0 +1,112 @@
+{
+	"$schema": "https://json-schema.org/draft/2020-12/schema",
+	"$id": "https://raw.githubusercontent.com/espoem/proxyloom/main/packages/contracts/schema/crawl.finished.v1.json",
+	"$defs": {
+		"CrawlFinishedData": {
+			"description": "Event data for cz.espoem.proxyloom.crawl.finished.v1.",
+			"properties": {
+				"crawl_id": {
+					"description": "Identifier of the crawl, chosen by the Actor. It names the accuracy evaluation.",
+					"pattern": "^[a-z0-9][a-z0-9-]{0,62}(?![\\s\\S])",
+					"title": "Crawl Id",
+					"type": "string"
+				},
+				"crawled_at": {
+					"description": "The crawl time every record of this crawl carries.",
+					"format": "date-time",
+					"title": "Crawled At",
+					"type": "string"
+				},
+				"finished_at": {
+					"description": "Time the Actor delivered its last record.",
+					"format": "date-time",
+					"title": "Finished At",
+					"type": "string"
+				},
+				"providers_sent": {
+					"description": "NRPZS records the Actor delivered.",
+					"minimum": 0,
+					"title": "Providers Sent",
+					"type": "integer"
+				},
+				"medicines_sent": {
+					"description": "EMA records the Actor delivered.",
+					"minimum": 0,
+					"title": "Medicines Sent",
+					"type": "integer"
+				}
+			},
+			"required": ["crawl_id", "crawled_at", "finished_at", "providers_sent", "medicines_sent"],
+			"title": "CrawlFinishedData",
+			"type": "object"
+		}
+	},
+	"description": "CloudEvents 1.0 envelope for the end of one crawl.",
+	"properties": {
+		"specversion": {
+			"const": "1.0",
+			"default": "1.0",
+			"title": "Specversion",
+			"type": "string"
+		},
+		"id": {
+			"minLength": 1,
+			"title": "Id",
+			"type": "string"
+		},
+		"source": {
+			"description": "URI-reference of the producer.",
+			"minLength": 1,
+			"pattern": "^[^\\s\\x00-\\x1f\\x7f-\\x9f]+(?![\\s\\S])",
+			"title": "Source",
+			"type": "string"
+		},
+		"type": {
+			"const": "cz.espoem.proxyloom.crawl.finished.v1",
+			"default": "cz.espoem.proxyloom.crawl.finished.v1",
+			"description": "Versioned CloudEvent type for crawl.finished v1.",
+			"title": "Type",
+			"type": "string"
+		},
+		"time": {
+			"description": "RFC 3339 timestamp; a timezone offset is required.",
+			"format": "date-time",
+			"title": "Time",
+			"type": "string"
+		},
+		"datacontenttype": {
+			"const": "application/json",
+			"default": "application/json",
+			"title": "Datacontenttype",
+			"type": "string"
+		},
+		"dataschema": {
+			"description": "Immutable tag-pinned schema URL for crawl.finished v1.",
+			"format": "uri",
+			"minLength": 1,
+			"pattern": "^https://raw\\.githubusercontent\\.com/espoem/proxyloom/contracts-v(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)/packages/contracts/schema/crawl\\.finished\\.v1\\.json(?![\\s\\S])",
+			"title": "Dataschema",
+			"type": "string"
+		},
+		"traceparent": {
+			"anyOf": [
+				{
+					"pattern": "^(?!ff)[0-9a-f]{2}-(?!0{32})[0-9a-f]{32}-(?!0{16})[0-9a-f]{16}-[0-9a-f]{2}(?![\\s\\S])",
+					"type": "string"
+				},
+				{
+					"type": "null"
+				}
+			],
+			"default": null,
+			"description": "W3C trace context (distributed tracing extension).",
+			"title": "Traceparent"
+		},
+		"data": {
+			"$ref": "#/$defs/CrawlFinishedData"
+		}
+	},
+	"required": ["id", "source", "time", "dataschema", "data", "specversion", "type", "datacontenttype"],
+	"title": "CrawlFinishedEvent",
+	"type": "object"
+}

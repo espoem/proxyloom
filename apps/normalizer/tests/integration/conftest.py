@@ -150,6 +150,7 @@ class Pipeline:
 	dlq: str
 	upserted_queue: str
 	accuracy_queue: str
+	finished_queue: str
 
 	def client(self, service: str) -> Any:
 		return aws(service, self.endpoint)
@@ -185,7 +186,20 @@ def pipeline(floci_endpoint: str) -> Pipeline:
 	):
 		events.put_rule(Name=f"{source}-{suffix}", EventBusName=bus, EventPattern=f'{{"source":["{source}"]}}')
 		events.put_targets(Rule=f"{source}-{suffix}", EventBusName=bus, Targets=[{"Id": "1", "Arn": arn}])
-	return Pipeline(floci_endpoint, bucket, bus, ingest_url, dlq_url, upserted_url, accuracy_url)
+	# The accuracy evaluation's trigger, wired as infra/cdk/lib/accuracy-evaluation.ts wires it: the crawl.finished
+	# event, by source and detail-type, to a queue, as the bare CloudEvent (`$.detail`).
+	finished_url, finished_arn = queue("finished")
+	events.put_rule(
+		Name=f"crawl-finished-{suffix}",
+		EventBusName=bus,
+		EventPattern='{"source":["cz.espoem.proxyloom.crawl"],"detail-type":["cz.espoem.proxyloom.crawl.finished.v1"]}',
+	)
+	events.put_targets(
+		Rule=f"crawl-finished-{suffix}",
+		EventBusName=bus,
+		Targets=[{"Id": "1", "Arn": finished_arn, "InputPath": "$.detail"}],
+	)
+	return Pipeline(floci_endpoint, bucket, bus, ingest_url, dlq_url, upserted_url, accuracy_url, finished_url)
 
 
 def receive(

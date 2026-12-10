@@ -17,7 +17,7 @@ INVALID_DIR = CONTRACTS_ROOT / "examples" / "provider.upserted.v1" / "invalid"
 
 def test_generated_schemas_are_valid_draft_2020_12_and_synced_with_ts_package() -> None:
 	schema_files = sorted((CONTRACTS_ROOT / "schema").glob("*.json"))
-	assert len(schema_files) == 8
+	assert len(schema_files) == 10
 	for schema_file in schema_files:
 		parsed = json.loads(schema_file.read_text(encoding="utf-8"))
 		assert parsed["$schema"] == "https://json-schema.org/draft/2020-12/schema"

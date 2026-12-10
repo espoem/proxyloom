@@ -15,7 +15,7 @@ export const EMA_ACKNOWLEDGEMENT: EmaAcknowledgement = Object.freeze({
 });
 
 /** What the extractor hands to the validator: the shape of `MedicineRecord`, with no promise that it is valid. */
-export type MedicineCandidate = Record<string, unknown>;
+type MedicineCandidate = Record<string, unknown>;
 
 /** `08/02/2018` as the page writes a date. Disjoint classes, so the match is linear. */
 const PAGE_DATE = /^([0-9]{2})\/([0-9]{2})\/([0-9]{4})$/;

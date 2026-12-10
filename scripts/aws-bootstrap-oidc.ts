@@ -27,7 +27,8 @@ import { GetCallerIdentityCommand, STSClient } from '@aws-sdk/client-sts';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { buildPlan, CDK_QUALIFIER, REGION, TOOLKIT_STACK_NAME, type Plan } from './aws-oidc-policy.ts';
+import { buildPlan, CDK_QUALIFIER, TOOLKIT_STACK_NAME, type Plan } from './aws-oidc-policy.ts';
+import { REGION } from './proxyloom-names.ts';
 
 const missing = (error: unknown) => error instanceof Error && /NoSuchEntity/.test(error.name);
 

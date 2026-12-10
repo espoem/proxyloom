@@ -1,4 +1,6 @@
 import { spawn } from 'node:child_process';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -93,6 +95,30 @@ function datasetItems(storageDir: string): ProviderRecord[] {
 /** The EMA records of the default dataset (they have `product_number`). */
 function medicineItems(storageDir: string): MedicineRecord[] {
 	return allDatasetItems(storageDir).filter((item) => 'product_number' in item) as unknown as MedicineRecord[];
+}
+
+/** A real HTTP server that plays the ingest API: it answers 202 (or `finishedStatus` on the end-of-crawl route) and records the calls. */
+async function startIngest(finishedStatus = 202): Promise<{
+	server: Server;
+	url: string;
+	calls: { path: string; authorization: string | undefined; body: Record<string, unknown> }[];
+}> {
+	const calls: { path: string; authorization: string | undefined; body: Record<string, unknown> }[] = [];
+	const server = createServer((request, response) => {
+		const chunks: Buffer[] = [];
+		request.on('data', (chunk: Buffer) => chunks.push(chunk));
+		request.on('end', () => {
+			const path = request.url ?? '';
+			calls.push({
+				path,
+				authorization: request.headers.authorization,
+				body: JSON.parse(Buffer.concat(chunks).toString('utf8')) as Record<string, unknown>,
+			});
+			response.writeHead(path === '/ingest/finished' ? finishedStatus : 202).end('{}');
+		});
+	});
+	await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+	return { server, url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, calls };
 }
 
 describe('Actor against tinyproxy and the fixture site in containers', () => {
@@ -304,6 +330,63 @@ describe('Actor process lifecycle', () => {
 			expect(result.output).toContain('EMA: Finished');
 		} finally {
 			rmSync(result.storageDir, { recursive: true, force: true });
+		}
+	}, 60_000);
+
+	it('delivers the records of both Sources, then tells ingest the crawl finished (the accuracy evaluation trigger)', async () => {
+		const ingest = await startIngest();
+		const { port } = new URL(fixture.origin);
+		const result = await runActor({
+			input: {
+				startUrl: `${fixture.origin}/poskytovatele/`,
+				emaStartUrl: `http://localhost:${port}/en/medicines/human/EPAR/`,
+				allowFastHostRates: true,
+				hostRates: '127.0.0.1=20/s,localhost=20/s',
+			},
+			env: {
+				ROTATOR_UPSTREAMS: upstream.url,
+				ROTATOR_ALLOW_PRIVATE_TARGETS: 'true',
+				INGEST_URL: ingest.url,
+				INGEST_TOKEN: 'secret-token-0123456789',
+			},
+		});
+		try {
+			expectExit(result, 0);
+			expect(ingest.calls.map((call) => call.path)).toEqual(['/ingest', '/ingest/medicines', '/ingest/finished']);
+			const finished = ingest.calls.at(-1);
+			expect(finished?.authorization).toBe('Bearer secret-token-0123456789');
+			expect(finished?.body).toMatchObject({ providers_sent: 5, medicines_sent: 5 });
+			expect(String(finished?.body['crawl_id'])).toMatch(/^[a-z0-9][a-z0-9-]{0,62}$/);
+			expect(finished?.body['crawled_at']).toBe(ingest.calls[0]?.body['crawled_at']);
+			expect(readOutput(result.storageDir)).toMatchObject({
+				ingest: { crawlId: finished?.body['crawl_id'], recordsDelivered: 10, crawlFinished: true },
+			});
+			expect(result.output).toContain(`Crawl id ${String(finished?.body['crawl_id'])}`);
+			expect(result.output).not.toContain('secret-token-0123456789');
+		} finally {
+			rmSync(result.storageDir, { recursive: true, force: true });
+			await new Promise((done) => ingest.server.close(done));
+		}
+	}, 60_000);
+
+	it('still exits 0 when ingest refuses the end-of-crawl notice, and says so in OUTPUT', async () => {
+		const ingest = await startIngest(400);
+		const result = await runActor({
+			input: { startUrl: `${fixture.origin}/poskytovatele/`, allowFastHostRates: true, hostRates: '127.0.0.1=20/s' },
+			env: {
+				ROTATOR_UPSTREAMS: upstream.url,
+				ROTATOR_ALLOW_PRIVATE_TARGETS: 'true',
+				INGEST_URL: ingest.url,
+				INGEST_TOKEN: 'secret-token-0123456789',
+			},
+		});
+		try {
+			expectExit(result, 0);
+			expect(readOutput(result.storageDir)).toMatchObject({ ingest: { recordsDelivered: 5, crawlFinished: false } });
+			expect(result.output).toContain('was not told the crawl finished');
+		} finally {
+			rmSync(result.storageDir, { recursive: true, force: true });
+			await new Promise((done) => ingest.server.close(done));
 		}
 	}, 60_000);
 

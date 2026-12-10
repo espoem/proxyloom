@@ -32,7 +32,7 @@ import {
 	type StackSummary,
 	type TaggedResource,
 } from './aws-teardown-core.ts';
-import { STACK_NAME } from './proxyloom-names.ts';
+import { REGION, STACK_NAME } from './proxyloom-names.ts';
 import { GetResourcesCommand, ResourceGroupsTaggingAPIClient } from '@aws-sdk/client-resource-groups-tagging-api';
 import {
 	isPause,
@@ -42,8 +42,6 @@ import {
 	type Backend,
 	type StackReport,
 } from './aws-teardown-run.ts';
-
-const REGION = 'eu-north-1';
 
 const missing = (error: unknown, pattern: RegExp) =>
 	error instanceof Error && pattern.test(`${error.name} ${error.message}`);

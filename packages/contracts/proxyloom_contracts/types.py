@@ -68,7 +68,7 @@ PostalCode = Annotated[
 ]
 
 # C0 controls, DEL and C1 controls. Written once so every pattern below rejects the same characters.
-_CONTROLS = r"\x00-\x1f\x7f-\x9f"
+CONTROL_CHARACTERS = r"\x00-\x1f\x7f-\x9f"
 
 # A non-empty string with at least one non-whitespace character and no control character. The value is stored
 # exactly as given: nothing is stripped, so what a producer validates is what a consumer reads.
@@ -79,8 +79,8 @@ NonEmptyStr = Annotated[
 	str,
 	Field(
 		min_length=1,
-		pattern=rf"^[^{_CONTROLS}]*[^\s{_CONTROLS}][^{_CONTROLS}]*$",
-		json_schema_extra={"pattern": rf"^(?![\s\S]*[{_CONTROLS}])[\s\S]*\S"},
+		pattern=rf"^[^{CONTROL_CHARACTERS}]*[^\s{CONTROL_CHARACTERS}][^{CONTROL_CHARACTERS}]*$",
+		json_schema_extra={"pattern": rf"^(?![\s\S]*[{CONTROL_CHARACTERS}])[\s\S]*\S"},
 	),
 ]
 
@@ -96,7 +96,7 @@ _HTTP_URL: TypeAdapter[AnyHttpUrl] = TypeAdapter(AnyHttpUrl)
 # The authority of an http(s) URL as the schema states it: optional userinfo, a required host and an optional port of
 # at most 65535. The model uses the same pattern, and `AnyHttpUrl` still parses the result, so a URL the schema accepts
 # is one the model accepts. No character class here admits whitespace or a control.
-_URL_BLOCKED = rf"\s{_CONTROLS}"
+_URL_BLOCKED = rf"\s{CONTROL_CHARACTERS}"
 # Any host the URL grammar allows (what `HttpUrlStr` accepts, including international names as given).
 _URL_ANY_HOST = rf"[^/?#@:\[\]{_URL_BLOCKED}]+"
 # A host name of letters, digits and hyphens in dot-separated labels (an IPv4 address is such a name). `%` and every

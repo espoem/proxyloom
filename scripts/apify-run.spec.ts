@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
 	execute,
 	LOCAL_DEADLINE_SECONDS,
+	EMA_EPAR_URLS,
 	RUN_MEMORY_MB,
 	RUN_TIMEOUT_SECONDS,
 	runInput,
@@ -9,6 +10,7 @@ import {
 	type ApifyApi,
 	type Run,
 } from './apify-run.ts';
+import { parseActorInput } from '../apps/actor/src/input.ts';
 import { INGEST_FUNCTION_URL } from './proxyloom-names.ts';
 
 const env = {
@@ -27,12 +29,22 @@ describe('the ingest URL', () => {
 	])('is refused for %s', (url) => expect(INGEST_FUNCTION_URL.test(url)).toBe(false));
 });
 
+describe('runInput against the Actor input check', () => {
+	it('is accepted by the Actor, keeps the NRPZS okres start URL and crawls EMA too', () => {
+		const parsed = parseActorInput(runInput(env));
+		expect(parsed.startUrl).toBe(env.ACTOR_START_URL);
+		expect(parsed.emaEparUrls).toEqual(EMA_EPAR_URLS);
+		expect(parsed.ingest?.baseUrl).toBe('https://abc.lambda-url.eu-north-1.on.aws');
+	});
+});
+
 describe('runInput', () => {
 	it('is one host, a few records and the ingest target without a trailing slash', () => {
 		expect(runInput(env)).toEqual({
 			startUrl: env.ACTOR_START_URL,
+			emaEparUrls: ['https://www.ema.europa.eu/en/medicines/human/EPAR/ozempic'],
 			maxRecords: 20,
-			hostRates: 'nrpzs.uzis.cz=1/s',
+			hostRates: 'nrpzs.uzis.cz=1/s,www.ema.europa.eu=10/m:burst=1',
 			ingestUrl: 'https://abc.lambda-url.eu-north-1.on.aws',
 			ingestToken: env.INGEST_TOKEN,
 		});

@@ -13,6 +13,7 @@ allowBuilds:
   ssh2: false
 
 minimumReleaseAgeExclude:
+  - 'cross-spawn@7.1.1'
   - '@commitlint/cli@21.3.0'
   - '@commitlint/config-conventional@21.3.0'
   - '@commitlint/config-validator@21.3.0'
@@ -31,6 +32,8 @@ minimumReleaseAgeExclude:
 # minimatch GHSA-g3hv-75wg-m249 (via testcontainers and @nxlv/python archivers) and
 # katex GHSA-238p-pmpm-9mq7 (via markdownlint-cli2 math extension).
 overrides:
+  # GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh, GHSA-w3gc-668g-rf8f: fixed in 7.1.1.
+  'cross-spawn@<7.1.1': 7.1.1
   'minimatch@>=7.0.0 <11.0.1': ^11.0.1
   'katex@>=0.11.0 <0.18.2': ^0.18.2
 

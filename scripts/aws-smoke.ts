@@ -15,10 +15,9 @@ import { GetParameterCommand, SSMClient } from '@aws-sdk/client-ssm';
 import { createHash, randomUUID } from 'node:crypto';
 import { parseArgs } from 'node:util';
 import * as z from 'zod/mini';
-import { APP_STACK_NAME } from './proxyloom-names.ts';
+import { APP_STACK_NAME, REGION } from './proxyloom-names.ts';
 import { IngestAnswer, StackOutputs, isUpsertedEventOf, runIdOf, smokeBatch } from './aws-smoke-core.ts';
 
-const REGION = 'eu-north-1';
 const TOKEN_PARAMETER = '/proxyloom/ingest-token';
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 

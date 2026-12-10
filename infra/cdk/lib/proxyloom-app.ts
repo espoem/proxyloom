@@ -1,7 +1,7 @@
 import { App, DefaultStackSynthesizer, Tags } from 'aws-cdk-lib';
 import * as iam from 'aws-cdk-lib/aws-iam';
 import * as z from 'zod/mini';
-import { STAGE } from '../../../scripts/proxyloom-names.ts';
+import { REGION, STAGE } from '../../../scripts/proxyloom-names.ts';
 import { ProxyloomStack } from './proxyloom-stack.ts';
 import { RegistryStack } from './registry-stack.ts';
 import { EXPIRES_AT_TAG, expiresAt } from './ttl.ts';
@@ -15,9 +15,6 @@ export const CDK_QUALIFIER = 'pxloom';
 export const TOOLKIT_STACK_NAME = 'proxyloom-toolkit';
 /** The managed policy the bootstrap creates and every IAM role of the stacks carries (`scripts/aws-oidc-policy.ts`). */
 export const BOUNDARY_POLICY_NAME = 'proxyloom-boundary';
-
-/** The one region of the account (docs/runbooks/production.md): every other region answers AccessDenied. */
-export const REGION = 'eu-north-1';
 
 const Context = z.object({
 	stage: z.prefault(z.string().check(z.regex(STAGE)), 'demo'),

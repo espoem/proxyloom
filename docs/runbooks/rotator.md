@@ -2,6 +2,8 @@
 
 How to build, run, and test `@proxyloom/rotator` locally and against Valkey. Commands naming `podman` work unchanged with `docker`.
 
+> **Limit scope (G-30).** Over HTTPS one CONNECT tunnel carries several requests, so the rotator's per-host limit counts tunnels, not requests (G-30); the crawler's own per-host pacing is the layer that enforces the rate. Treat the rotator limit as a per-connection floor, not a per-request guarantee. The rotator also retries a 429 by itself (`ROTATOR_BACKOFF_MAX_ATTEMPTS`), so set it to 0 for live runs.
+
 ## 1. Build and unit / seam checks
 
 ```sh

@@ -31,6 +31,8 @@
 		},
 		"./schema/accuracy.evaluated.data.v1.json": "./schema/accuracy.evaluated.data.v1.json",
 		"./schema/accuracy.evaluated.v1.json": "./schema/accuracy.evaluated.v1.json",
+		"./schema/crawl.finished.data.v1.json": "./schema/crawl.finished.data.v1.json",
+		"./schema/crawl.finished.v1.json": "./schema/crawl.finished.v1.json",
 		"./schema/medicine.record.v1.json": "./schema/medicine.record.v1.json",
 		"./schema/medicine.upserted.data.v1.json": "./schema/medicine.upserted.data.v1.json",
 		"./schema/medicine.upserted.v1.json": "./schema/medicine.upserted.v1.json",

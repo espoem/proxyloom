@@ -28,3 +28,9 @@ gh attestation verify <tarball> --owner espoem
 ## Note on images
 
 There is no container image in this ticket. The Apify Actor image, with multi-arch build, provenance and SBOM, arrives with ticket 09.
+
+## Contracts 0.2.0 and the teleward examples pin
+
+`release-please-config.json` carries `"release-as": "0.2.0"` for the contracts component, so the next release pull request proposes exactly `contracts-v0.2.0` (the medicine, acknowledgement, accuracy and crawl.finished contracts are all new since 0.1.0). Nobody edits the manifest or the package versions by hand. Nothing enforces the removal, so it is a step of publishing 0.2.0: **after the `contracts-v0.2.0` release is published, delete the `release-as` line in the next commit**, or the next release pull request would propose 0.2.0 again. Until then `contracts_version()` is 0.1.0, so new events carry `contracts-v0.1.0` dataschema URLs for schemas that tag does not hold yet.
+
+`ci.yml` validates teleward's example events at the commit in `TELEWARD_EXAMPLES_SHA`. To bump it: `git ls-remote https://github.com/espoem/teleward refs/heads/mvp`, paste the SHA into `ci.yml`, and let the job run.

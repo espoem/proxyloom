@@ -5,8 +5,10 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-# One control-character pattern for both formats; C0, DEL and C1 must never reach a comparison.
-CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
+from proxyloom_contracts.types import CONTROL_CHARACTERS
+
+# The contracts package owns the control-character set; C0, DEL and C1 must never reach a comparison.
+CONTROL = re.compile(rf"[{CONTROL_CHARACTERS}]")
 
 
 class GroundTruthFormatError(ValueError):

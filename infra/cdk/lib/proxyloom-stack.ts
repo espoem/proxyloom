@@ -3,9 +3,11 @@ import * as ec2 from 'aws-cdk-lib/aws-ec2';
 import * as ecr from 'aws-cdk-lib/aws-ecr';
 import * as events from 'aws-cdk-lib/aws-events';
 import * as targets from 'aws-cdk-lib/aws-events-targets';
+import * as iam from 'aws-cdk-lib/aws-iam';
 import * as s3 from 'aws-cdk-lib/aws-s3';
 import * as sqs from 'aws-cdk-lib/aws-sqs';
 import { Construct } from 'constructs';
+import { AccuracyEvaluation, GROUND_TRUTH_PREFIX } from './accuracy-evaluation.ts';
 import { Database, DATABASE_NAME, DATABASE_USER } from './database.ts';
 import { IngestApi } from './ingest-api.ts';
 import { Network } from './network.ts';
@@ -55,17 +57,35 @@ export class ProxyloomStack extends Stack {
 			autoDeleteObjects: true,
 			lifecycleRules: [
 				{ prefix: 'raw/', expiration: Duration.days(30), abortIncompleteMultipartUploadAfter: Duration.days(1) },
+				// The staged official files are only needed until the evaluator has read them. `accuracy/` results stay.
+				{
+					prefix: GROUND_TRUTH_PREFIX,
+					expiration: Duration.days(1),
+					abortIncompleteMultipartUploadAfter: Duration.days(1),
+				},
 			],
 		});
+
+		// The only S3 the VPC functions can reach through the gateway endpoint is this bucket (the endpoint's default policy
+		// allows every bucket). Only the evaluator uses it; the role's own statements narrow it further.
+		network.s3Endpoint.addToPolicy(
+			new iam.PolicyStatement({
+				principals: [new iam.AnyPrincipal()],
+				actions: ['s3:GetObject', 's3:PutObject', 's3:AbortMultipartUpload', 's3:ListBucket'],
+				resources: [rawBucket.bucketArn, rawBucket.arnForObjects('*')],
+			}),
+		);
 
 		const database = new Database(this, 'Database', {
 			vpc: network.vpc,
 			passwordParameterName: SECRET_PARAMETERS.databasePassword,
 			instanceIdentifier: `${prefix}-db`,
-			allowFrom: [network.functionSecurityGroup],
+			allowFrom: [network.functionSecurityGroup, network.s3FunctionSecurityGroup],
 		});
 		// The Lambda group has no open outbound rule, so the way to the database is a rule of its own.
-		network.functionSecurityGroup.addEgressRule(database.securityGroup, ec2.Port.tcp(5432), 'PostgreSQL');
+		for (const group of [network.functionSecurityGroup, network.s3FunctionSecurityGroup]) {
+			group.addEgressRule(database.securityGroup, ec2.Port.tcp(5432), 'PostgreSQL');
+		}
 
 		const ingest = new IngestApi(this, 'IngestApi', {
 			prefix,
@@ -75,14 +95,29 @@ export class ProxyloomStack extends Stack {
 			bus,
 			tokenParameterName: SECRET_PARAMETERS.ingestToken,
 		});
+		// No password: the functions read it from SSM. `verify-full` checks the chain against the RDS CA and the host name.
+		const normalizerDatabaseUrl = `postgresql://${DATABASE_USER}@${database.instance.dbInstanceEndpointAddress}:${database.instance.dbInstanceEndpointPort}/${DATABASE_NAME}?sslmode=verify-full&sslrootcert=${RDS_CA_BUNDLE}`;
+		const normalizerRepository = repository('normalizer');
 		const normalizer = new Normalizer(this, 'Normalizer', {
 			prefix,
-			repository: repository('normalizer'),
+			repository: normalizerRepository,
 			imageTag: props.imageTag,
 			network: network.functionNetwork,
 			bus,
-			// No password: the function reads it from SSM. `verify-full` checks the chain against the RDS CA and the host name.
-			databaseUrl: `postgresql://${DATABASE_USER}@${database.instance.dbInstanceEndpointAddress}:${database.instance.dbInstanceEndpointPort}/${DATABASE_NAME}?sslmode=verify-full&sslrootcert=${RDS_CA_BUNDLE}`,
+			databaseUrl: normalizerDatabaseUrl,
+			passwordParameterName: SECRET_PARAMETERS.databasePassword,
+		});
+
+		// The accuracy evaluation of each crawl: crawl.finished -> delay queue -> staging function -> evaluator (ADR 0013).
+		// It reads the image of the normalizer repository, which carries the evaluator too.
+		const accuracy = new AccuracyEvaluation(this, 'AccuracyEvaluation', {
+			prefix,
+			repository: normalizerRepository,
+			imageTag: props.imageTag,
+			network: network.s3FunctionNetwork,
+			bus,
+			rawBucket,
+			databaseUrl: normalizerDatabaseUrl,
 			passwordParameterName: SECRET_PARAMETERS.databasePassword,
 		});
 
@@ -121,6 +156,10 @@ export class ProxyloomStack extends Stack {
 			UpsertedProbeQueueUrl: probe.queueUrl,
 			DeadLetterQueueUrl: normalizer.deadLetterQueue.queueUrl,
 			NormalizerLogGroup: normalizer.logGroup.logGroupName,
+			CrawlFinishedQueueUrl: accuracy.queue.queueUrl,
+			CrawlFinishedDeadLetterQueueUrl: accuracy.deadLetterQueue.queueUrl,
+			AccuracyStageFunctionName: accuracy.stage.functionName,
+			AccuracyEvalFunctionName: accuracy.evaluator.functionName,
 		})) {
 			new CfnOutput(this, name, { value });
 		}

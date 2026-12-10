@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 from pathlib import Path
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import pytest
 
+from proxyloom_runtime import db
 from proxyloom_runtime.eventbridge import PutEventsError, put_events_checked
 from proxyloom_runtime.telemetry import build_tracer_provider, context_from_traceparent, current_traceparent
 
@@ -171,3 +172,32 @@ def test_connect_refuses_a_verifying_sslmode_without_a_ca_file(mode: str) -> Non
 	with patch("proxyloom_runtime.db.pg8000.connect") as pg_connect, pytest.raises(ValueError, match="sslrootcert"):
 		connect(dsn)
 	pg_connect.assert_not_called()
+
+
+@pytest.fixture
+def fresh_password_cache() -> None:
+	db.read_password.cache_clear()
+
+
+def test_the_password_comes_from_the_ssm_parameter_once_per_environment(fresh_password_cache: None) -> None:
+	ssm = MagicMock()
+	ssm.get_parameter.return_value = {"Parameter": {"Value": "s3cret/:@\n"}}
+	url = MagicMock()
+	with (
+		patch("proxyloom_runtime.db.boto3.client", return_value=ssm) as client,
+		patch("proxyloom_runtime.db.connect", return_value="connection") as connect,
+	):
+		for _ in range(2):
+			assert db.connect_with_ssm_password(
+				url, parameter="/proxyloom/database-password", region="eu-north-1", endpoint_url="http://127.0.0.1:4566"
+			)
+	client.assert_called_once_with("ssm", region_name="eu-north-1", endpoint_url="http://127.0.0.1:4566")
+	ssm.get_parameter.assert_called_once_with(Name="/proxyloom/database-password", WithDecryption=True)
+	assert connect.call_args.kwargs == {"password": "s3cret/:@"}
+
+
+def test_without_a_parameter_the_dsn_password_is_used_and_no_aws_call_is_made(fresh_password_cache: None) -> None:
+	with patch("proxyloom_runtime.db.boto3.client") as client, patch("proxyloom_runtime.db.connect") as connect:
+		db.connect_with_ssm_password(MagicMock(), parameter=None, region="eu-north-1")
+	client.assert_not_called()
+	assert connect.call_args.kwargs == {}

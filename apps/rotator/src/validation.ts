@@ -22,6 +22,13 @@ export function boundedInt(min: number, max?: number): z.ZodMiniInt {
 	return bounded as z.ZodMiniInt;
 }
 
+/**
+ * Refinement refusing whitespace and control characters (C0, DEL, C1). The one definition for the rotator, the Actor
+ * input and the ingest credentials: zod's URL and string checks trim or accept them, so the raw text is checked first.
+ */
+export const noWhitespaceOrControl = (message: string): z.core.$ZodCheck<string> =>
+	z.refine((value: string) => !/[\s\p{Cc}]/u.test(value), { error: message });
+
 /** Network port, 1 to 65535. */
 export const portSchema = boundedInt(1, 65_535);
 

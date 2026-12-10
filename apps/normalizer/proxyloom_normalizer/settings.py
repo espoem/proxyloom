@@ -5,6 +5,8 @@ from functools import lru_cache
 from pydantic import Field, PostgresDsn
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from proxyloom_runtime.db import PASSWORD_PARAMETER_PATTERN
+
 
 class Settings(BaseSettings):
 	model_config = SettingsConfigDict(env_prefix="", case_sensitive=False)
@@ -21,8 +23,7 @@ class Settings(BaseSettings):
 	)
 	database_password_parameter: str | None = Field(
 		default=None,
-		# The regex engine anchors `$` at the very end of the text, so a trailing newline does not match.
-		pattern=r"^/proxyloom/[A-Za-z0-9_.-]{1,100}$",
+		pattern=PASSWORD_PARAMETER_PATTERN,
 		description=(
 			"SSM SecureString holding the database password. Lambda cannot take an ssm-secure value in its "
 			"environment, so the function reads it when it starts. Unset: the password in DATABASE_URL is used."

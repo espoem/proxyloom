@@ -49,6 +49,8 @@ curl -sS -X POST http://127.0.0.1:8080/ingest -H "x-ingest-token: ${INGEST_TOKEN
 
 ### EMA medicines
 
+The last call of a crawl, `POST /ingest/finished` (same token), carries `{crawl_id, crawled_at, finished_at, providers_sent, medicines_sent}` and becomes the event `cz.espoem.proxyloom.crawl.finished.v1` on the bus, under its own source `cz.espoem.proxyloom.crawl`; the deployed accuracy evaluation starts from it ([ADR 13](../adr/0013-accuracy-evaluation-after-each-crawl.md)). `crawl_id` is lowercase letters, digits and hyphens, at most 63 characters. It answers 202 with the crawl id. A malformed body or a `finished_at` in the future answers 400, a wrong token 401.
+
 EMA records go to their own route, `POST /ingest/medicines`, with the same token, batch shape, limits and rate-limit bucket. A batch holds `medicine.record.v1` records, each with its `acknowledgement`. With the service from the previous step running, from another terminal:
 
 ```sh

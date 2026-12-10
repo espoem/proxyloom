@@ -3,10 +3,10 @@
 Ingestion pipeline for public healthcare provider data.
 
 - An Apify Actor in a container crawls public registries (NRPZS, EMA EPAR).
-- A rotating HTTP proxy with per-host rate limiting carries every request.
+- A rotating HTTP proxy carries every request. Its per-host limit is per tunnel: over HTTPS one CONNECT tunnel carries several requests, so the crawler's per-host pacing is the layer that enforces the rate (G-30).
 - A FastAPI service with Pydantic models validates records and stores them.
 - Event-driven processing on AWS (EventBridge, SQS, Lambda), testable locally with floci.
-- An accuracy evaluation compares the normalized data with the official NRPZS and EMA files.
+- An accuracy evaluation compares the normalized data with the official NRPZS and EMA files; in the AWS deployment it starts by itself after each crawl and stores one result per crawl in S3 ([ADR 13](docs/adr/0013-accuracy-evaluation-after-each-crawl.md)).
 
 Status: under active development. The accuracy section says what the Actor reads from the live Sources today.
 

@@ -13,6 +13,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from proxyloom_accuracy_eval.result import DEFAULT_RESULT_PATH
 from proxyloom_contracts.cloudevent import CleanUrl
+from proxyloom_runtime.db import PASSWORD_PARAMETER_PATTERN
 
 NRPZS_GROUND_TRUTH_URL = (
 	"https://datanzis.uzis.gov.cz/data/NR-01-NRPZS/NR-01-06/"
@@ -51,6 +52,27 @@ class Settings(BaseSettings):
 	database_url: PostgresDsn = Field(
 		default=PostgresDsn("postgresql://proxyloom:proxyloom@localhost:5432/proxyloom"),
 		description="Postgres holding the normalized provider and medicine state.",
+	)
+	database_password_parameter: str | None = Field(
+		default=None,
+		pattern=PASSWORD_PARAMETER_PATTERN,
+		description=(
+			"SSM SecureString holding the database password, read when the function starts exactly as the "
+			"normalizer does. Unset: the password in DATABASE_URL is used."
+		),
+	)
+	result_bucket: str | None = Field(
+		default=None,
+		pattern=r"^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$",
+		description=(
+			"S3 bucket that holds one object per evaluation (`accuracy/<run_id>.json`) and, for the two-function "
+			"deployment, the staged ground-truth files (`ground-truth/<run_id>/`). Unset: nothing is stored there."
+		),
+	)
+	evaluator_function_name: str | None = Field(
+		default=None,
+		pattern=r"^proxyloom-[a-z0-9-]{1,64}$",
+		description="The evaluating function the staging function starts once the files are in S3.",
 	)
 	nrpzs_ground_truth_url: CleanUrlString = Field(default=NRPZS_GROUND_TRUTH_URL)
 	ema_ground_truth_url: CleanUrlString = Field(default=EMA_GROUND_TRUTH_URL)

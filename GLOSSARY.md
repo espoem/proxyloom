@@ -61,6 +61,7 @@ The domain language of proxyloom. Code, APIs, events, and docs use these terms w
 - **Detail type**: the EventBridge `detail-type` of an event. It always equals the CloudEvent `type` (for example `cz.espoem.proxyloom.medicine.upserted.v1`), and consumers match on it.
 
 - **Ground truth**: the official dataset a Source publishes (the NRPZS open-data CSV or the EMA medicines XLSX report), used as the reference for accuracy evaluation, never crawled as a web page.
+- **Crawl finished (`crawl.finished.v1`)**: the event ingest publishes when the Actor says it delivered its last record; it starts the accuracy evaluation and carries the crawl id that names its result.
 - **Accuracy evaluation (accuracy_eval)**: the job that runs after a crawl, compares the normalized database with both Ground-truth files by natural key and publishes `accuracy.evaluated.v1`.
 - **Completeness**: the share of distinct Ground-truth keys present in the normalized database; `n/a` when the Ground truth has no keys.
 - **Field accuracy**: for one compared field, the share of matched records whose normalized values agree; `n/a` when no records matched. Whitespace, case, diacritics and dates follow explicit per-field rules (ADR 0007).

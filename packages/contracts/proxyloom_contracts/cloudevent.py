@@ -8,6 +8,8 @@ from typing import Annotated, Any, Literal
 
 from pydantic import AfterValidator, AnyUrl, AwareDatetime, BaseModel, BeforeValidator, ConfigDict, Field
 
+from proxyloom_contracts.types import CONTROL_CHARACTERS
+
 
 def validate_traceparent(value: str | None) -> str | None:
 	"""Validate the W3C Trace Context ``traceparent`` value (or ``None``)."""
@@ -25,7 +27,7 @@ def validate_traceparent(value: str | None) -> str | None:
 	return value
 
 
-_UNCLEAN = re.compile(r"[\s\x00-\x1f\x7f-\x9f]")
+_UNCLEAN = re.compile(rf"[\s{CONTROL_CHARACTERS}]")
 
 
 def reject_unclean_url(value: Any) -> Any:
@@ -66,12 +68,12 @@ class CloudEvent[DataT](BaseModel):
 	id: str = Field(min_length=1)
 	source: str = Field(
 		min_length=1,
-		pattern=r"^[^\s\x00-\x1f\x7f-\x9f]+$",
+		pattern=rf"^[^\s{CONTROL_CHARACTERS}]+$",
 		description="URI-reference of the producer.",
 		# Python's re (used by python-jsonschema) lets `$` match before a trailing newline;
 		# `(?![\s\S])` is end-of-string in ECMA-262 and Python alike. Pydantic's Rust regex
 		# has no lookaheads, but its `$` is already end-of-string, so the model keeps `$`.
-		json_schema_extra={"pattern": r"^[^\s\x00-\x1f\x7f-\x9f]+(?![\s\S])"},
+		json_schema_extra={"pattern": rf"^[^\s{CONTROL_CHARACTERS}]+(?![\s\S])"},
 	)
 	type: str = Field(
 		pattern=r"^[a-z0-9]+(\.[a-z0-9_]+)+\.v[0-9]+$",

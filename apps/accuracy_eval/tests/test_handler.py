@@ -151,7 +151,7 @@ def test_lambda_handler_traces_flushes_and_returns_the_validated_event(monkeypat
 			type(self).closed = True
 
 	conn = Connection()
-	monkeypatch.setattr(handler, "connect", lambda _url: conn)
+	monkeypatch.setattr(handler, "_connect", lambda _settings: conn)
 	flushes: list[int] = []
 	monkeypatch.setattr(handler.tracer_provider, "force_flush", lambda: flushes.append(1))
 
