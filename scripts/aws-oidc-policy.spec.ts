@@ -24,7 +24,7 @@ describe('trustPolicy', () => {
 		expect(statement?.Condition).toEqual({
 			StringEquals: {
 				'token.actions.githubusercontent.com:aud': 'sts.amazonaws.com',
-				'token.actions.githubusercontent.com:sub': 'repo:espoem/proxyloom:environment:production',
+				'token.actions.githubusercontent.com:sub': 'repo:espoem@16621517/proxyloom@1475822153:environment:production',
 				'token.actions.githubusercontent.com:ref': 'refs/heads/main',
 				// A branch that declares the environment, or another workflow on main, is refused by AWS itself.
 				'token.actions.githubusercontent.com:job_workflow_ref':
