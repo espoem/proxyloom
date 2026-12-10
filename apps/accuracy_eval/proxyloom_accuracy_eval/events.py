@@ -109,6 +109,14 @@ def store_result(s3: Any, bucket: str, event: AccuracyEvaluatedEvent) -> str:
 	return key
 
 
+def store_not_evaluable(s3: Any, bucket: str, run_id: str, reason: str, at: datetime) -> str:
+	"""Write `{evaluated: false, reason}` where the result would be, so an unscorable crawl is not a missing object."""
+	key = result_key(run_id)
+	body = {"run_id": run_id, "evaluated": False, "reason": reason, "at": at.isoformat()}
+	s3.put_object(Bucket=bucket, Key=key, Body=json.dumps(body).encode("utf-8"), ContentType="application/json")
+	return key
+
+
 def append_result(path: Path, event: AccuracyEvaluatedEvent) -> None:
 	"""Append one JSON line so scripts/evidence.ts can record the latest real result."""
 	path.parent.mkdir(parents=True, exist_ok=True)

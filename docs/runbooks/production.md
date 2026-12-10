@@ -65,7 +65,7 @@ for file in iam-documents/trust-*.json; do
 done
 ```
 
-`iam-documents/` is git-ignored output; delete it afterwards. The identity documents report only `REDUNDANT_RESOURCE` suggestions (an `s3:::proxyloom-*` and its `/*` listed side by side, on purpose); each trust document reports `CONFIRM_AUDIENCE_CLAIM_TYPE`. Then prove what the documents allow and refuse with `aws iam simulate-custom-policy` (read-only; it creates nothing). The script runs 79 cases (the four added for the accuracy evaluation are counted from the source, and the total is unverified until the script runs against AWS): a role is created only with the boundary and never over `proxyloom-github-*`; every document refuses teleward resources by name and by `project=teleward` tag; the boundary allows `events:PutEvents` on `event-bus/teleward-*` and no other teleward action; the deploy role cannot assume the lookup, cfn-exec or default-qualifier roles and cannot read the database password; the teardown role deletes only tagged or `proxyloom-*` resources. It exits 1 on the first surprise:
+`iam-documents/` is git-ignored output; delete it afterwards. The identity documents report only `REDUNDANT_RESOURCE` suggestions (an `s3:::proxyloom-*` and its `/*` listed side by side, on purpose); each trust document reports `CONFIRM_AUDIENCE_CLAIM_TYPE`. Then prove what the documents allow and refuse with `aws iam simulate-custom-policy` (read-only; it creates nothing). The script runs 82 cases (the seven added for the accuracy evaluation are counted from the source; the total and all seven are unverified until the script runs against AWS): a role is created only with the boundary and never over `proxyloom-github-*`; every document refuses teleward resources by name and by `project=teleward` tag; the boundary allows `events:PutEvents` on `event-bus/teleward-*` and no other teleward action; the deploy role cannot assume the lookup, cfn-exec or default-qualifier roles and cannot read the database password; the teardown role deletes only tagged or `proxyloom-*` resources. It exits 1 on the first surprise:
 
 ```sh
 AWS_PROFILE=espoem AWS_REGION=eu-north-1 node scripts/aws-simulate-policies.ts
@@ -85,7 +85,7 @@ Read it. Each role trusts one environment of `espoem/proxyloom`, one workflow fi
 AWS_PROFILE=espoem AWS_REGION=eu-north-1 node scripts/aws-bootstrap-oidc.ts --apply
 ```
 
-If a deploy is the first after the accuracy evaluation was added, run the `--apply` command again first: the deploy role's execution policy gained four `lambda:*FunctionEventInvokeConfig` actions ([ADR 13](../adr/0013-accuracy-evaluation-after-each-crawl.md)).
+If a deploy is the first after the accuracy evaluation was added, run the `--apply` command again first: the deploy role's execution policy gained four `lambda:*FunctionEventInvokeConfig` actions and six `cloudwatch:` alarm actions ([ADR 13](../adr/0013-accuracy-evaluation-after-each-crawl.md)).
 
 Do not use `--deploy-role-only`: the deploy workflow refuses to start without the teardown armed (step 5).
 
@@ -220,7 +220,13 @@ BUCKET="proxyloom-demo-raw-$(aws sts get-caller-identity --query Account --outpu
 aws s3 ls "s3://${BUCKET}/accuracy/" --profile espoem --region eu-north-1
 ```
 
-If the listing stays empty after ten minutes, read the dead-letter queue `proxyloom-demo-crawl-finished-dlq` and the log groups `/proxyloom/proxyloom-demo/accuracy-stage` and `/proxyloom/proxyloom-demo/accuracy-eval`.
+An object with `"evaluated": false` is a crawl that delivered no records; that is not a failure. Failures show as alarms (no notification is sent; look):
+
+```sh
+aws cloudwatch describe-alarms --alarm-name-prefix proxyloom-demo --state-value ALARM --query 'MetricAlarms[].AlarmName' --profile espoem --region eu-north-1
+```
+
+The two queues hold different things and are handled differently. `proxyloom-demo-crawl-finished-dlq` holds the raw `crawl.finished` event of a staging failure (a missing official file, a timeout): once the cause is gone, redrive it to its source queue (`aws sqs start-message-move-task --source-arn <dlq arn>`). `proxyloom-demo-crawl-evaluation-failed` holds Lambda destination envelopes of an evaluator failure (out of memory, an unreachable database); do not redrive it, because the staging function cannot read an envelope. Read the envelope, fix the cause, and send the crawl's event again with `POST /ingest/finished` (same `crawl_id`, so the same result object is overwritten). Read also the log groups `/proxyloom/proxyloom-demo/accuracy-stage` and `/proxyloom/proxyloom-demo/accuracy-eval`.
 
 The second call of the block above must print 401 (no token). The tags show `expires-at`. The database has no address that can be reached from outside the VPC.
 

@@ -172,8 +172,72 @@ def test_the_staging_function_stages_both_files_and_starts_the_evaluator_once(mo
 	request = handler.EvaluationRequest.model_validate_json(call["Payload"])
 	assert request.run_id == RUN_ID
 	assert request.run_at is None
+	# The crawl's own window, not the evaluator's clock: the message may wait in the delay queue or be redelivered.
+	assert request.window_start == datetime(2026, 12, 9, 10, 0, tzinfo=UTC)
+	assert request.window_end == datetime(2026, 12, 9, 10, 5, tzinfo=UTC)
 	assert request.staged is not None
 	assert {entry.key for entry in request.staged.values()} == set(s3.objects)
+
+
+def test_a_redelivered_message_asks_for_the_same_window_however_late_it_is(monkeypatch: pytest.MonkeyPatch) -> None:
+	payloads = []
+	for _attempt in range(2):
+		s3, lam = FakeS3(), FakeLambda()
+		with ground_truth_server() as origin:
+			monkeypatch.setattr(handler, "get_settings", lambda origin=origin: _settings(origin))
+			monkeypatch.setattr(
+				handler, "_client", lambda service, _settings, s3=s3, lam=lam: {"s3": s3, "lambda": lam}[service]
+			)
+			handler.stage_handler({"Records": [{"messageId": "m1", "body": json.dumps(FINISHED)}]})
+		request = handler.EvaluationRequest.model_validate_json(lam.calls[0]["Payload"])
+		payloads.append((request.window_start, request.window_end))
+	assert (
+		payloads[0]
+		== payloads[1]
+		== (datetime(2026, 12, 9, 10, 0, tzinfo=UTC), datetime(2026, 12, 9, 10, 5, tzinfo=UTC))
+	)
+
+
+def test_a_crawl_that_delivered_nothing_is_marked_not_evaluable_and_stages_nothing(
+	monkeypatch: pytest.MonkeyPatch,
+) -> None:
+	s3, lam = FakeS3(), FakeLambda()
+	empty = {**FINISHED, "data": {**FINISHED["data"], "providers_sent": 0, "medicines_sent": 0}}  # type: ignore[dict-item]
+	monkeypatch.setattr(handler, "get_settings", lambda: _settings("http://127.0.0.1:1"))
+	monkeypatch.setattr(handler, "_client", lambda service, _settings: {"s3": s3, "lambda": lam}[service])
+	result = handler.stage_handler({"Records": [{"messageId": "m1", "body": json.dumps(empty)}]})
+	assert result == {"started": 0}
+	assert lam.calls == []
+	assert set(s3.objects) == {f"accuracy/{RUN_ID}.json"}
+	assert json.loads(s3.objects[f"accuracy/{RUN_ID}.json"]) == {
+		"run_id": RUN_ID,
+		"evaluated": False,
+		"reason": "the crawl delivered no records",
+		"at": "2026-12-09T10:05:00+00:00",
+	}
+
+
+def test_the_evaluator_scores_freshness_against_the_crawl_window_not_its_own_clock(
+	monkeypatch: pytest.MonkeyPatch,
+) -> None:
+	s3, events = FakeS3(), FakeEvents()
+	with ground_truth_server() as origin:
+		settings = _settings(origin)
+		staged = stage_ground_truth(settings, s3, BUCKET, RUN_ID)
+	monkeypatch.setattr(handler, "get_settings", lambda: settings)
+	monkeypatch.setattr(handler, "read_providers", lambda _conn: iter(()))
+	monkeypatch.setattr(handler, "read_medicines", lambda _conn: iter(()))
+	monkeypatch.setattr(handler, "_connect", lambda _settings: type("C", (), {"close": lambda self: None})())
+	monkeypatch.setattr(handler, "_client", lambda service, _settings: {"s3": s3, "events": events}[service])
+	request = handler.EvaluationRequest(
+		run_id=RUN_ID,
+		staged=staged,
+		window_start=datetime(2026, 12, 9, 10, 0, tzinfo=UTC),
+		window_end=datetime(2026, 12, 9, 10, 5, tzinfo=UTC),
+	)
+	returned = handler.evaluate_handler(json.loads(request.model_dump_json(exclude_none=True)))
+	assert returned["data"]["run_window_start"] == "2026-12-09T10:00:00Z"
+	assert returned["data"]["run_window_end"] == "2026-12-09T10:05:00Z"
 
 
 @pytest.mark.parametrize(

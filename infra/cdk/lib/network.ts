@@ -25,6 +25,8 @@ export class Network extends Construct {
 	readonly functionSecurityGroup: ec2.SecurityGroup;
 	/** The group of the one function that also reaches S3 (the accuracy evaluator); the other functions do not get the S3 rule. */
 	readonly s3FunctionSecurityGroup: ec2.SecurityGroup;
+	/** Its policy is set by the stack once the raw bucket exists (`restrictS3EndpointTo`). */
+	readonly s3Endpoint: ec2.GatewayVpcEndpoint;
 
 	constructor(scope: Construct, id: string) {
 		super(scope, id);
@@ -70,7 +72,7 @@ export class Network extends Construct {
 				privateDnsEnabled: true,
 			});
 		}
-		this.vpc.addGatewayEndpoint('S3Endpoint', {
+		this.s3Endpoint = this.vpc.addGatewayEndpoint('S3Endpoint', {
 			service: ec2.GatewayVpcEndpointAwsService.S3,
 			subnets: [{ subnets: [this.functionSubnet] }],
 		});

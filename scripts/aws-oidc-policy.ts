@@ -652,6 +652,20 @@ export function executionPolicies(account: string): { name: string; document: Po
 			],
 		},
 		{
+			// The queue-depth alarms of the accuracy evaluation (ADR 0013).
+			Sid: 'Alarms',
+			Effect: 'Allow',
+			Action: [
+				'cloudwatch:DeleteAlarms',
+				'cloudwatch:DescribeAlarms',
+				'cloudwatch:ListTagsForResource',
+				'cloudwatch:PutMetricAlarm',
+				'cloudwatch:TagResource',
+				'cloudwatch:UntagResource',
+			],
+			Resource: [arn('cloudwatch', account, 'alarm:proxyloom-*')],
+		},
+		{
 			Sid: 'LogGroups',
 			Effect: 'Allow',
 			Action: [

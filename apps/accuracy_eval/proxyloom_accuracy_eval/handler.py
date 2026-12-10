@@ -18,6 +18,7 @@ from proxyloom_accuracy_eval.events import (
 	event_detail,
 	ground_truth_file,
 	publish,
+	store_not_evaluable,
 	store_result,
 )
 from proxyloom_accuracy_eval.fields import EMA_FIELDS, NRPZS_FIELDS
@@ -51,6 +52,13 @@ class EvaluationRequest(BaseModel):
 	run_at: Rfc3339DateTime | None = Field(
 		default=None, description="Override the evaluation time (RFC 3339 with offset)."
 	)
+	window_start: Rfc3339DateTime | None = Field(
+		default=None,
+		description="Start of the crawl window: the crawl's `crawled_at`. With `window_end`, replaces the default.",
+	)
+	window_end: Rfc3339DateTime | None = Field(
+		default=None, description="End of the crawl window: the crawl's `finished_at`."
+	)
 	staged: dict[str, StagedFile] | None = Field(
 		default=None, description="Ground-truth files already in S3 (the two-function deployment); unset: download."
 	)
@@ -72,12 +80,18 @@ def evaluate(
 	run_at: datetime,
 	fetch: Fetch = download,
 	s3: Any = None,
+	window: tuple[datetime, datetime] | None = None,
 ) -> AccuracyEvaluatedEvent:
-	"""Fetch both ground-truth files, compute all metrics, publish the event and record it locally."""
+	"""Fetch both ground-truth files, compute all metrics, publish the event and record it locally.
+
+	`window` is the crawl's own `[crawled_at, finished_at]` (every record carries `crawled_at`). Without it, the window
+	is the minutes before `run_at`, which only fits a run evaluated right after it ended (a by-hand run).
+	"""
 	EvaluationRequest(run_id=run_id, run_at=run_at)
 	observed_at = run_at.astimezone(UTC)
-	window_start = observed_at - timedelta(minutes=settings.run_window_minutes)
-	window_end = observed_at
+	if window is None:
+		window = (observed_at - timedelta(minutes=settings.run_window_minutes), observed_at)
+	window_start, window_end = window
 
 	common = {
 		"max_bytes": settings.max_download_bytes,
@@ -191,6 +205,9 @@ def _run(settings: Settings, request: EvaluationRequest, *, fetch: Fetch, s3: An
 				run_at=request.run_at or datetime.now(UTC),
 				fetch=fetch,
 				s3=s3,
+				window=None
+				if request.window_start is None or request.window_end is None
+				else (request.window_start, request.window_end),
 			)
 		return cast("dict[str, Any]", json.loads(event_detail(result)))
 	finally:
@@ -232,9 +249,23 @@ def stage_handler(event: dict[str, Any], context: Any = None) -> dict[str, int]:
 	for sqs_record in event.get("Records", []):
 		finished = CrawlFinishedEvent.model_validate_json(sqs_record["body"])
 		run_id = finished.data.crawl_id
+		if finished.data.providers_sent + finished.data.medicines_sent == 0:
+			# A crawl that delivered nothing (a refused Source, an empty list) has nothing to compare: say so, and do
+			# not score the database as it stood before the crawl.
+			store_not_evaluable(
+				s3, settings.result_bucket, run_id, "the crawl delivered no records", finished.data.finished_at
+			)
+			logger.info("accuracy_evaluation_skipped", run_id=run_id)
+			continue
 		with tracer.start_as_current_span("stage ground truth"):
 			staged = stage_ground_truth(settings, s3, settings.result_bucket, run_id)
-		request = EvaluationRequest(run_id=run_id, staged=staged)
+		# The window is the crawl's own, so a delayed or retried message scores the same records the same way.
+		request = EvaluationRequest(
+			run_id=run_id,
+			staged=staged,
+			window_start=finished.data.crawled_at,
+			window_end=finished.data.finished_at,
+		)
 		_client("lambda", settings).invoke(
 			FunctionName=settings.evaluator_function_name,
 			InvocationType="Event",

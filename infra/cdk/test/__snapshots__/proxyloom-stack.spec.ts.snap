@@ -292,6 +292,45 @@ exports[`synth snapshot > keeps the template of the stack and of the registry st
       },
       "Type": "AWS::Events::Rule",
     },
+    "AccuracyEvaluationDeadLetterAlarmE81E5743": {
+      "Properties": {
+        "AlarmName": "proxyloom-demo-crawl-finished-dlq-not-empty",
+        "ComparisonOperator": "GreaterThanOrEqualToThreshold",
+        "Dimensions": [
+          {
+            "Name": "QueueName",
+            "Value": {
+              "Fn::GetAtt": [
+                "AccuracyEvaluationDeadLetterQueue7C523E2E",
+                "QueueName",
+              ],
+            },
+          },
+        ],
+        "EvaluationPeriods": 1,
+        "MetricName": "ApproximateNumberOfMessagesVisible",
+        "Namespace": "AWS/SQS",
+        "Period": 300,
+        "Statistic": "Maximum",
+        "Tags": [
+          {
+            "Key": "expires-at",
+            "Value": "2026-12-04T11:00:00Z",
+          },
+          {
+            "Key": "project",
+            "Value": "proxyloom",
+          },
+          {
+            "Key": "stage",
+            "Value": "demo",
+          },
+        ],
+        "Threshold": 1,
+        "TreatMissingData": "notBreaching",
+      },
+      "Type": "AWS::CloudWatch::Alarm",
+    },
     "AccuracyEvaluationDeadLetterQueue7C523E2E": {
       "DeletionPolicy": "Delete",
       "Properties": {
@@ -343,6 +382,101 @@ exports[`synth snapshot > keeps the template of the stack and of the registry st
         "Queues": [
           {
             "Ref": "AccuracyEvaluationDeadLetterQueue7C523E2E",
+          },
+        ],
+      },
+      "Type": "AWS::SQS::QueuePolicy",
+    },
+    "AccuracyEvaluationEvaluationFailureAlarm6E0633C2": {
+      "Properties": {
+        "AlarmName": "proxyloom-demo-crawl-evaluation-failed-not-empty",
+        "ComparisonOperator": "GreaterThanOrEqualToThreshold",
+        "Dimensions": [
+          {
+            "Name": "QueueName",
+            "Value": {
+              "Fn::GetAtt": [
+                "AccuracyEvaluationEvaluationFailureQueue1E350B8F",
+                "QueueName",
+              ],
+            },
+          },
+        ],
+        "EvaluationPeriods": 1,
+        "MetricName": "ApproximateNumberOfMessagesVisible",
+        "Namespace": "AWS/SQS",
+        "Period": 300,
+        "Statistic": "Maximum",
+        "Tags": [
+          {
+            "Key": "expires-at",
+            "Value": "2026-12-04T11:00:00Z",
+          },
+          {
+            "Key": "project",
+            "Value": "proxyloom",
+          },
+          {
+            "Key": "stage",
+            "Value": "demo",
+          },
+        ],
+        "Threshold": 1,
+        "TreatMissingData": "notBreaching",
+      },
+      "Type": "AWS::CloudWatch::Alarm",
+    },
+    "AccuracyEvaluationEvaluationFailureQueue1E350B8F": {
+      "DeletionPolicy": "Delete",
+      "Properties": {
+        "MessageRetentionPeriod": 1209600,
+        "QueueName": "proxyloom-demo-crawl-evaluation-failed",
+        "Tags": [
+          {
+            "Key": "expires-at",
+            "Value": "2026-12-04T11:00:00Z",
+          },
+          {
+            "Key": "project",
+            "Value": "proxyloom",
+          },
+          {
+            "Key": "stage",
+            "Value": "demo",
+          },
+        ],
+      },
+      "Type": "AWS::SQS::Queue",
+      "UpdateReplacePolicy": "Delete",
+    },
+    "AccuracyEvaluationEvaluationFailureQueuePolicy0B887793": {
+      "Properties": {
+        "PolicyDocument": {
+          "Statement": [
+            {
+              "Action": "sqs:*",
+              "Condition": {
+                "Bool": {
+                  "aws:SecureTransport": "false",
+                },
+              },
+              "Effect": "Deny",
+              "Principal": {
+                "AWS": "*",
+              },
+              "Resource": {
+                "Fn::GetAtt": [
+                  "AccuracyEvaluationEvaluationFailureQueue1E350B8F",
+                  "Arn",
+                ],
+              },
+            },
+          ],
+          "Version": "2012-10-17",
+        },
+        "Queues": [
+          {
+            "Ref": "AccuracyEvaluationEvaluationFailureQueue1E350B8F",
           },
         ],
       },
@@ -466,7 +600,7 @@ exports[`synth snapshot > keeps the template of the stack and of the registry st
           "OnFailure": {
             "Destination": {
               "Fn::GetAtt": [
-                "AccuracyEvaluationDeadLetterQueue7C523E2E",
+                "AccuracyEvaluationEvaluationFailureQueue1E350B8F",
                 "Arn",
               ],
             },
@@ -572,7 +706,7 @@ exports[`synth snapshot > keeps the template of the stack and of the registry st
               "Effect": "Allow",
               "Resource": {
                 "Fn::GetAtt": [
-                  "AccuracyEvaluationDeadLetterQueue7C523E2E",
+                  "AccuracyEvaluationEvaluationFailureQueue1E350B8F",
                   "Arn",
                 ],
               },
@@ -2136,6 +2270,45 @@ exports[`synth snapshot > keeps the template of the stack and of the registry st
     },
     "NetworkVpcS3Endpoint87783328": {
       "Properties": {
+        "PolicyDocument": {
+          "Statement": [
+            {
+              "Action": [
+                "s3:GetObject",
+                "s3:PutObject",
+                "s3:AbortMultipartUpload",
+                "s3:ListBucket",
+              ],
+              "Effect": "Allow",
+              "Principal": {
+                "AWS": "*",
+              },
+              "Resource": [
+                {
+                  "Fn::GetAtt": [
+                    "RawBucket0C3EE094",
+                    "Arn",
+                  ],
+                },
+                {
+                  "Fn::Join": [
+                    "",
+                    [
+                      {
+                        "Fn::GetAtt": [
+                          "RawBucket0C3EE094",
+                          "Arn",
+                        ],
+                      },
+                      "/*",
+                    ],
+                  ],
+                },
+              ],
+            },
+          ],
+          "Version": "2012-10-17",
+        },
         "RouteTableIds": [
           {
             "Ref": "NetworkVpcisolatedSubnet1RouteTable412ED87A",

@@ -257,13 +257,44 @@ describe('accuracy evaluation after each crawl (ADR 0013)', () => {
 		);
 	});
 
-	it('sends an evaluation that failed its asynchronous retries to the dead-letter queue', () => {
+	it('sends an evaluation that failed its asynchronous retries to a queue of its own, apart from the staging dead-letter queue', () => {
 		const config = values(template.findResources('AWS::Lambda::EventInvokeConfig')).find((c) =>
 			text(c.Properties['FunctionName']).includes('EvaluatorFunction'),
 		)!;
 		expect(config.Properties['MaximumRetryAttempts']).toBe(2);
-		expect(text(config.Properties['DestinationConfig']['OnFailure'])).toContain('AccuracyEvaluationDeadLetterQueue');
+		expect(text(config.Properties['DestinationConfig']['OnFailure'])).toContain(
+			'AccuracyEvaluationEvaluationFailureQueue',
+		);
+		expect(text(config.Properties['DestinationConfig']['OnFailure'])).not.toContain(
+			'AccuracyEvaluationDeadLetterQueue',
+		);
 		expect(text(statementsOf('AccuracyEvaluationEvaluatorFunctionServiceRole'))).toContain('sqs:SendMessage');
+	});
+
+	it('alarms when either failure queue holds a message', () => {
+		const alarms = values(template.findResources('AWS::CloudWatch::Alarm')).map((a) => a.Properties);
+		expect(alarms.map((a) => a['AlarmName']).toSorted()).toEqual([
+			'proxyloom-demo-crawl-evaluation-failed-not-empty',
+			'proxyloom-demo-crawl-finished-dlq-not-empty',
+		]);
+		for (const alarm of alarms) {
+			expect(alarm).toMatchObject({
+				MetricName: 'ApproximateNumberOfMessagesVisible',
+				Threshold: 1,
+				ComparisonOperator: 'GreaterThanOrEqualToThreshold',
+				TreatMissingData: 'notBreaching',
+			});
+		}
+	});
+
+	it('limits the S3 gateway endpoint to the raw bucket', () => {
+		const [endpoint] = values(template.findResources('AWS::EC2::VPCEndpoint')).filter((e) =>
+			text(e.Properties['ServiceName']).includes('s3'),
+		);
+		const statement = endpoint!.Properties['PolicyDocument']['Statement'][0];
+		expect(statement['Effect']).toBe('Allow');
+		expect(text(statement['Resource'])).toContain('RawBucket');
+		expect(text(statement['Resource'])).not.toContain('"*"');
 	});
 
 	it('gives the S3 egress rule to the evaluator alone, not to the normalizer or the migration step', () => {

@@ -100,6 +100,13 @@ const ACTIONS: Record<string, string[]> = {
 		'ec2:DescribeVpcs',
 	],
 	'AWS::Lambda::Permission': ['lambda:AddPermission', 'lambda:RemovePermission'],
+	'AWS::CloudWatch::Alarm': [
+		'cloudwatch:PutMetricAlarm',
+		'cloudwatch:DeleteAlarms',
+		'cloudwatch:DescribeAlarms',
+		'cloudwatch:TagResource',
+		'cloudwatch:ListTagsForResource',
+	],
 	'AWS::Lambda::EventInvokeConfig': [
 		'lambda:PutFunctionEventInvokeConfig',
 		'lambda:UpdateFunctionEventInvokeConfig',

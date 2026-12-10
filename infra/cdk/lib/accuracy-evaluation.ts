@@ -1,5 +1,6 @@
 import { Duration, RemovalPolicy, Stack } from 'aws-cdk-lib';
 import type * as ecr from 'aws-cdk-lib/aws-ecr';
+import * as cloudwatch from 'aws-cdk-lib/aws-cloudwatch';
 import * as events from 'aws-cdk-lib/aws-events';
 import * as targets from 'aws-cdk-lib/aws-events-targets';
 import * as iam from 'aws-cdk-lib/aws-iam';
@@ -54,7 +55,10 @@ export interface AccuracyEvaluationProps {
  */
 export class AccuracyEvaluation extends Construct {
 	readonly queue: sqs.Queue;
+	/** Staging messages that failed three receives: raw `crawl.finished` CloudEvents, redrivable to `queue`. */
 	readonly deadLetterQueue: sqs.Queue;
+	/** Evaluations the asynchronous invocation gave up on: Lambda destination envelopes, NOT redrivable to `queue`. */
+	readonly evaluationFailureQueue: sqs.Queue;
 	readonly stage: lambda.DockerImageFunction;
 	readonly evaluator: lambda.DockerImageFunction;
 
@@ -76,13 +80,35 @@ export class AccuracyEvaluation extends Construct {
 			resourceName: props.passwordParameterName.slice(1),
 		});
 
-		// One dead-letter queue for both functions: a staging message that failed three times, and an evaluation that the
-		// asynchronous invocation gave up on (an out-of-memory kill on a real file, an unreachable database).
+		// Two queues, because the two kinds of failure carry different bodies: a staging failure is the raw CloudEvent (the
+		// queue's own redrive sends it back to the staging function); an evaluator failure is a Lambda destination
+		// envelope (`requestPayload`, `responsePayload`, `requestContext`), which the staging function cannot parse. Mixing
+		// them would turn a redrive into a second failure. The runbook says what to do with each.
 		this.deadLetterQueue = new sqs.Queue(this, 'DeadLetterQueue', {
 			queueName: `${props.prefix}-crawl-finished-dlq`,
 			retentionPeriod: Duration.days(14),
 			enforceSSL: true,
 		});
+		this.evaluationFailureQueue = new sqs.Queue(this, 'EvaluationFailureQueue', {
+			queueName: `${props.prefix}-crawl-evaluation-failed`,
+			retentionPeriod: Duration.days(14),
+			enforceSSL: true,
+		});
+		// No notification target: the stack has no topic, and a topic with a subscriber is a cost and an address to keep.
+		// The alarm is what `aws cloudwatch describe-alarms --state-value ALARM` and the console show (production runbook).
+		for (const [alarmId, queue] of [
+			['DeadLetterAlarm', this.deadLetterQueue],
+			['EvaluationFailureAlarm', this.evaluationFailureQueue],
+		] as const) {
+			new cloudwatch.Alarm(this, alarmId, {
+				alarmName: `${props.prefix}-${queue === this.deadLetterQueue ? 'crawl-finished-dlq' : 'crawl-evaluation-failed'}-not-empty`,
+				metric: queue.metricApproximateNumberOfMessagesVisible({ period: Duration.minutes(5), statistic: 'Maximum' }),
+				threshold: 1,
+				evaluationPeriods: 1,
+				comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+				treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+			});
+		}
 
 		this.evaluator = new lambda.DockerImageFunction(this, 'EvaluatorFunction', {
 			functionName: `${props.prefix}-accuracy-eval`,
@@ -92,7 +118,7 @@ export class AccuracyEvaluation extends Construct {
 			// Started with `InvocationType=Event`: Lambda retries twice, then sends the failed event to the dead-letter queue. The
 			// result object and the event id are deterministic per crawl, so a retry overwrites and does not duplicate.
 			retryAttempts: 2,
-			onFailure: new SqsDestination(this.deadLetterQueue),
+			onFailure: new SqsDestination(this.evaluationFailureQueue),
 			environment: {
 				DATABASE_URL: props.databaseUrl,
 				DATABASE_PASSWORD_PARAMETER: props.passwordParameterName,

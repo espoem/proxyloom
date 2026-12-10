@@ -3,6 +3,7 @@ import * as ec2 from 'aws-cdk-lib/aws-ec2';
 import * as ecr from 'aws-cdk-lib/aws-ecr';
 import * as events from 'aws-cdk-lib/aws-events';
 import * as targets from 'aws-cdk-lib/aws-events-targets';
+import * as iam from 'aws-cdk-lib/aws-iam';
 import * as s3 from 'aws-cdk-lib/aws-s3';
 import * as sqs from 'aws-cdk-lib/aws-sqs';
 import { Construct } from 'constructs';
@@ -64,6 +65,16 @@ export class ProxyloomStack extends Stack {
 				},
 			],
 		});
+
+		// The only S3 the VPC functions can reach through the gateway endpoint is this bucket (the endpoint's default policy
+		// allows every bucket). Only the evaluator uses it; the role's own statements narrow it further.
+		network.s3Endpoint.addToPolicy(
+			new iam.PolicyStatement({
+				principals: [new iam.AnyPrincipal()],
+				actions: ['s3:GetObject', 's3:PutObject', 's3:AbortMultipartUpload', 's3:ListBucket'],
+				resources: [rawBucket.bucketArn, rawBucket.arnForObjects('*')],
+			}),
+		);
 
 		const database = new Database(this, 'Database', {
 			vpc: network.vpc,
