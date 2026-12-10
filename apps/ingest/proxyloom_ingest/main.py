@@ -22,9 +22,12 @@ from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
 from pydantic import BaseModel, ValidationError
 
 from proxyloom_contracts.cloudevent import CloudEvent
+from proxyloom_contracts.crawl import CRAWL_FINISHED_V1_TYPE, CrawlFinishedData, crawl_finished_dataschema
+from proxyloom_contracts.events import medicine_record_dataschema, provider_record_dataschema
 from proxyloom_ingest.aws import events_client, fetch_ingest_token, s3_client
 from proxyloom_ingest.schemas import IngestBatch, MedicineIngestBatch, RecordBatch
 from proxyloom_ingest.settings import get_settings
+from proxyloom_runtime.contracts import contracts_version
 from proxyloom_runtime.eventbridge import put_events_checked
 from proxyloom_runtime.telemetry import build_tracer_provider, current_traceparent
 
@@ -35,6 +38,7 @@ PROBLEM_JSON = "application/problem+json"
 # Fixed RFC 9457 texts. Values from the request are never echoed back.
 PROBLEM_INVALID_INPUT = ("Invalid input", "The request body is not a valid batch of provider records.")
 PROBLEM_INVALID_MEDICINE_INPUT = ("Invalid input", "The request body is not a valid batch of medicine records.")
+PROBLEM_INVALID_CRAWL_FINISHED = ("Invalid input", "The request body is not a valid end-of-crawl notice.")
 PROBLEM_TOO_LARGE = ("Payload too large", "The request body exceeds the size limit.")
 PROBLEM_UNAUTHORIZED = ("Unauthorized", "A valid ingest token is required.")
 PROBLEM_RATE_LIMITED = ("Rate limited", "Too many requests.")
@@ -48,7 +52,8 @@ class IngestKind:
 	path: str
 	batch_model: type[RecordBatch[Any]]
 	event_type: str
-	dataschema: str
+	# The schema file at the tag of the installed contracts release, as the upserted events pin theirs.
+	dataschema: Callable[[str], str]
 	invalid_problem: tuple[str, str]
 
 
@@ -56,17 +61,19 @@ PROVIDER_KIND = IngestKind(
 	path="/ingest",
 	batch_model=IngestBatch,
 	event_type="cz.espoem.proxyloom.provider.record.ingested.v1",
-	dataschema="https://raw.githubusercontent.com/espoem/proxyloom/main/packages/contracts/schema/provider.record.v1.json",
+	dataschema=provider_record_dataschema,
 	invalid_problem=PROBLEM_INVALID_INPUT,
 )
 MEDICINE_KIND = IngestKind(
 	path="/ingest/medicines",
 	batch_model=MedicineIngestBatch,
 	event_type="cz.espoem.proxyloom.medicine.record.ingested.v1",
-	dataschema="https://raw.githubusercontent.com/espoem/proxyloom/main/packages/contracts/schema/medicine.record.v1.json",
+	dataschema=medicine_record_dataschema,
 	invalid_problem=PROBLEM_INVALID_MEDICINE_INPUT,
 )
-INGEST_PATHS = frozenset({PROVIDER_KIND.path, MEDICINE_KIND.path})
+CRAWL_FINISHED_PATH = "/ingest/finished"
+CRAWL_EVENT_SOURCE = "cz.espoem.proxyloom.crawl"
+INGEST_PATHS = frozenset({PROVIDER_KIND.path, MEDICINE_KIND.path, CRAWL_FINISHED_PATH})
 
 settings = get_settings()
 tracer_provider = build_tracer_provider("proxyloom-ingest")
@@ -106,7 +113,12 @@ def _rate_limit_key(request: Request) -> str:
 
 def _invalid_problem_for(request: Request) -> tuple[str, str]:
 	"""The invalid-input text of the route the request went to, so the client is told which records to fix."""
-	return MEDICINE_KIND.invalid_problem if request.url.path == MEDICINE_KIND.path else PROVIDER_KIND.invalid_problem
+	path = request.url.path
+	if path == MEDICINE_KIND.path:
+		return MEDICINE_KIND.invalid_problem
+	if path == CRAWL_FINISHED_PATH:
+		return PROBLEM_INVALID_CRAWL_FINISHED
+	return PROVIDER_KIND.invalid_problem
 
 
 def _problem(status_code: int, title: str, detail: str) -> JSONResponse:
@@ -248,7 +260,7 @@ def _ingested_entry(
 		source="https://proxyloom/ingest",
 		type=kind.event_type,
 		time=crawled_at,
-		dataschema=kind.dataschema,
+		dataschema=kind.dataschema(contracts_version()),
 		traceparent=traceparent,
 		data=record,
 	)
@@ -321,3 +333,44 @@ async def ingest(request: Request) -> JSONResponse:
 @app.post(MEDICINE_KIND.path)
 async def ingest_medicines(request: Request) -> JSONResponse:
 	return await _ingest(request, MEDICINE_KIND)
+
+
+@app.post(CRAWL_FINISHED_PATH)
+async def crawl_finished(request: Request) -> JSONResponse:
+	"""The Actor's last call of a run: becomes `crawl.finished.v1`, which starts the accuracy evaluation (ADR 0013)."""
+	if not _is_authenticated(request):
+		return _problem(status.HTTP_401_UNAUTHORIZED, *PROBLEM_UNAUTHORIZED)
+	try:
+		raw = await _read_body_capped(request, settings.max_body_bytes)
+	except PayloadTooLargeError:
+		return _problem(status.HTTP_413_CONTENT_TOO_LARGE, *PROBLEM_TOO_LARGE)
+	except BadContentLengthError:
+		return _problem(status.HTTP_400_BAD_REQUEST, *PROBLEM_INVALID_CRAWL_FINISHED)
+	try:
+		data = CrawlFinishedData.model_validate_json(raw)
+	except ValidationError:
+		return _problem(status.HTTP_400_BAD_REQUEST, *PROBLEM_INVALID_CRAWL_FINISHED)
+	if data.finished_at > datetime.now(UTC) + timedelta(seconds=settings.max_clock_skew_seconds):
+		return _problem(status.HTTP_400_BAD_REQUEST, *PROBLEM_INVALID_CRAWL_FINISHED)
+	event = CloudEvent[CrawlFinishedData](
+		id=f"crawl:{data.crawl_id}",
+		source="https://proxyloom/ingest",
+		type=CRAWL_FINISHED_V1_TYPE,
+		time=data.finished_at,
+		dataschema=crawl_finished_dataschema(contracts_version()),
+		traceparent=current_traceparent(),
+		data=data,
+	)
+	entry = {
+		# Not the record events' source: the normalizer's rules match `cz.espoem.proxyloom.ingest` only.
+		"Source": CRAWL_EVENT_SOURCE,
+		"DetailType": CRAWL_FINISHED_V1_TYPE,
+		"Detail": json.dumps(event.model_dump(mode="json", exclude_none=True)),
+		"EventBusName": settings.event_bus_name,
+	}
+	try:
+		put_events_checked(events_client(settings), [entry])
+	except Exception as exc:
+		logger.exception("eventbridge_put_failed", error_type=type(exc).__name__)
+		return _problem(status.HTTP_500_INTERNAL_SERVER_ERROR, *PROBLEM_SERVER)
+	return JSONResponse(status_code=status.HTTP_202_ACCEPTED, content={"crawl_id": data.crawl_id})

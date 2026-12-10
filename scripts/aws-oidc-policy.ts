@@ -1,9 +1,8 @@
 // The IAM documents the one-time OIDC bootstrap creates (scripts/aws-bootstrap-oidc.ts, docs/runbooks/production.md).
 // Pure functions, so a test can read every statement before anyone runs the bootstrap, and `aws accessanalyzer
 // validate-policy` can check each document offline (the runbook lists the command).
-import { PROVIDER_UPSERTED_TYPE } from './proxyloom-names.ts';
+import { PROVIDER_UPSERTED_TYPE, REGION } from './proxyloom-names.ts';
 
-export const REGION = 'eu-north-1';
 export const REPOSITORY = 'espoem/proxyloom';
 const OIDC_HOST = 'token.actions.githubusercontent.com';
 export const DEPLOY_ROLE_NAME = 'proxyloom-github-deploy';
@@ -597,23 +596,27 @@ export function executionPolicies(account: string): { name: string; document: Po
 				'lambda:DeleteEventSourceMapping',
 				'lambda:DeleteFunction',
 				'lambda:DeleteFunctionConcurrency',
+				'lambda:DeleteFunctionEventInvokeConfig',
 				'lambda:DeleteFunctionUrlConfig',
 				'lambda:GetEventSourceMapping',
 				'lambda:GetFunction',
 				'lambda:GetFunctionConcurrency',
 				'lambda:GetFunctionConfiguration',
+				'lambda:GetFunctionEventInvokeConfig',
 				'lambda:GetFunctionUrlConfig',
 				'lambda:GetPolicy',
 				// CloudFormation invokes the function of a Lambda-backed custom resource (the default security group restrictor).
 				'lambda:InvokeFunction',
 				'lambda:ListTags',
 				'lambda:PutFunctionConcurrency',
+				'lambda:PutFunctionEventInvokeConfig',
 				'lambda:RemovePermission',
 				'lambda:TagResource',
 				'lambda:UntagResource',
 				'lambda:UpdateEventSourceMapping',
 				'lambda:UpdateFunctionCode',
 				'lambda:UpdateFunctionConfiguration',
+				'lambda:UpdateFunctionEventInvokeConfig',
 				'lambda:UpdateFunctionUrlConfig',
 			],
 			Resource: [arn('lambda', account, 'function:proxyloom-*'), arn('lambda', account, 'event-source-mapping:*')],
@@ -647,6 +650,20 @@ export function executionPolicies(account: string): { name: string; document: Po
 				arn('events', account, 'rule/proxyloom-*/*'),
 				arn('sqs', account, 'proxyloom-*'),
 			],
+		},
+		{
+			// The queue-depth alarms of the accuracy evaluation (ADR 0013).
+			Sid: 'Alarms',
+			Effect: 'Allow',
+			Action: [
+				'cloudwatch:DeleteAlarms',
+				'cloudwatch:DescribeAlarms',
+				'cloudwatch:ListTagsForResource',
+				'cloudwatch:PutMetricAlarm',
+				'cloudwatch:TagResource',
+				'cloudwatch:UntagResource',
+			],
+			Resource: [arn('cloudwatch', account, 'alarm:proxyloom-*')],
 		},
 		{
 			Sid: 'LogGroups',

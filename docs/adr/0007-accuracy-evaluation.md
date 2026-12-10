@@ -124,6 +124,8 @@ row 9, shared strings, dates as `DD/MM/YYYY` text. Both formats are recorded as 
 
 ## Consequences
 
+- [ADR 13](0013-accuracy-evaluation-after-each-crawl.md) deploys the evaluator and starts it after each crawl; the 1 GiB below is the size of its function.
+
 - Publishing one event per run keeps the result consumable by teleward or a dashboard without a schema change.
   Unknown fields added in a later minor release remain acceptable to older consumers (ADR 0002). Consumers must
   deduplicate on the deterministic event id.

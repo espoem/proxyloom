@@ -52,12 +52,12 @@ export interface RecordSink<T> {
 	push(record: T): Promise<void>;
 }
 
-export interface CrawlLogger {
+interface CrawlLogger {
 	info(message: string, data?: Record<string, unknown>): void;
 	warning(message: string, data?: Record<string, unknown>): void;
 }
 
-export interface CrawlOptions<T> {
+interface CrawlOptions<T> {
 	/** First list page of the Source. Only its host is crawled. */
 	readonly startUrl?: string;
 	/** Detail pages to read directly, for a Source whose list cannot be crawled (the live EMA). */

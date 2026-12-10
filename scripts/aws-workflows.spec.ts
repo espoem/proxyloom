@@ -15,6 +15,14 @@ const job = (name: string) => {
 };
 
 describe('the AWS workflows', () => {
+	it('restores no pnpm store cache in any job that holds AWS or Apify credentials', () => {
+		for (const text of [deploy, teardown]) {
+			const uses = text.match(/uses: \.\/\.github\/actions\/setup-workspace\n(?: {8}.+\n)+/g) ?? [];
+			expect(uses.length).toBeGreaterThan(0);
+			for (const block of uses) expect(block).toContain('store-cache: "false"');
+		}
+	});
+
 	it('runs the teardown every hour, so a forgotten stack is bounded by the next run (ADR 0009)', () =>
 		expect(teardown).toContain('cron: "17 * * * *"'));
 

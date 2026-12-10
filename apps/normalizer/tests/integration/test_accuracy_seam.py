@@ -12,12 +12,14 @@ import hashlib
 import io
 import json
 import time
+import uuid
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
 from typing import Any, Literal, cast
+from urllib.parse import urlsplit
 
 import pytest
 from fastapi.testclient import TestClient
@@ -36,11 +38,12 @@ from proxyloom_accuracy_eval.ground_truth import (
 )
 from proxyloom_accuracy_eval.settings import Settings as EvalSettings
 from proxyloom_contracts.accuracy import ACCURACY_EVALUATED_V1_TYPE, AccuracyEvaluatedEvent
+from proxyloom_contracts.crawl import CrawlFinishedEvent
 from proxyloom_ingest import main as ingest_main
 from proxyloom_ingest.settings import Settings as IngestSettings
 from proxyloom_normalizer.settings import Settings
 
-from .conftest import Pipeline, query
+from .conftest import Pipeline, query, receive
 from .test_pipeline import _consume
 
 pytestmark = pytest.mark.integration
@@ -442,3 +445,127 @@ def test_fixture_crawl_to_known_accuracy_answer(
 	assert "traceparent" not in empty_detail
 	Draft202012Validator(schema).validate(empty_detail)
 	AccuracyEvaluatedEvent.model_validate(empty_detail)
+
+
+def test_a_finished_crawl_starts_the_evaluation_and_leaves_one_stored_result(
+	pipeline: Pipeline,
+	ingest_client: TestClient,
+	settings: Settings,
+	eval_settings: EvalSettings,
+	ground_truth_origin: str,
+	db: Any,
+	monkeypatch: pytest.MonkeyPatch,
+) -> None:
+	"""One crawl on floci: records -> normalizer, then crawl.finished -> bus -> queue -> staging -> evaluator -> S3.
+
+	The two Lambda handlers run in this process, as the other seams run the normalizer's: the test hands them the
+	message the queue delivered and the payload the staging function sends (the CDK tests pin the wiring: rule, delay
+	queue, event source mapping and roles). The database password comes from an SSM SecureString on floci, read by
+	the same shared helper the normalizer uses.
+	"""
+	settings = settings.model_copy(update={"aws_endpoint_url": pipeline.endpoint, "event_bus_name": pipeline.bus})
+	crawled_at = datetime.now(UTC) - timedelta(minutes=1)
+	_post(
+		ingest_client,
+		"/ingest",
+		crawled_at,
+		[
+			provider(
+				"22161872", "263864", "ORL-Albrecht s.r.o.", "Jindřichův Hradec", "Třeboň", "37901", "Jihočeský kraj"
+			)
+		],
+	)
+	_post(
+		ingest_client,
+		"/ingest/medicines",
+		crawled_at,
+		[
+			medicine(
+				"EMEA/H/C/001038",
+				"Afinitor",
+				"everolimus",
+				"L01XE10",
+				"Novartis Europharm Limited",
+				["Carcinoma, Renal Cell"],
+			)
+		],
+	)
+	for _ in range(2):
+		assert _consume(pipeline, settings)["batchItemFailures"] == []
+	assert query(db, "SELECT count(*) FROM providers") == [(1,)]
+
+	crawl_id = "3f8e0f8e-9c3e-4a6e-8d0a-1c7f2a9b5e10"
+	response = ingest_client.post(
+		"/ingest/finished",
+		headers={"x-ingest-token": TOKEN},
+		json={
+			"crawl_id": crawl_id,
+			"crawled_at": crawled_at.isoformat(),
+			"finished_at": datetime.now(UTC).isoformat(),
+			"providers_sent": 1,
+			"medicines_sent": 1,
+		},
+	)
+	assert response.status_code == 202, response.text
+
+	# The trigger: the notice reached its queue as a CloudEvent that names the contract; the normalizer's got none.
+	message = receive(pipeline, pipeline.finished_queue)
+	assert message is not None, "crawl.finished did not reach the evaluation queue"
+	finished = CrawlFinishedEvent.model_validate_json(message["Body"])
+	assert finished.data.crawl_id == crawl_id
+	sqs = pipeline.client("sqs")
+	assert sqs.receive_message(QueueUrl=pipeline.ingest_queue, WaitTimeSeconds=1).get("Messages", []) == []
+
+	# The password is an SSM SecureString, read by the shared helper; the DSN carries none.
+	ssm = pipeline.client("ssm")
+	parameter = f"/proxyloom/database-password-{uuid.uuid4().hex[:8]}"
+	ssm.put_parameter(Name=parameter, Value="proxyloom", Type="SecureString")
+	url = urlsplit(str(eval_settings.database_url))
+	passwordless = str(eval_settings.database_url).replace(f":{url.password}@", "@")
+	eval_settings = eval_settings.model_copy(
+		update={
+			"database_url": type(eval_settings.database_url)(passwordless),
+			"database_password_parameter": parameter,
+			"result_bucket": pipeline.bucket,
+			"evaluator_function_name": "proxyloom-demo-accuracy-eval",
+		}
+	)
+	invocations: list[dict[str, Any]] = []
+
+	class RecordingLambda:
+		def invoke(self, **kwargs: Any) -> dict[str, Any]:
+			invocations.append(kwargs)
+			return {"StatusCode": 202}
+
+	real_client = eval_handler._client
+	monkeypatch.setattr(eval_handler, "get_settings", lambda: eval_settings)
+	monkeypatch.setattr(
+		eval_handler,
+		"_client",
+		lambda service, s: RecordingLambda() if service == "lambda" else real_client(service, s),
+	)
+
+	assert eval_handler.stage_handler({"Records": [{"messageId": message["MessageId"], "body": message["Body"]}]}) == {
+		"started": 1
+	}
+	s3 = pipeline.client("s3")
+	staged_keys = {
+		obj["Key"] for obj in s3.list_objects_v2(Bucket=pipeline.bucket, Prefix=f"ground-truth/{crawl_id}/")["Contents"]
+	}
+	assert staged_keys == {f"ground-truth/{crawl_id}/nrpzs", f"ground-truth/{crawl_id}/ema"}
+	[invocation] = invocations
+	assert invocation["InvocationType"] == "Event"
+
+	returned = eval_handler.evaluate_handler(json.loads(invocation["Payload"]))
+
+	# The stored result: one object per evaluation, the event as published, valid against the published schema.
+	stored = json.loads(s3.get_object(Bucket=pipeline.bucket, Key=f"accuracy/{crawl_id}.json")["Body"].read())
+	assert stored == returned
+	Draft202012Validator(json.loads(SCHEMA.read_text(encoding="utf-8"))).validate(stored)
+	assert AccuracyEvaluatedEvent.model_validate(stored).data.run_id == crawl_id
+	assert stored["data"]["sources"]["nrpzs"]["matched_keys"] == 1
+	assert stored["data"]["sources"]["ema"]["matched_keys"] == 1
+	assert stored["data"]["ground_truth"]["nrpzs"]["url"].startswith(ground_truth_origin)
+	published = _drain_accuracy(pipeline)["detail"]
+	assert published["id"] == f"accuracy:{crawl_id}"
+	assert published["data"] == stored["data"]

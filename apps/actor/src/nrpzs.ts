@@ -4,7 +4,7 @@ import { DISTRICT_BY_CODE } from './nrpzs-districts.js';
 import { labelled, labelledOnce, setIfPresent, squash, textOf, type Selection } from './page-fields.js';
 
 /** What the extractor hands to the validator: the shape of `ProviderRecord`, with no promise that it is valid. */
-export type ProviderCandidate = Record<string, unknown>;
+type ProviderCandidate = Record<string, unknown>;
 
 /** The marker the detail page draws on its map: `L.latLng(50.099, 14.398)`. Disjoint classes, so the scan is linear. */
 const LAT_LNG = /L\.latLng\(\s*(-?[0-9.]+)\s*,\s*(-?[0-9.]+)\s*\)/;

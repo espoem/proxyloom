@@ -11,6 +11,7 @@
 !apps/normalizer/pyproject.toml
 !apps/normalizer/proxyloom_normalizer
 !apps/accuracy_eval/pyproject.toml
+!apps/accuracy_eval/proxyloom_accuracy_eval
 **/__pycache__
 !apps/normalizer/proxyloom_normalizer
 !apps/accuracy_eval/pyproject.toml

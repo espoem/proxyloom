@@ -1,16 +1,14 @@
+import { noWhitespaceOrControl } from '@proxyloom/rotator';
 import * as z from 'zod/mini';
 
 const envSchema = z.object({
 	INGEST_URL: z.url({ protocol: /^https?$/, error: 'INGEST_URL must be an http: or https: URL' }),
-	INGEST_TOKEN: z.string().check(
-		z.minLength(1),
-		z.refine((token) => !/[\s\p{Cc}]/u.test(token), {
-			error: 'INGEST_TOKEN must not contain whitespace or control characters',
-		}),
-	),
+	INGEST_TOKEN: z
+		.string()
+		.check(z.minLength(1), noWhitespaceOrControl('INGEST_TOKEN must not contain whitespace or control characters')),
 });
 
-export interface IngestTarget {
+interface IngestTarget {
 	/** Base URL of the ingest service. */
 	readonly url: string;
 	readonly token: string;

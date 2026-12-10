@@ -11,7 +11,12 @@ import { isPause, outcomeOf, tearDownStack, type Backend, type Clock, type RunOp
 const ACCOUNT = '111111111111';
 const arn = (service: string, resource: string) => `arn:aws:${service}:eu-north-1:${ACCOUNT}:${resource}`;
 const SGS = [arn('ec2', 'security-group/sg-0aaa1111'), arn('ec2', 'security-group/sg-0bbb2222')];
-const LOGS = [arn('logs', 'log-group:/proxyloom/proxyloom-demo/normalizer:*')];
+// The log groups the stack's functions write (infra/cdk): the accuracy evaluation adds two, in the same prefix.
+const LOGS = [
+	arn('logs', 'log-group:/proxyloom/proxyloom-demo/normalizer:*'),
+	arn('logs', 'log-group:/proxyloom/proxyloom-demo/accuracy-stage:*'),
+	arn('logs', 'log-group:/proxyloom/proxyloom-demo/accuracy-eval:*'),
+];
 const STRAY = arn('logs', 'log-group:/aws/lambda/proxyloom-demo-registry-CustomAutoDeleteFunction:*');
 const OUTPUTS = { DatabaseInstanceIdentifier: 'proxyloom-demo-db' };
 const TAGS = { project: 'proxyloom', 'expires-at': '2026-12-04T13:00:00Z' };
@@ -134,7 +139,7 @@ describe('tearDownStack', () => {
 		expect(order.indexOf('snapshot')).toBeLessThan(order.indexOf('delete-stack'));
 		expect(report.snapshot).toBe('proxyloom-demo-20261204T130000Z');
 		expect(report.stackDeleted).toBe(true);
-		expect(report.leftoversDeleted.map((action) => action.kind)).toEqual(['log-group', 'log-group']);
+		expect(report.leftoversDeleted.map((action) => action.kind)).toEqual(Array(4).fill('log-group'));
 		expect(new Set(account.strayPrefixes)).toEqual(
 			new Set(['/aws/lambda/proxyloom-demo-', '/proxyloom/proxyloom-demo/']),
 		);
@@ -179,8 +184,7 @@ describe('tearDownStack', () => {
 		account.stack = undefined;
 		const report = await tearDownStack(account, 'proxyloom-demo', options());
 		expect(report.leftoversDeleted.map((action) => action.kind).toSorted()).toEqual([
-			'log-group',
-			'log-group',
+			...Array(4).fill('log-group'),
 			'security-group',
 			'security-group',
 		]);
@@ -223,7 +227,7 @@ describe('tearDownStack', () => {
 		account.refuse = new Set([SGS[0]!]);
 		const report = await tearDownStack(account, 'proxyloom-demo', options());
 		expect(report.leftoversRemaining.map((action) => action.arn)).toEqual([SGS[0]]);
-		expect(report.leftoversDeleted.length).toBe(3);
+		expect(report.leftoversDeleted.length).toBe(5);
 		expect(outcomeOf([report])).toMatchObject({ failed: true });
 		expect(outcomeOf([report]).warnings[0]).toContain(SGS[0]);
 	});

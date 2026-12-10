@@ -9,5 +9,10 @@
 		"customConditions": [],
 		"types": ["node", "vitest/globals"]
 	},
-	"include": ["*.ts", "*.mts"]
+	"include": ["*.ts", "*.mts"],
+	"references": [
+		{
+			"path": "../apps/actor"
+		}
+	]
 }

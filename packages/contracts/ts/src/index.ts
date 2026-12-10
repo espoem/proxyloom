@@ -11,6 +11,8 @@ export type {
 	GroundTruthFile,
 	SourceMetrics,
 } from './accuracy.evaluated.v1.js';
+export type { CrawlFinishedData } from './crawl.finished.data.v1.js';
+export type { CrawlFinishedEvent } from './crawl.finished.v1.js';
 export type { EmaAcknowledgement, MedicineRecord } from './medicine.record.v1.js';
 export type { MedicineUpsertedData } from './medicine.upserted.data.v1.js';
 export type { MedicineUpsertedEvent } from './medicine.upserted.v1.js';
@@ -34,6 +36,8 @@ export type { ProviderUpsertedEvent } from './provider.upserted.v1.js';
 export {
 	accuracyEvaluatedDataV1Schema,
 	accuracyEvaluatedV1Schema,
+	crawlFinishedDataV1Schema,
+	crawlFinishedV1Schema,
 	type JsonSchema,
 	medicineRecordV1Schema,
 	medicineUpsertedDataV1Schema,
@@ -48,6 +52,11 @@ export const ACCURACY_EVALUATED_V1_TYPE = 'cz.espoem.proxyloom.accuracy.evaluate
 
 export const ACCURACY_EVALUATED_V1_DATASCHEMA_TEMPLATE =
 	'https://raw.githubusercontent.com/espoem/proxyloom/contracts-v{version}/packages/contracts/schema/accuracy.evaluated.v1.json' as const;
+
+export const CRAWL_FINISHED_V1_TYPE = 'cz.espoem.proxyloom.crawl.finished.v1' as const;
+
+export const CRAWL_FINISHED_V1_DATASCHEMA_TEMPLATE =
+	'https://raw.githubusercontent.com/espoem/proxyloom/contracts-v{version}/packages/contracts/schema/crawl.finished.v1.json' as const;
 
 export const PROVIDER_UPSERTED_V1_TYPE = 'cz.espoem.proxyloom.provider.upserted.v1' as const;
 
@@ -67,11 +76,19 @@ function assertReleaseVersion(version: string): void {
 }
 
 /**
- * Build the immutable tag-pinned dataschema URL for accuracy.evaluated v1. It exists from contracts 0.3.0 on.
+ * Build the immutable tag-pinned dataschema URL for accuracy.evaluated v1. It exists from contracts 0.2.0 on.
  */
 export function accuracyEvaluatedDataschema(version: string): string {
 	assertReleaseVersion(version);
 	return ACCURACY_EVALUATED_V1_DATASCHEMA_TEMPLATE.replace('{version}', version);
+}
+
+/**
+ * The same for crawl.finished v1. It exists from contracts 0.2.0 on.
+ */
+export function crawlFinishedDataschema(version: string): string {
+	assertReleaseVersion(version);
+	return CRAWL_FINISHED_V1_DATASCHEMA_TEMPLATE.replace('{version}', version);
 }
 
 /**

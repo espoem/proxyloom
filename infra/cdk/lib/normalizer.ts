@@ -8,6 +8,7 @@ import { SqsEventSource } from 'aws-cdk-lib/aws-lambda-event-sources';
 import * as logs from 'aws-cdk-lib/aws-logs';
 import * as sqs from 'aws-cdk-lib/aws-sqs';
 import { Construct } from 'constructs';
+import { RECORD_INGESTED_TYPES } from '../../../scripts/proxyloom-names.ts';
 import type { FunctionNetwork } from './network.ts';
 
 /** The CloudEvent types of the pipeline (packages/contracts). The bus matches on `detail-type`, which carries the type. */
@@ -114,8 +115,10 @@ export class Normalizer extends Construct {
 		new events.Rule(this, 'IngestedRule', {
 			eventBus: props.bus,
 			ruleName: `${props.prefix}-ingested-to-queue`,
-			// Only what the ingest service emits: the normalizer's own `provider.upserted` events must not loop back.
-			eventPattern: { source: [INGEST_EVENT_SOURCE] },
+			// Only the record events the ingest service emits: the normalizer's own `provider.upserted` events must not loop
+			// back, and the `crawl.finished` notice belongs to the accuracy evaluation (it has its own source, and this
+			// rule names the two record types as well, so a later event from ingest cannot reach the queue by accident).
+			eventPattern: { source: [INGEST_EVENT_SOURCE], detailType: [...RECORD_INGESTED_TYPES] },
 			targets: [new targets.SqsQueue(this.queue)],
 		});
 	}

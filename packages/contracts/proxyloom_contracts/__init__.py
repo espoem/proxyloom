@@ -18,6 +18,13 @@ from proxyloom_contracts.acknowledgement import (
 	NrpzsAcknowledgement,
 )
 from proxyloom_contracts.cloudevent import CloudEvent
+from proxyloom_contracts.crawl import (
+	CRAWL_FINISHED_V1_DATASCHEMA_PATTERN,
+	CRAWL_FINISHED_V1_TYPE,
+	CrawlFinishedData,
+	CrawlFinishedEvent,
+	crawl_finished_dataschema,
+)
 from proxyloom_contracts.events import (
 	MEDICINE_UPSERTED_V1_DATASCHEMA_PATTERN,
 	MEDICINE_UPSERTED_V1_DATASCHEMA_TEMPLATE,
@@ -29,12 +36,15 @@ from proxyloom_contracts.events import (
 	MedicineUpsertedEvent,
 	ProviderUpsertedData,
 	ProviderUpsertedEvent,
+	medicine_record_dataschema,
 	medicine_upserted_dataschema,
+	provider_record_dataschema,
 	provider_upserted_dataschema,
 )
 from proxyloom_contracts.medicine import MedicineRecord, make_medicine_natural_key
 from proxyloom_contracts.provider import ProviderAddress, ProviderContacts, ProviderRecord
 from proxyloom_contracts.types import (
+	CONTROL_CHARACTERS,
 	ContentHash,
 	GeoPoint,
 	Ico,
@@ -52,6 +62,9 @@ __all__ = [
 	"ACCURACY_EVALUATED_V1_DATASCHEMA_PATTERN",
 	"ACCURACY_EVALUATED_V1_DATASCHEMA_TEMPLATE",
 	"ACCURACY_EVALUATED_V1_TYPE",
+	"CONTROL_CHARACTERS",
+	"CRAWL_FINISHED_V1_DATASCHEMA_PATTERN",
+	"CRAWL_FINISHED_V1_TYPE",
 	"EMA_ACKNOWLEDGEMENT",
 	"MEDICINE_UPSERTED_V1_DATASCHEMA_PATTERN",
 	"MEDICINE_UPSERTED_V1_DATASCHEMA_TEMPLATE",
@@ -64,6 +77,8 @@ __all__ = [
 	"AccuracyEvaluatedEvent",
 	"CloudEvent",
 	"ContentHash",
+	"CrawlFinishedData",
+	"CrawlFinishedEvent",
 	"EmaAcknowledgement",
 	"Freshness",
 	"GeoPoint",
@@ -86,9 +101,12 @@ __all__ = [
 	"SourceAttribution",
 	"SourceMetrics",
 	"accuracy_evaluated_dataschema",
+	"crawl_finished_dataschema",
 	"make_medicine_natural_key",
 	"make_provider_natural_key",
+	"medicine_record_dataschema",
 	"medicine_upserted_dataschema",
+	"provider_record_dataschema",
 	"provider_upserted_dataschema",
 	"validate_ico",
 ]

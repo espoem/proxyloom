@@ -78,14 +78,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+      - uses: ./.github/actions/setup-workspace
         with:
-          cache: true
-      - name: Install the script dependencies
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          pnpm_config__auth: '{"https://npm.pkg.github.com":{"@espoem":{"authToken":"${NODE_AUTH_TOKEN}"}}}'
-        run: pnpm install --frozen-lockfile --filter @proxyloom/scripts...
+          token: ${{ secrets.GITHUB_TOKEN }}
+          filter: "@proxyloom/scripts..."
+          store-cache: "false"
       - name: Assume the teardown role (GitHub OIDC, the production-teardown environment)
         uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
         with:

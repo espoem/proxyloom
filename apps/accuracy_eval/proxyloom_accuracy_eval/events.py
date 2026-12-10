@@ -97,6 +97,26 @@ def publish(events: Any, event: AccuracyEvaluatedEvent, event_bus_name: str) -> 
 	)
 
 
+def result_key(run_id: str) -> str:
+	"""The S3 key of one evaluation: one object per run, under a prefix of its own (not the 30-day `raw/` one)."""
+	return f"accuracy/{run_id}.json"
+
+
+def store_result(s3: Any, bucket: str, event: AccuracyEvaluatedEvent) -> str:
+	"""Write the event as one S3 object and return its key. A rerun of the same run overwrites the same object."""
+	key = result_key(event.data.run_id)
+	s3.put_object(Bucket=bucket, Key=key, Body=event_detail(event).encode("utf-8"), ContentType="application/json")
+	return key
+
+
+def store_not_evaluable(s3: Any, bucket: str, run_id: str, reason: str, at: datetime) -> str:
+	"""Write `{evaluated: false, reason}` where the result would be, so an unscorable crawl is not a missing object."""
+	key = result_key(run_id)
+	body = {"run_id": run_id, "evaluated": False, "reason": reason, "at": at.isoformat()}
+	s3.put_object(Bucket=bucket, Key=key, Body=json.dumps(body).encode("utf-8"), ContentType="application/json")
+	return key
+
+
 def append_result(path: Path, event: AccuracyEvaluatedEvent) -> None:
 	"""Append one JSON line so scripts/evidence.ts can record the latest real result."""
 	path.parent.mkdir(parents=True, exist_ok=True)

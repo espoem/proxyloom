@@ -1,4 +1,4 @@
-import { normalizeHost, parseHostRates } from '@proxyloom/rotator';
+import { normalizeHost, noWhitespaceOrControl, parseHostRates } from '@proxyloom/rotator';
 import * as z from 'zod/mini';
 import { DISTRICT_BY_CODE } from './nrpzs-districts.js';
 
@@ -11,11 +11,7 @@ export const DEFAULT_HOST_RATES = 'nrpzs.uzis.cz=1/s,www.ema.europa.eu=10/m:burs
 // zod's URL schema trims surrounding whitespace and accepts C0, DEL and C1 controls, so the raw text is checked
 // first: the value the run reports is the value it was given.
 const httpUrlSchema = z.pipe(
-	z.string().check(
-		z.refine((url) => !/[\s\p{Cc}]/u.test(url), {
-			error: 'must not contain whitespace or control characters',
-		}),
-	),
+	z.string().check(noWhitespaceOrControl('must not contain whitespace or control characters')),
 	z.url({ protocol: /^https?$/, error: 'must be an http: or https: URL' }),
 );
 
@@ -184,7 +180,7 @@ const inputSchema = z
 		),
 	);
 
-export interface ActorInput {
+interface ActorInput {
 	readonly startUrl: string;
 	/** First EMA EPAR list page. Absent: the run crawls NRPZS only. */
 	readonly emaStartUrl?: string;

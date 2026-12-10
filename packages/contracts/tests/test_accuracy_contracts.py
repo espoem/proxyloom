@@ -83,8 +83,8 @@ def test_huge_integer_ratio_is_a_validation_error_not_an_overflow_error() -> Non
 
 
 def test_dataschema_helper_builds_a_tag_pinned_url() -> None:
-	assert accuracy_evaluated_dataschema("0.3.0").endswith(
-		"/contracts-v0.3.0/packages/contracts/schema/accuracy.evaluated.v1.json"
+	assert accuracy_evaluated_dataschema("0.2.0").endswith(
+		"/contracts-v0.2.0/packages/contracts/schema/accuracy.evaluated.v1.json"
 	)
 
 
