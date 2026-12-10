@@ -27,6 +27,11 @@ const values = (resources: Record<string, unknown>) =>
 
 const text = (value: unknown) => JSON.stringify(value);
 
+const evaluatorMemory = (context: Record<string, unknown>) =>
+	values(synth(context).template.toJSON()['Resources']).find(
+		(resource) => resource.Properties?.['FunctionName'] === 'proxyloom-demo-accuracy-eval',
+	)?.Properties['MemorySize'];
+
 describe('network: isolated subnets only', () => {
 	const { template } = synth();
 
@@ -244,6 +249,11 @@ describe('accuracy evaluation after each crawl (ADR 0013)', () => {
 		expect(fn('proxyloom-demo-accuracy-eval').Properties['MemorySize']).toBe(1024);
 		expect(fn('proxyloom-demo-accuracy-stage').Properties['MemorySize']).toBe(512);
 		expect(fn('proxyloom-demo-accuracy-eval').Properties['Timeout']).toBe(600);
+	});
+
+	it('takes the evaluator memory from the evaluatorMemoryMb context for an account capped at 512 MB', () => {
+		expect(evaluatorMemory({ evaluatorMemoryMb: '512' })).toBe(512);
+		expect(() => synth({ evaluatorMemoryMb: '700' })).toThrow(/evaluatorMemoryMb/);
 	});
 
 	it('reads the database password from SSM exactly as the normalizer does, never from the environment', () => {

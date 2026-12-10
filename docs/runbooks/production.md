@@ -250,6 +250,8 @@ done
 
 ## 11. Tear down
 
+Every finished run of `deploy.yml` starts `teardown.yml` (`workflow_run`). It waits until the stack's `expires-at` has passed, or removes the stack at once when the deploy failed, so a deployment does not depend on the schedule. GitHub runs the schedule hours late in this account ([ADR](../adr/0009-aws-and-apify-deploy.md), amendment of 2026-12-10).
+
 The hourly workflow (`teardown.yml`, at minute 17 of every hour, UTC) removes every stack whose `expires-at` has passed, or that is older than 8 hours, and retries every stack stuck in `DELETE_FAILED`. It skips a stack a deploy is still building and does nothing while a run of `deploy.yml` is in progress or queued. The order inside a run: snapshot the database; delete the stack; if the delete ends in `DELETE_FAILED` (the network interfaces of the VPC Lambda functions can keep a security group for several minutes), sweep the tagged security groups and log groups, wait, and delete again, up to three times; sweep once more. Leftovers are found by tag (`project=proxyloom`, `stage=<stage>`) and by the `/proxyloom/` log group prefix, so they are found when the stack is already gone. To remove one now, or to look first:
 
 ```sh

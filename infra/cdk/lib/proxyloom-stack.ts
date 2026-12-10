@@ -26,6 +26,8 @@ export interface ProxyloomStackProps extends StackProps {
 	stage: string;
 	/** The commit SHA the images were pushed under. */
 	imageTag: string;
+	/** Memory of the accuracy evaluator in MB (the `evaluatorMemoryMb` context). */
+	evaluatorMemoryMb: number;
 	/**
 	 * A teleward event bus (`arn:aws:events:eu-north-1:<account>:event-bus/teleward-<stage>`) that receives a copy of every
 	 * `provider.upserted` event. Unset: nothing is forwarded, and each repository deploys on its own (ADR 0009).
@@ -114,6 +116,7 @@ export class ProxyloomStack extends Stack {
 			prefix,
 			repository: normalizerRepository,
 			imageTag: props.imageTag,
+			memoryMb: props.evaluatorMemoryMb,
 			network: network.s3FunctionNetwork,
 			bus,
 			rawBucket,
