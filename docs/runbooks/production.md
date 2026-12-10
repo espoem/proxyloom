@@ -8,15 +8,15 @@ Who runs what: steps 1 to 7 are done once by the owner (they create IAM, CDK, Gi
 
 Prices are the public AWS price list for eu-north-1, downloaded on 2026-12-04 (list dates: RDS 2026-12-02, VPC 2026-12-04, Lambda and SQS 2026-11-25, S3 2026-11-29, ECR 2026-12-03, CloudWatch 2026-11-25). The list is served from `us-east-1` (the Pricing API is not served from `eu-north-1`); the commands to check it are in step 10.
 
-| Resource                                                 | Unit price                           | Quantity                                  | USD per hour   |
-| -------------------------------------------------------- | ------------------------------------ | ----------------------------------------- | -------------- |
-| RDS PostgreSQL db.t4g.micro, single-AZ                   | 0.016 per hour                       | 1                                         | 0.0160         |
-| RDS gp3 storage                                          | 0.12 per GB-month                    | 20 GB (per hour: 20 x 0.12 / 730)         | 0.0033         |
-| Interface endpoints (SSM and EventBridge, one zone each) | 0.0105 per endpoint-hour             | 2                                         | 0.0210         |
-| Lambda (3 functions), SQS, EventBridge, SSM standard, S3 | free tier or below one cent per hour | a demo's traffic                          | about 0        |
-| ECR storage                                              | 0.10 per GB-month                    | 2 images, under 1 GB, removed at teardown | about 0        |
-| CloudWatch Logs                                          | 0.54 per GB ingested                 | one-day retention, a few MB               | about 0        |
-| **Total**                                                |                                      |                                           | **about 0.04** |
+| Resource                                                            | Unit price                           | Quantity                                  | USD per hour   |
+| ------------------------------------------------------------------- | ------------------------------------ | ----------------------------------------- | -------------- |
+| RDS PostgreSQL db.t4g.micro, single-AZ                              | 0.016 per hour                       | 1                                         | 0.0160         |
+| RDS gp3 storage                                                     | 0.12 per GB-month                    | 20 GB (per hour: 20 x 0.12 / 730)         | 0.0033         |
+| Interface endpoints (SSM and EventBridge, one zone each)            | 0.0105 per endpoint-hour             | 2                                         | 0.0210         |
+| Lambda (5 functions), SQS (3 queues), EventBridge, SSM standard, S3 | free tier or below one cent per hour | a demo's traffic                          | about 0        |
+| ECR storage                                                         | 0.10 per GB-month                    | 2 images, under 1 GB, removed at teardown | about 0        |
+| CloudWatch Logs                                                     | 0.54 per GB ingested                 | one-day retention, a few MB               | about 0        |
+| **Total**                                                           |                                      |                                           | **about 0.04** |
 
 Not used, and why: no NAT gateway (0.046 USD per hour plus 0.046 per GB) and no public IPv4 address (0.005 per hour each): the VPC has no internet route and ingest-api runs outside it. No Secrets Manager, no HTTP API (1 USD per million requests; the Function URL is free), no load balancer.
 
@@ -65,7 +65,7 @@ for file in iam-documents/trust-*.json; do
 done
 ```
 
-`iam-documents/` is git-ignored output; delete it afterwards. The identity documents report only `REDUNDANT_RESOURCE` suggestions (an `s3:::proxyloom-*` and its `/*` listed side by side, on purpose); each trust document reports `CONFIRM_AUDIENCE_CLAIM_TYPE`. Then prove what the documents allow and refuse with `aws iam simulate-custom-policy` (read-only; it creates nothing). The script runs 75 cases: a role is created only with the boundary and never over `proxyloom-github-*`; every document refuses teleward resources by name and by `project=teleward` tag; the boundary allows `events:PutEvents` on `event-bus/teleward-*` and no other teleward action; the deploy role cannot assume the lookup, cfn-exec or default-qualifier roles and cannot read the database password; the teardown role deletes only tagged or `proxyloom-*` resources. It exits 1 on the first surprise:
+`iam-documents/` is git-ignored output; delete it afterwards. The identity documents report only `REDUNDANT_RESOURCE` suggestions (an `s3:::proxyloom-*` and its `/*` listed side by side, on purpose); each trust document reports `CONFIRM_AUDIENCE_CLAIM_TYPE`. Then prove what the documents allow and refuse with `aws iam simulate-custom-policy` (read-only; it creates nothing). The script runs 79 cases: a role is created only with the boundary and never over `proxyloom-github-*`; every document refuses teleward resources by name and by `project=teleward` tag; the boundary allows `events:PutEvents` on `event-bus/teleward-*` and no other teleward action; the deploy role cannot assume the lookup, cfn-exec or default-qualifier roles and cannot read the database password; the teardown role deletes only tagged or `proxyloom-*` resources. It exits 1 on the first surprise:
 
 ```sh
 AWS_PROFILE=espoem AWS_REGION=eu-north-1 node scripts/aws-simulate-policies.ts
@@ -211,7 +211,16 @@ curl -sS -o /dev/null -w '%{http_code}\n' -X POST "$(OUT IngestUrl)ingest"
 aws cloudformation describe-stacks --stack-name proxyloom-demo --query 'Stacks[0].Tags' --profile espoem --region eu-north-1
 ```
 
-The second call must print 401 (no token). The tags show `expires-at`. The database has no address that can be reached from outside the VPC.
+After a crawl (the `apify-run` job of step 8 is one), the accuracy evaluation of [ADR 13](../adr/0013-accuracy-evaluation-after-each-crawl.md) runs about two minutes later; its result is one S3 object per crawl:
+
+```sh
+BUCKET="proxyloom-demo-raw-$(aws sts get-caller-identity --query Account --output text --profile espoem --region eu-north-1)"
+aws s3 ls "s3://${BUCKET}/accuracy/" --profile espoem --region eu-north-1
+```
+
+If the listing stays empty after ten minutes, read the dead-letter queue `proxyloom-demo-crawl-finished-dlq` and the log groups `/proxyloom/proxyloom-demo/accuracy-stage` and `/proxyloom/proxyloom-demo/accuracy-eval`.
+
+The second call of the block above must print 401 (no token). The tags show `expires-at`. The database has no address that can be reached from outside the VPC.
 
 ## 10. What it cost
 

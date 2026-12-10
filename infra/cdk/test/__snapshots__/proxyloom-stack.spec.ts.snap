@@ -176,6 +176,26 @@ exports[`synth snapshot > keeps the template of the stack and of the registry st
 exports[`synth snapshot > keeps the template of the stack and of the registry stable > stack 1`] = `
 {
   "Outputs": {
+    "AccuracyEvalFunctionName": {
+      "Value": {
+        "Ref": "AccuracyEvaluationEvaluatorFunctionB39229D6",
+      },
+    },
+    "AccuracyStageFunctionName": {
+      "Value": {
+        "Ref": "AccuracyEvaluationStageFunctionBD71DE6D",
+      },
+    },
+    "CrawlFinishedDeadLetterQueueUrl": {
+      "Value": {
+        "Ref": "AccuracyEvaluationDeadLetterQueue7C523E2E",
+      },
+    },
+    "CrawlFinishedQueueUrl": {
+      "Value": {
+        "Ref": "AccuracyEvaluationQueue6251A2F1",
+      },
+    },
     "DatabaseInstanceIdentifier": {
       "Value": {
         "Ref": "DatabaseInstanceAA8A5FDE",
@@ -228,6 +248,780 @@ exports[`synth snapshot > keeps the template of the stack and of the registry st
     },
   },
   "Resources": {
+    "AccuracyEvaluationCrawlFinishedRule67E18327": {
+      "Properties": {
+        "EventBusName": {
+          "Ref": "BusEA82B648",
+        },
+        "EventPattern": {
+          "detail-type": [
+            "cz.espoem.proxyloom.crawl.finished.v1",
+          ],
+          "source": [
+            "cz.espoem.proxyloom.crawl",
+          ],
+        },
+        "Name": "proxyloom-demo-crawl-finished-to-queue",
+        "State": "ENABLED",
+        "Tags": [
+          {
+            "Key": "expires-at",
+            "Value": "2026-12-04T11:00:00Z",
+          },
+          {
+            "Key": "project",
+            "Value": "proxyloom",
+          },
+          {
+            "Key": "stage",
+            "Value": "demo",
+          },
+        ],
+        "Targets": [
+          {
+            "Arn": {
+              "Fn::GetAtt": [
+                "AccuracyEvaluationQueue6251A2F1",
+                "Arn",
+              ],
+            },
+            "Id": "Target0",
+            "InputPath": "$.detail",
+          },
+        ],
+      },
+      "Type": "AWS::Events::Rule",
+    },
+    "AccuracyEvaluationDeadLetterQueue7C523E2E": {
+      "DeletionPolicy": "Delete",
+      "Properties": {
+        "MessageRetentionPeriod": 1209600,
+        "QueueName": "proxyloom-demo-crawl-finished-dlq",
+        "Tags": [
+          {
+            "Key": "expires-at",
+            "Value": "2026-12-04T11:00:00Z",
+          },
+          {
+            "Key": "project",
+            "Value": "proxyloom",
+          },
+          {
+            "Key": "stage",
+            "Value": "demo",
+          },
+        ],
+      },
+      "Type": "AWS::SQS::Queue",
+      "UpdateReplacePolicy": "Delete",
+    },
+    "AccuracyEvaluationDeadLetterQueuePolicy1545B908": {
+      "Properties": {
+        "PolicyDocument": {
+          "Statement": [
+            {
+              "Action": "sqs:*",
+              "Condition": {
+                "Bool": {
+                  "aws:SecureTransport": "false",
+                },
+              },
+              "Effect": "Deny",
+              "Principal": {
+                "AWS": "*",
+              },
+              "Resource": {
+                "Fn::GetAtt": [
+                  "AccuracyEvaluationDeadLetterQueue7C523E2E",
+                  "Arn",
+                ],
+              },
+            },
+          ],
+          "Version": "2012-10-17",
+        },
+        "Queues": [
+          {
+            "Ref": "AccuracyEvaluationDeadLetterQueue7C523E2E",
+          },
+        ],
+      },
+      "Type": "AWS::SQS::QueuePolicy",
+    },
+    "AccuracyEvaluationEvaluatorFunctionB39229D6": {
+      "DependsOn": [
+        "AccuracyEvaluationEvaluatorFunctionServiceRoleDefaultPolicyA808F6E6",
+        "AccuracyEvaluationEvaluatorFunctionServiceRole7A873571",
+        "NetworkVpcisolatedSubnet1RouteTableAssociation2AF38785",
+      ],
+      "Properties": {
+        "Code": {
+          "ImageUri": {
+            "Fn::Join": [
+              "",
+              [
+                {
+                  "Ref": "AWS::AccountId",
+                },
+                ".dkr.ecr.eu-north-1.",
+                {
+                  "Ref": "AWS::URLSuffix",
+                },
+                "/proxyloom/normalizer:0123456789abcdef0123456789abcdef01234567",
+              ],
+            ],
+          },
+        },
+        "Environment": {
+          "Variables": {
+            "DATABASE_PASSWORD_PARAMETER": "/proxyloom/database-password",
+            "DATABASE_URL": {
+              "Fn::Join": [
+                "",
+                [
+                  "postgresql://proxyloom@",
+                  {
+                    "Fn::GetAtt": [
+                      "DatabaseInstanceAA8A5FDE",
+                      "Endpoint.Address",
+                    ],
+                  },
+                  ":",
+                  {
+                    "Fn::GetAtt": [
+                      "DatabaseInstanceAA8A5FDE",
+                      "Endpoint.Port",
+                    ],
+                  },
+                  "/proxyloom?sslmode=verify-full&sslrootcert=/opt/rds-global-bundle.pem",
+                ],
+              ],
+            },
+            "EVENT_BUS_NAME": {
+              "Ref": "BusEA82B648",
+            },
+            "RESULT_BUCKET": {
+              "Ref": "RawBucket0C3EE094",
+            },
+          },
+        },
+        "FunctionName": "proxyloom-demo-accuracy-eval",
+        "ImageConfig": {
+          "Command": [
+            "proxyloom_accuracy_eval.handler.evaluate_handler",
+          ],
+        },
+        "LoggingConfig": {
+          "LogGroup": {
+            "Ref": "AccuracyEvaluationEvaluatorLogs2C268BD1",
+          },
+        },
+        "MemorySize": 1024,
+        "PackageType": "Image",
+        "Role": {
+          "Fn::GetAtt": [
+            "AccuracyEvaluationEvaluatorFunctionServiceRole7A873571",
+            "Arn",
+          ],
+        },
+        "Tags": [
+          {
+            "Key": "expires-at",
+            "Value": "2026-12-04T11:00:00Z",
+          },
+          {
+            "Key": "project",
+            "Value": "proxyloom",
+          },
+          {
+            "Key": "stage",
+            "Value": "demo",
+          },
+        ],
+        "Timeout": 600,
+        "VpcConfig": {
+          "SecurityGroupIds": [
+            {
+              "Fn::GetAtt": [
+                "NetworkFunctionSecurityGroup04BC7CB9",
+                "GroupId",
+              ],
+            },
+          ],
+          "SubnetIds": [
+            {
+              "Ref": "NetworkVpcisolatedSubnet1Subnet188D06DD",
+            },
+          ],
+        },
+      },
+      "Type": "AWS::Lambda::Function",
+    },
+    "AccuracyEvaluationEvaluatorFunctionServiceRole7A873571": {
+      "DependsOn": [
+        "NetworkVpcisolatedSubnet1RouteTableAssociation2AF38785",
+      ],
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Statement": [
+            {
+              "Action": "sts:AssumeRole",
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "lambda.amazonaws.com",
+              },
+            },
+          ],
+          "Version": "2012-10-17",
+        },
+        "ManagedPolicyArns": [
+          {
+            "Fn::Join": [
+              "",
+              [
+                "arn:",
+                {
+                  "Ref": "AWS::Partition",
+                },
+                ":iam::aws:policy/service-role/AWSLambdaBasicExecutionRole",
+              ],
+            ],
+          },
+          {
+            "Fn::Join": [
+              "",
+              [
+                "arn:",
+                {
+                  "Ref": "AWS::Partition",
+                },
+                ":iam::aws:policy/service-role/AWSLambdaVPCAccessExecutionRole",
+              ],
+            ],
+          },
+        ],
+        "PermissionsBoundary": {
+          "Fn::Join": [
+            "",
+            [
+              "arn:",
+              {
+                "Ref": "AWS::Partition",
+              },
+              ":iam::",
+              {
+                "Ref": "AWS::AccountId",
+              },
+              ":policy/proxyloom-boundary",
+            ],
+          ],
+        },
+        "Tags": [
+          {
+            "Key": "expires-at",
+            "Value": "2026-12-04T11:00:00Z",
+          },
+          {
+            "Key": "project",
+            "Value": "proxyloom",
+          },
+          {
+            "Key": "stage",
+            "Value": "demo",
+          },
+        ],
+      },
+      "Type": "AWS::IAM::Role",
+    },
+    "AccuracyEvaluationEvaluatorFunctionServiceRoleDefaultPolicyA808F6E6": {
+      "DependsOn": [
+        "NetworkVpcisolatedSubnet1RouteTableAssociation2AF38785",
+      ],
+      "Properties": {
+        "PolicyDocument": {
+          "Statement": [
+            {
+              "Action": "ssm:GetParameter",
+              "Effect": "Allow",
+              "Resource": {
+                "Fn::Join": [
+                  "",
+                  [
+                    "arn:",
+                    {
+                      "Ref": "AWS::Partition",
+                    },
+                    ":ssm:eu-north-1:",
+                    {
+                      "Ref": "AWS::AccountId",
+                    },
+                    ":parameter/proxyloom/database-password",
+                  ],
+                ],
+              },
+            },
+            {
+              "Action": [
+                "s3:GetObject*",
+                "s3:GetBucket*",
+                "s3:List*",
+              ],
+              "Effect": "Allow",
+              "Resource": [
+                {
+                  "Fn::GetAtt": [
+                    "RawBucket0C3EE094",
+                    "Arn",
+                  ],
+                },
+                {
+                  "Fn::Join": [
+                    "",
+                    [
+                      {
+                        "Fn::GetAtt": [
+                          "RawBucket0C3EE094",
+                          "Arn",
+                        ],
+                      },
+                      "/ground-truth/*",
+                    ],
+                  ],
+                },
+              ],
+            },
+            {
+              "Action": [
+                "s3:PutObject",
+                "s3:PutObjectLegalHold",
+                "s3:PutObjectRetention",
+                "s3:PutObjectTagging",
+                "s3:PutObjectVersionTagging",
+                "s3:Abort*",
+              ],
+              "Effect": "Allow",
+              "Resource": {
+                "Fn::Join": [
+                  "",
+                  [
+                    {
+                      "Fn::GetAtt": [
+                        "RawBucket0C3EE094",
+                        "Arn",
+                      ],
+                    },
+                    "/accuracy/*",
+                  ],
+                ],
+              },
+            },
+            {
+              "Action": "events:PutEvents",
+              "Effect": "Allow",
+              "Resource": {
+                "Fn::GetAtt": [
+                  "BusEA82B648",
+                  "Arn",
+                ],
+              },
+            },
+          ],
+          "Version": "2012-10-17",
+        },
+        "PolicyName": "AccuracyEvaluationEvaluatorFunctionServiceRoleDefaultPolicyA808F6E6",
+        "Roles": [
+          {
+            "Ref": "AccuracyEvaluationEvaluatorFunctionServiceRole7A873571",
+          },
+        ],
+      },
+      "Type": "AWS::IAM::Policy",
+    },
+    "AccuracyEvaluationEvaluatorLogs2C268BD1": {
+      "DeletionPolicy": "Delete",
+      "Properties": {
+        "LogGroupName": "/proxyloom/proxyloom-demo/accuracy-eval",
+        "RetentionInDays": 1,
+        "Tags": [
+          {
+            "Key": "expires-at",
+            "Value": "2026-12-04T11:00:00Z",
+          },
+          {
+            "Key": "project",
+            "Value": "proxyloom",
+          },
+          {
+            "Key": "stage",
+            "Value": "demo",
+          },
+        ],
+      },
+      "Type": "AWS::Logs::LogGroup",
+      "UpdateReplacePolicy": "Delete",
+    },
+    "AccuracyEvaluationQueue6251A2F1": {
+      "DeletionPolicy": "Delete",
+      "Properties": {
+        "DelaySeconds": 120,
+        "QueueName": "proxyloom-demo-crawl-finished",
+        "RedrivePolicy": {
+          "deadLetterTargetArn": {
+            "Fn::GetAtt": [
+              "AccuracyEvaluationDeadLetterQueue7C523E2E",
+              "Arn",
+            ],
+          },
+          "maxReceiveCount": 3,
+        },
+        "Tags": [
+          {
+            "Key": "expires-at",
+            "Value": "2026-12-04T11:00:00Z",
+          },
+          {
+            "Key": "project",
+            "Value": "proxyloom",
+          },
+          {
+            "Key": "stage",
+            "Value": "demo",
+          },
+        ],
+        "VisibilityTimeout": 1800,
+      },
+      "Type": "AWS::SQS::Queue",
+      "UpdateReplacePolicy": "Delete",
+    },
+    "AccuracyEvaluationQueuePolicy21397772": {
+      "Properties": {
+        "PolicyDocument": {
+          "Statement": [
+            {
+              "Action": "sqs:*",
+              "Condition": {
+                "Bool": {
+                  "aws:SecureTransport": "false",
+                },
+              },
+              "Effect": "Deny",
+              "Principal": {
+                "AWS": "*",
+              },
+              "Resource": {
+                "Fn::GetAtt": [
+                  "AccuracyEvaluationQueue6251A2F1",
+                  "Arn",
+                ],
+              },
+            },
+            {
+              "Action": [
+                "sqs:SendMessage",
+                "sqs:GetQueueAttributes",
+                "sqs:GetQueueUrl",
+              ],
+              "Condition": {
+                "ArnEquals": {
+                  "aws:SourceArn": {
+                    "Fn::GetAtt": [
+                      "AccuracyEvaluationCrawlFinishedRule67E18327",
+                      "Arn",
+                    ],
+                  },
+                },
+              },
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "events.amazonaws.com",
+              },
+              "Resource": {
+                "Fn::GetAtt": [
+                  "AccuracyEvaluationQueue6251A2F1",
+                  "Arn",
+                ],
+              },
+            },
+          ],
+          "Version": "2012-10-17",
+        },
+        "Queues": [
+          {
+            "Ref": "AccuracyEvaluationQueue6251A2F1",
+          },
+        ],
+      },
+      "Type": "AWS::SQS::QueuePolicy",
+    },
+    "AccuracyEvaluationStageFunctionBD71DE6D": {
+      "DependsOn": [
+        "AccuracyEvaluationStageFunctionServiceRoleDefaultPolicyAA694FE7",
+        "AccuracyEvaluationStageFunctionServiceRoleB1ADE41A",
+      ],
+      "Properties": {
+        "Code": {
+          "ImageUri": {
+            "Fn::Join": [
+              "",
+              [
+                {
+                  "Ref": "AWS::AccountId",
+                },
+                ".dkr.ecr.eu-north-1.",
+                {
+                  "Ref": "AWS::URLSuffix",
+                },
+                "/proxyloom/normalizer:0123456789abcdef0123456789abcdef01234567",
+              ],
+            ],
+          },
+        },
+        "Environment": {
+          "Variables": {
+            "EVALUATOR_FUNCTION_NAME": {
+              "Ref": "AccuracyEvaluationEvaluatorFunctionB39229D6",
+            },
+            "RESULT_BUCKET": {
+              "Ref": "RawBucket0C3EE094",
+            },
+          },
+        },
+        "FunctionName": "proxyloom-demo-accuracy-stage",
+        "ImageConfig": {
+          "Command": [
+            "proxyloom_accuracy_eval.handler.stage_handler",
+          ],
+        },
+        "LoggingConfig": {
+          "LogGroup": {
+            "Ref": "AccuracyEvaluationStageLogs68E3959F",
+          },
+        },
+        "MemorySize": 512,
+        "PackageType": "Image",
+        "Role": {
+          "Fn::GetAtt": [
+            "AccuracyEvaluationStageFunctionServiceRoleB1ADE41A",
+            "Arn",
+          ],
+        },
+        "Tags": [
+          {
+            "Key": "expires-at",
+            "Value": "2026-12-04T11:00:00Z",
+          },
+          {
+            "Key": "project",
+            "Value": "proxyloom",
+          },
+          {
+            "Key": "stage",
+            "Value": "demo",
+          },
+        ],
+        "Timeout": 300,
+      },
+      "Type": "AWS::Lambda::Function",
+    },
+    "AccuracyEvaluationStageFunctionServiceRoleB1ADE41A": {
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Statement": [
+            {
+              "Action": "sts:AssumeRole",
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "lambda.amazonaws.com",
+              },
+            },
+          ],
+          "Version": "2012-10-17",
+        },
+        "ManagedPolicyArns": [
+          {
+            "Fn::Join": [
+              "",
+              [
+                "arn:",
+                {
+                  "Ref": "AWS::Partition",
+                },
+                ":iam::aws:policy/service-role/AWSLambdaBasicExecutionRole",
+              ],
+            ],
+          },
+        ],
+        "PermissionsBoundary": {
+          "Fn::Join": [
+            "",
+            [
+              "arn:",
+              {
+                "Ref": "AWS::Partition",
+              },
+              ":iam::",
+              {
+                "Ref": "AWS::AccountId",
+              },
+              ":policy/proxyloom-boundary",
+            ],
+          ],
+        },
+        "Tags": [
+          {
+            "Key": "expires-at",
+            "Value": "2026-12-04T11:00:00Z",
+          },
+          {
+            "Key": "project",
+            "Value": "proxyloom",
+          },
+          {
+            "Key": "stage",
+            "Value": "demo",
+          },
+        ],
+      },
+      "Type": "AWS::IAM::Role",
+    },
+    "AccuracyEvaluationStageFunctionServiceRoleDefaultPolicyAA694FE7": {
+      "Properties": {
+        "PolicyDocument": {
+          "Statement": [
+            {
+              "Action": [
+                "s3:PutObject",
+                "s3:PutObjectLegalHold",
+                "s3:PutObjectRetention",
+                "s3:PutObjectTagging",
+                "s3:PutObjectVersionTagging",
+                "s3:Abort*",
+              ],
+              "Effect": "Allow",
+              "Resource": {
+                "Fn::Join": [
+                  "",
+                  [
+                    {
+                      "Fn::GetAtt": [
+                        "RawBucket0C3EE094",
+                        "Arn",
+                      ],
+                    },
+                    "/ground-truth/*",
+                  ],
+                ],
+              },
+            },
+            {
+              "Action": "lambda:InvokeFunction",
+              "Effect": "Allow",
+              "Resource": [
+                {
+                  "Fn::GetAtt": [
+                    "AccuracyEvaluationEvaluatorFunctionB39229D6",
+                    "Arn",
+                  ],
+                },
+                {
+                  "Fn::Join": [
+                    "",
+                    [
+                      {
+                        "Fn::GetAtt": [
+                          "AccuracyEvaluationEvaluatorFunctionB39229D6",
+                          "Arn",
+                        ],
+                      },
+                      ":*",
+                    ],
+                  ],
+                },
+              ],
+            },
+            {
+              "Action": [
+                "sqs:ReceiveMessage",
+                "sqs:ChangeMessageVisibility",
+                "sqs:GetQueueUrl",
+                "sqs:DeleteMessage",
+                "sqs:GetQueueAttributes",
+              ],
+              "Effect": "Allow",
+              "Resource": {
+                "Fn::GetAtt": [
+                  "AccuracyEvaluationQueue6251A2F1",
+                  "Arn",
+                ],
+              },
+            },
+          ],
+          "Version": "2012-10-17",
+        },
+        "PolicyName": "AccuracyEvaluationStageFunctionServiceRoleDefaultPolicyAA694FE7",
+        "Roles": [
+          {
+            "Ref": "AccuracyEvaluationStageFunctionServiceRoleB1ADE41A",
+          },
+        ],
+      },
+      "Type": "AWS::IAM::Policy",
+    },
+    "AccuracyEvaluationStageFunctionSqsEventSourceproxyloomdemoAccuracyEvaluationQueue92C333D95FF58344": {
+      "Properties": {
+        "BatchSize": 1,
+        "EventSourceArn": {
+          "Fn::GetAtt": [
+            "AccuracyEvaluationQueue6251A2F1",
+            "Arn",
+          ],
+        },
+        "FunctionName": {
+          "Ref": "AccuracyEvaluationStageFunctionBD71DE6D",
+        },
+        "ScalingConfig": {
+          "MaximumConcurrency": 2,
+        },
+        "Tags": [
+          {
+            "Key": "expires-at",
+            "Value": "2026-12-04T11:00:00Z",
+          },
+          {
+            "Key": "project",
+            "Value": "proxyloom",
+          },
+          {
+            "Key": "stage",
+            "Value": "demo",
+          },
+        ],
+      },
+      "Type": "AWS::Lambda::EventSourceMapping",
+    },
+    "AccuracyEvaluationStageLogs68E3959F": {
+      "DeletionPolicy": "Delete",
+      "Properties": {
+        "LogGroupName": "/proxyloom/proxyloom-demo/accuracy-stage",
+        "RetentionInDays": 1,
+        "Tags": [
+          {
+            "Key": "expires-at",
+            "Value": "2026-12-04T11:00:00Z",
+          },
+          {
+            "Key": "project",
+            "Value": "proxyloom",
+          },
+          {
+            "Key": "stage",
+            "Value": "demo",
+          },
+        ],
+      },
+      "Type": "AWS::Logs::LogGroup",
+      "UpdateReplacePolicy": "Delete",
+    },
     "BusEA82B648": {
       "Properties": {
         "Name": "proxyloom-demo",
@@ -1028,7 +1822,16 @@ exports[`synth snapshot > keeps the template of the stack and of the registry st
     },
     "NetworkFunctionSecurityGroup04BC7CB9": {
       "Properties": {
-        "GroupDescription": "proxyloom VPC Lambda functions: outbound to the database and the two endpoints only",
+        "GroupDescription": "proxyloom VPC Lambda functions: outbound to the database, the two endpoints and the S3 gateway endpoint only",
+        "SecurityGroupEgress": [
+          {
+            "CidrIp": "0.0.0.0/0",
+            "Description": "S3 through the gateway endpoint",
+            "FromPort": 443,
+            "IpProtocol": "tcp",
+            "ToPort": 443,
+          },
+        ],
         "Tags": [
           {
             "Key": "expires-at",
@@ -1181,6 +1984,50 @@ exports[`synth snapshot > keeps the template of the stack and of the registry st
       },
       "Type": "Custom::VpcRestrictDefaultSG",
       "UpdateReplacePolicy": "Delete",
+    },
+    "NetworkVpcS3Endpoint87783328": {
+      "Properties": {
+        "RouteTableIds": [
+          {
+            "Ref": "NetworkVpcisolatedSubnet1RouteTable412ED87A",
+          },
+        ],
+        "ServiceName": {
+          "Fn::Join": [
+            "",
+            [
+              "com.amazonaws.",
+              {
+                "Ref": "AWS::Region",
+              },
+              ".s3",
+            ],
+          ],
+        },
+        "Tags": [
+          {
+            "Key": "expires-at",
+            "Value": "2026-12-04T11:00:00Z",
+          },
+          {
+            "Key": "Name",
+            "Value": "proxyloom",
+          },
+          {
+            "Key": "project",
+            "Value": "proxyloom",
+          },
+          {
+            "Key": "stage",
+            "Value": "demo",
+          },
+        ],
+        "VpcEndpointType": "Gateway",
+        "VpcId": {
+          "Ref": "NetworkVpc7FB7348F",
+        },
+      },
+      "Type": "AWS::EC2::VPCEndpoint",
     },
     "NetworkVpcSsmEndpointB5FBDFB0": {
       "Properties": {
@@ -1729,6 +2576,10 @@ exports[`synth snapshot > keeps the template of the stack and of the registry st
           "Ref": "BusEA82B648",
         },
         "EventPattern": {
+          "detail-type": [
+            "cz.espoem.proxyloom.provider.record.ingested.v1",
+            "cz.espoem.proxyloom.medicine.record.ingested.v1",
+          ],
           "source": [
             "cz.espoem.proxyloom.ingest",
           ],
@@ -2150,6 +3001,14 @@ exports[`synth snapshot > keeps the template of the stack and of the registry st
               },
               "ExpirationInDays": 30,
               "Prefix": "raw/",
+              "Status": "Enabled",
+            },
+            {
+              "AbortIncompleteMultipartUpload": {
+                "DaysAfterInitiation": 1,
+              },
+              "ExpirationInDays": 1,
+              "Prefix": "ground-truth/",
               "Status": "Enabled",
             },
           ],

@@ -4,7 +4,7 @@ import { DEFAULT_BACKOFF_POLICY } from './backoff.js';
 import { normalizeHost } from './destination-policy.js';
 import { rateLimitPolicySchema, type RateLimitPolicy } from './rate-limit/store.js';
 import { sanitizeUpstreamUrl } from './upstream-pool.js';
-import { boundedInt, parseOrThrow } from './validation.js';
+import { boundedInt, noWhitespaceOrControl, parseOrThrow } from './validation.js';
 
 export type RateLimitMode = 'wait' | 'reject';
 
@@ -69,9 +69,7 @@ function hostRateEntrySchema(defaultBurst: number) {
 		),
 		z.object({
 			host: z.string().check(
-				z.refine((host) => !/[\s\p{Cc}]/u.test(host), {
-					error: 'a host must not contain whitespace or control characters',
-				}),
+				noWhitespaceOrControl('a host must not contain whitespace or control characters'),
 				z.refine((host) => !/^(\[[^\]]+\]|[^:]+):(\d+)$/.test(host), {
 					error: 'a rate applies to the host across all ports, so omit the port',
 				}),

@@ -5,7 +5,7 @@ import { ATTR_SERVICE_NAME } from '@opentelemetry/semantic-conventions';
 
 const SERVICE_NAME = 'proxyloom-actor';
 
-export interface ActorTelemetry {
+interface ActorTelemetry {
 	/** Whether an SDK was started. When false every span is a no-op and no `traceparent` is produced. */
 	readonly enabled: boolean;
 	readonly tracer: Tracer;
@@ -13,7 +13,7 @@ export interface ActorTelemetry {
 	shutdown(): Promise<void>;
 }
 
-export interface TelemetryOptions {
+interface TelemetryOptions {
 	/** Replaces the OTLP exporter, for tests (an in-memory exporter). Starting the SDK then needs no endpoint. */
 	readonly spanProcessors?: SpanProcessor[];
 }

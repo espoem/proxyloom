@@ -9,6 +9,7 @@ from pydantic import ValidationError
 
 from proxyloom_normalizer import db, migrate
 from proxyloom_normalizer.settings import Settings, get_settings
+from proxyloom_runtime import db as runtime_db
 
 URL = "postgresql://proxyloom@db.example:5432/proxyloom?sslmode=require"
 
@@ -19,7 +20,7 @@ def _settings(**overrides: object) -> Settings:
 
 @pytest.fixture(autouse=True)
 def _fresh_password_cache() -> None:
-	db._read_password.cache_clear()
+	runtime_db.read_password.cache_clear()
 
 
 def test_connect_reads_the_password_from_the_ssm_parameter_once_per_environment() -> None:
@@ -27,8 +28,8 @@ def test_connect_reads_the_password_from_the_ssm_parameter_once_per_environment(
 	ssm.get_parameter.return_value = {"Parameter": {"Value": "s3cret/:@"}}
 	settings = _settings(database_password_parameter="/proxyloom/database-password")
 	with (
-		patch("proxyloom_normalizer.db.boto3.client", return_value=ssm) as client,
-		patch("proxyloom_normalizer.db._connect", return_value="connection") as connect,
+		patch("proxyloom_runtime.db.boto3.client", return_value=ssm) as client,
+		patch("proxyloom_runtime.db.connect", return_value="connection") as connect,
 	):
 		assert db.connect(settings) == "connection"
 		assert db.connect(settings) == "connection"
@@ -42,8 +43,8 @@ def test_a_password_stored_from_a_file_loses_its_trailing_newline_and_nothing_el
 	ssm.get_parameter.return_value = {"Parameter": {"Value": " s3cret/:@ \n"}}
 	settings = _settings(database_password_parameter="/proxyloom/database-password")
 	with (
-		patch("proxyloom_normalizer.db.boto3.client", return_value=ssm),
-		patch("proxyloom_normalizer.db._connect", return_value="connection") as connect,
+		patch("proxyloom_runtime.db.boto3.client", return_value=ssm),
+		patch("proxyloom_runtime.db.connect", return_value="connection") as connect,
 	):
 		db.connect(settings)
 	assert connect.call_args.kwargs == {"password": " s3cret/:@ "}
@@ -51,8 +52,8 @@ def test_a_password_stored_from_a_file_loses_its_trailing_newline_and_nothing_el
 
 def test_connect_without_a_parameter_uses_the_password_in_the_url_and_calls_no_aws() -> None:
 	with (
-		patch("proxyloom_normalizer.db.boto3.client") as client,
-		patch("proxyloom_normalizer.db._connect", return_value="connection") as connect,
+		patch("proxyloom_runtime.db.boto3.client") as client,
+		patch("proxyloom_runtime.db.connect", return_value="connection") as connect,
 	):
 		assert db.connect(_settings()) == "connection"
 	client.assert_not_called()

@@ -19,7 +19,10 @@ import { INGEST_FUNCTION_URL } from './proxyloom-names.ts';
 const API = 'https://api.apify.com/v2';
 const ACTOR = '~proxyloom-crawler';
 const MAX_RECORDS = 20;
-const HOST_RATES = 'nrpzs.uzis.cz=1/s';
+/** One rate per Source host, the Actor's own defaults (apps/actor/src/input.ts): NRPZS 1/s, EMA one request per six seconds. */
+const HOST_RATES = 'nrpzs.uzis.cz=1/s,www.ema.europa.eu=10/m:burst=1';
+/** The EPAR pages the platform run reads, so it also exercises `/ingest/medicines` (the live EMA has no crawlable list). */
+export const EMA_EPAR_URLS = ['https://www.ema.europa.eu/en/medicines/human/EPAR/ozempic'];
 /** The platform stops the run here (query `timeout`). */
 export const RUN_TIMEOUT_SECONDS = 300;
 /** The smallest memory of a Cheerio crawl of one host; raise it only when a run dies out of memory. */
@@ -54,7 +57,7 @@ export type Run = z.infer<typeof Run>;
 const Envelope = z.object({ data: Run });
 const Builds = z.object({ data: z.object({ items: z.array(z.object({ status: z.string() })) }) });
 
-/** The input of the short run: one host, one Source, at most MAX_RECORDS records, delivered to the deployed ingest. */
+/** The input of the short run: the NRPZS district list and one EPAR, at most MAX_RECORDS records each, delivered to the deployed ingest. */
 export function runInput(env: { ACTOR_START_URL: string; INGEST_URL: string; INGEST_TOKEN: string }) {
 	const host = new URL(env.ACTOR_START_URL).hostname;
 	if (host !== 'nrpzs.uzis.cz') throw new Error(`The allowlist is nrpzs.uzis.cz only, the start URL is on ${host}`);
@@ -65,6 +68,7 @@ export function runInput(env: { ACTOR_START_URL: string; INGEST_URL: string; ING
 	}
 	return {
 		startUrl: env.ACTOR_START_URL,
+		emaEparUrls: EMA_EPAR_URLS,
 		maxRecords: MAX_RECORDS,
 		hostRates: HOST_RATES,
 		ingestUrl: env.INGEST_URL.replace(/\/$/, ''),

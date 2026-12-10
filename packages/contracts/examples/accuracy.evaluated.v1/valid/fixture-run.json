@@ -5,7 +5,7 @@
 	"type": "cz.espoem.proxyloom.accuracy.evaluated.v1",
 	"time": "2026-12-01T10:30:00Z",
 	"datacontenttype": "application/json",
-	"dataschema": "https://raw.githubusercontent.com/espoem/proxyloom/contracts-v0.3.0/packages/contracts/schema/accuracy.evaluated.v1.json",
+	"dataschema": "https://raw.githubusercontent.com/espoem/proxyloom/contracts-v0.2.0/packages/contracts/schema/accuracy.evaluated.v1.json",
 	"data": {
 		"run_id": "fixture-run",
 		"run_date": "2026-12-01",

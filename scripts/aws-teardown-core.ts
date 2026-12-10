@@ -1,7 +1,7 @@
 // The decisions of the teardown, free of any AWS client so they can be tested against recorded responses
 // (docs/adr/0009). aws-teardown.ts reads AWS, calls these, and acts on what they return.
 import * as z from 'zod/mini';
-import { APP_STACK_NAME, STACK_NAME } from './proxyloom-names.ts';
+import { APP_STACK_NAME, REGION, STACK_NAME } from './proxyloom-names.ts';
 
 /** The stack names the teardown may touch. Anything else, such as another project's stack, is refused. */
 const EXPIRES_AT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
@@ -139,7 +139,7 @@ export const stageOf = (stackName: string): string | undefined =>
 	APP_STACK_NAME.test(stackName) ? stackName.slice('proxyloom-'.length) : undefined;
 
 /** The resource types the sweep deletes by tag. */
-const SECURITY_GROUP = /^arn:aws:ec2:eu-north-1:\d{12}:security-group\/sg-[0-9a-f]+$/;
+const SECURITY_GROUP = new RegExp(`^arn:aws:ec2:${REGION}:\\d{12}:security-group/sg-[0-9a-f]+$`);
 
 /** The union of two sets of ARNs, without duplicates. */
 export function mergeManaged(a: ManagedArns, b: ManagedArns): ManagedArns {

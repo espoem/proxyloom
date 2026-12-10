@@ -1,9 +1,8 @@
 // The IAM documents the one-time OIDC bootstrap creates (scripts/aws-bootstrap-oidc.ts, docs/runbooks/production.md).
 // Pure functions, so a test can read every statement before anyone runs the bootstrap, and `aws accessanalyzer
 // validate-policy` can check each document offline (the runbook lists the command).
-import { PROVIDER_UPSERTED_TYPE } from './proxyloom-names.ts';
+import { PROVIDER_UPSERTED_TYPE, REGION } from './proxyloom-names.ts';
 
-export const REGION = 'eu-north-1';
 export const REPOSITORY = 'espoem/proxyloom';
 const OIDC_HOST = 'token.actions.githubusercontent.com';
 export const DEPLOY_ROLE_NAME = 'proxyloom-github-deploy';

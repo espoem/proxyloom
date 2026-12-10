@@ -2,6 +2,10 @@ import { readFileSync } from 'node:fs';
 
 import {
 	ACCURACY_EVALUATED_V1_TYPE,
+	CRAWL_FINISHED_V1_TYPE,
+	crawlFinishedDataschema,
+	crawlFinishedDataV1Schema,
+	crawlFinishedV1Schema,
 	accuracyEvaluatedDataschema,
 	accuracyEvaluatedDataV1Schema,
 	accuracyEvaluatedV1Schema,
@@ -31,8 +35,22 @@ describe('@espoem/proxyloom-contracts', () => {
 			expect(schemas[stem]).toBe(schema);
 		}
 		expect(ACCURACY_EVALUATED_V1_TYPE).toBe('cz.espoem.proxyloom.accuracy.evaluated.v1');
-		expect(accuracyEvaluatedDataschema('0.3.0')).toContain('/contracts-v0.3.0/');
+		expect(accuracyEvaluatedDataschema('0.2.0')).toContain('/contracts-v0.2.0/');
 		expect(() => accuracyEvaluatedDataschema('latest')).toThrow(RangeError);
+	});
+
+	it('exports the crawl.finished schemas and its tag-pinned dataschema helper', () => {
+		for (const [stem, schema] of [
+			['crawl.finished.data.v1', crawlFinishedDataV1Schema],
+			['crawl.finished.v1', crawlFinishedV1Schema],
+		] as const) {
+			const packaged = JSON.parse(readFileSync(new URL(`../schema/${stem}.json`, import.meta.url), 'utf8')) as unknown;
+			expect(schema).toEqual(packaged);
+			expect(schemas[stem]).toBe(schema);
+		}
+		expect(CRAWL_FINISHED_V1_TYPE).toBe('cz.espoem.proxyloom.crawl.finished.v1');
+		expect(crawlFinishedDataschema('0.2.0')).toContain('/contracts-v0.2.0/');
+		expect(() => crawlFinishedDataschema('v0.2.0')).toThrow(RangeError);
 	});
 
 	it('exports draft 2020-12 JSON Schemas matching the packaged schema files', () => {

@@ -30,6 +30,7 @@ from pydantic import (
 from proxyloom_contracts.acknowledgement import EmaAcknowledgement, NrpzsAcknowledgement
 from proxyloom_contracts.cloudevent import CleanUrl, CloudEvent, reject_non_rfc3339_separator
 from proxyloom_contracts.medicine import CalendarDate
+from proxyloom_contracts.types import CONTROL_CHARACTERS
 
 ACCURACY_EVALUATED_V1_TYPE: Final = "cz.espoem.proxyloom.accuracy.evaluated.v1"
 ACCURACY_EVALUATED_V1_DATASCHEMA_TEMPLATE: Final = (
@@ -132,7 +133,7 @@ GroundTruthUrl = Annotated[
 	# format alone accepts a trailing newline or a C0 character inside an otherwise valid URL.
 	Field(
 		json_schema_extra={
-			"pattern": r"^[Hh][Tt][Tt][Pp][Ss]?://[^\s\x00-\x1f\x7f-\x9f]+(?![\s\S])",
+			"pattern": rf"^[Hh][Tt][Tt][Pp][Ss]?://[^\s{CONTROL_CHARACTERS}]+(?![\s\S])",
 		}
 	),
 ]

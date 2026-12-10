@@ -14,8 +14,9 @@ export interface FunctionNetwork {
  * address. An isolated subnet has no route to the internet at all, which is why the database cannot be reached from
  * outside. The two Lambda functions that use the database (the normalizer and the migration step) run in one of the
  * subnets and reach AWS through two interface endpoints in that same subnet, one availability zone each (ADR 0009):
- * SSM for the database password and EventBridge for `PutEvents`. The ingest function does not touch the database and
- * runs outside any VPC, so it needs neither.
+ * SSM for the database password and EventBridge for `PutEvents`. The accuracy evaluator, which also runs there, reads
+ * its ground-truth files and writes its result through an S3 gateway endpoint, which costs nothing (ADR 0013). The
+ * ingest function does not touch the database and runs outside any VPC, so it needs none of them.
  */
 export class Network extends Construct {
 	readonly vpc: ec2.Vpc;
@@ -38,7 +39,8 @@ export class Network extends Construct {
 
 		this.functionSecurityGroup = new ec2.SecurityGroup(this, 'FunctionSecurityGroup', {
 			vpc: this.vpc,
-			description: 'proxyloom VPC Lambda functions: outbound to the database and the two endpoints only',
+			description:
+				'proxyloom VPC Lambda functions: outbound to the database, the two endpoints and the S3 gateway endpoint only',
 			allowAllOutbound: false,
 		});
 		const endpointSecurityGroup = new ec2.SecurityGroup(this, 'EndpointSecurityGroup', {
@@ -59,6 +61,15 @@ export class Network extends Construct {
 				privateDnsEnabled: true,
 			});
 		}
+		this.vpc.addGatewayEndpoint('S3Endpoint', {
+			service: ec2.GatewayVpcEndpointAwsService.S3,
+			subnets: [{ subnets: [this.functionSubnet] }],
+		});
+		// The S3 gateway endpoint answers from public S3 addresses, so the group must let 443 out to them. The managed
+		// prefix list that names those addresses has an id per region that no template can look up without a custom
+		// resource, so the rule is `0.0.0.0/0` on 443. It reaches nothing else: the subnet has no route to the internet
+		// (the stack has no `AWS::EC2::Route`, which the synth test pins), only the endpoints answer.
+		this.functionSecurityGroup.addEgressRule(ec2.Peer.anyIpv4(), ec2.Port.tcp(443), 'S3 through the gateway endpoint');
 	}
 
 	/** Passed to a `lambda.Function` that reads the database. */

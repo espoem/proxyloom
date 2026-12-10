@@ -1,0 +1,39 @@
+name: Set up the workspace
+description: Install the pinned toolchain with mise, restore the pnpm store and install the workspace dependencies from the frozen lockfile.
+inputs:
+  token:
+    description: GITHUB_TOKEN for the @espoem packages on GitHub Packages. Leave empty for a job that reads none. A pull request from a fork never gets it, because `pnpm install` runs lifecycle scripts the pull request controls.
+    required: false
+    default: ""
+  filter:
+    description: A pnpm --filter selector to install only part of the workspace. Empty installs everything.
+    required: false
+    default: ""
+runs:
+  using: composite
+  steps:
+    - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+      with:
+        cache: true
+    - name: Cache pnpm store
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.local/share/pnpm/store
+        key: pnpm-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+        restore-keys: pnpm-${{ runner.os }}-
+    - name: Install dependencies
+      shell: bash
+      # pnpm 12 ignores credentials in the project .npmrc; the token reaches only this step, through pnpm_config__auth
+      # (pnpm expands ${NODE_AUTH_TOKEN} itself, so the literal never holds the secret).
+      env:
+        NODE_AUTH_TOKEN: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && inputs.token || '' }}
+        FILTER: ${{ inputs.filter }}
+      run: |
+        if [ -n "${NODE_AUTH_TOKEN}" ]; then
+          export pnpm_config__auth='{"https://npm.pkg.github.com":{"@espoem":{"authToken":"${NODE_AUTH_TOKEN}"}}}'
+        fi
+        if [ -n "${FILTER}" ]; then
+          pnpm install --frozen-lockfile --filter "${FILTER}"
+        else
+          pnpm install --frozen-lockfile
+        fi

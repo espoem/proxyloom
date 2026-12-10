@@ -4,7 +4,13 @@ import { createServer, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { startActorTelemetry } from './telemetry.js';
-import { IngestRejectedError, IngestSink, MAX_BATCH_BYTES, MAX_BATCH_RECORDS } from './ingest-sink.js';
+import {
+	announceCrawlFinished,
+	IngestRejectedError,
+	IngestSink,
+	MAX_BATCH_BYTES,
+	MAX_BATCH_RECORDS,
+} from './ingest-sink.js';
 
 interface Received {
 	readonly path: string;
@@ -151,6 +157,54 @@ describe('IngestSink', () => {
 		record.n = 99;
 		await target.flush();
 		expect(received[0]?.body.records).toEqual([{ n: 1 }]);
+	});
+});
+
+const connection = (baseUrl: string) => ({ baseUrl, token: TOKEN, initialDelayMs: 1 });
+
+describe('announceCrawlFinished', () => {
+	const notice = {
+		crawlId: '0b9c1f1e-5d62-4a62-9a3b-6a0f8f3f5d11',
+		crawledAt,
+		finishedAt: new Date('2026-12-04T10:05:00Z'),
+		providersSent: 20,
+		medicinesSent: 1,
+	};
+
+	it('posts the notice to /ingest/finished with the bearer token', async () => {
+		const { baseUrl, received } = await ingestServer();
+		await announceCrawlFinished(connection(baseUrl), notice);
+		expect(received).toHaveLength(1);
+		expect(received[0]).toMatchObject({
+			path: '/ingest/finished',
+			authorization: `Bearer ${TOKEN}`,
+			body: {
+				crawl_id: notice.crawlId,
+				crawled_at: '2026-12-04T10:00:00.000Z',
+				finished_at: '2026-12-04T10:05:00.000Z',
+				providers_sent: 20,
+				medicines_sent: 1,
+			},
+		});
+	});
+
+	it('sends a crawl id the ingest API accepts: lowercase letters, digits and dashes, at most 63', async () => {
+		const { baseUrl, received } = await ingestServer();
+		await announceCrawlFinished(connection(baseUrl), notice);
+		const body = received[0]?.body as unknown as { crawl_id?: string } | undefined;
+		expect(body?.crawl_id).toMatch(/^[a-z0-9][a-z0-9-]{0,62}$/);
+	});
+
+	it('retries a 503 and gives up on a 400 without the token or the URL in the error', async () => {
+		const { baseUrl, received } = await ingestServer([503, 400]);
+		const error = await announceCrawlFinished(connection(baseUrl), notice).then(
+			() => undefined,
+			(caught: unknown) => caught as Error,
+		);
+		expect(error).toBeInstanceOf(IngestRejectedError);
+		expect(received).toEqual([]);
+		expect(`${error?.message}${error?.stack}`).not.toContain(TOKEN);
+		expect(`${error?.message}`).not.toContain(baseUrl);
 	});
 });
 

@@ -1,15 +1,15 @@
 import type { CrawlSummary } from './crawler.js';
 
 /** A run fails when more than this share of its requests failed after their retries. */
-export const MAX_FAILURE_RATIO = 0.5;
+const MAX_FAILURE_RATIO = 0.5;
 
 /** A run fails when more than this share of the detail pages it read missed required fields. */
-export const MAX_DRIFT_RATIO = 0.2;
+const MAX_DRIFT_RATIO = 0.2;
 
 /** Below this many detail pages a share means little, so any page that missed required fields fails the run. */
-export const MIN_PAGES_FOR_RATIO = 5;
+const MIN_PAGES_FOR_RATIO = 5;
 
-export interface RunOutcome {
+interface RunOutcome {
 	readonly failed: boolean;
 	readonly statusMessage: string;
 }

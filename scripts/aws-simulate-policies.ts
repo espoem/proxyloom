@@ -9,10 +9,10 @@ import {
 	boundaryPolicy,
 	deployPolicy,
 	executionPolicies,
-	REGION,
 	teardownPolicy,
 	type PolicyDocument,
 } from './aws-oidc-policy.ts';
+import { REGION } from './proxyloom-names.ts';
 
 type Outcome = 'allowed' | 'implicitDeny' | 'explicitDeny';
 type Context = Record<string, string>;
@@ -473,6 +473,39 @@ export const cases = (account: string): Case[] => {
 			action: 'sqs:ReceiveMessage',
 			resource: arn('sqs', 'unnamed-queue'),
 			context: tagged('teleward'),
+			expect: 'explicitDeny',
+		},
+		// The accuracy evaluation (docs/adr/0013): what the two functions do must fit the boundary, and nothing of teleward's.
+		{
+			name: 'a stack role stages a ground-truth file in the raw bucket',
+			policy: 'boundary',
+			action: 's3:PutObject',
+			resource: `arn:aws:s3:::proxyloom-demo-raw-${account}/ground-truth/run/nrpzs`,
+			context: region,
+			expect: 'allowed',
+		},
+		{
+			name: 'a stack role stores an accuracy result in the raw bucket',
+			policy: 'boundary',
+			action: 's3:PutObject',
+			resource: `arn:aws:s3:::proxyloom-demo-raw-${account}/accuracy/run.json`,
+			context: region,
+			expect: 'allowed',
+		},
+		{
+			name: 'a stack role starts the evaluating function',
+			policy: 'boundary',
+			action: 'lambda:InvokeFunction',
+			resource: arn('lambda', 'function:proxyloom-demo-accuracy-eval'),
+			context: region,
+			expect: 'allowed',
+		},
+		{
+			name: 'a stack role writes to a teleward bucket',
+			policy: 'boundary',
+			action: 's3:PutObject',
+			resource: `arn:aws:s3:::teleward-demo-raw-${account}/accuracy/run.json`,
+			context: region,
 			expect: 'explicitDeny',
 		},
 		// The deploy role (GitHub OIDC, production environment).

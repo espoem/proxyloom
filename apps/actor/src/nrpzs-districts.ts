@@ -13,7 +13,7 @@
  * its machine-readable export could not be fetched (the export URL answered 404; only the description is public
  * there). A reviewer compared the 77 rows with the ČSÚ list by hand and found no difference.
  */
-export interface District {
+interface District {
 	readonly region: string;
 	readonly district: string;
 }

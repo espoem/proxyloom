@@ -29,23 +29,9 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+      - uses: ./.github/actions/setup-workspace
         with:
-          cache: true
-      - name: Cache pnpm store
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.local/share/pnpm/store
-          key: pnpm-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
-          restore-keys: pnpm-${{ runner.os }}-
-      - name: Install dependencies
-        # pnpm 12 ignores credentials in the project .npmrc; the token reaches only this step through pnpm_config__auth.
-        # `pnpm install` runs the root package's lifecycle scripts, which a pull request controls, so pull requests
-        # from forks get no token.
-        env:
-          NODE_AUTH_TOKEN: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && secrets.GITHUB_TOKEN || '' }}
-          pnpm_config__auth: '{"https://npm.pkg.github.com":{"@espoem":{"authToken":"${NODE_AUTH_TOKEN}"}}}'
-        run: pnpm install --frozen-lockfile
+          token: ${{ secrets.GITHUB_TOKEN }}
       - name: Cache uv
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -124,12 +110,15 @@ jobs:
           # The agreed path (ADR 0002). teleward committed its examples in ticket 16, so a missing
           # or moved directory now fails the job instead of passing quietly.
           CONSUMER_EXAMPLES_REQUIRED: "true"
+          # A pinned teleward commit, not a branch: a teleward change cannot fail this repository's CI unseen. To bump it:
+          # `git ls-remote https://github.com/espoem/teleward refs/heads/mvp`, paste the SHA here, and run this job (docs/runbooks/release.md).
+          TELEWARD_EXAMPLES_SHA: 58f5d135a540dd5e4a078d08ed6cac3d58dc28c0
         run: |
           set -euo pipefail
-          if [ -n "${GH_TOKEN:-}" ]; then
-            teleward_sha="$(curl -fsSL -H "Authorization: Bearer ${GH_TOKEN}" https://api.github.com/repos/espoem/teleward/commits/mvp | jq -r .sha)"
-          else
-            teleward_sha="$(curl -fsSL https://api.github.com/repos/espoem/teleward/commits/mvp | jq -r .sha)"
+          teleward_sha="${TELEWARD_EXAMPLES_SHA}"
+          if [[ ! "${teleward_sha}" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "TELEWARD_EXAMPLES_SHA must be a full commit SHA" >&2
+            exit 1
           fi
           contents_url="https://api.github.com/repos/espoem/teleward/contents/apps/functions/directory-consumer/examples/provider.upserted?ref=${teleward_sha}"
           raw_base="https://raw.githubusercontent.com/espoem/teleward/${teleward_sha}/apps/functions/directory-consumer/examples/provider.upserted"
@@ -203,20 +192,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+      - uses: ./.github/actions/setup-workspace
         with:
-          cache: true
-      - name: Cache pnpm store
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.local/share/pnpm/store
-          key: pnpm-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
-          restore-keys: pnpm-${{ runner.os }}-
-      - name: Install the script dependencies
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          pnpm_config__auth: '{"https://npm.pkg.github.com":{"@espoem":{"authToken":"${NODE_AUTH_TOKEN}"}}}'
-        run: pnpm install --frozen-lockfile --filter @proxyloom/scripts...
+          token: ${{ secrets.GITHUB_TOKEN }}
+          filter: "@proxyloom/scripts..."
       - name: Start floci
         run: docker run -d --name floci -p 127.0.0.1:4566:4566 -p 127.0.0.1:7001-7010:7001-7010 -u root --security-opt label=disable -v /var/run/docker.sock:/var/run/docker.sock docker.io/floci/floci:2.5.0
       - name: Teardown dry, real, concurrent, orphan and remote-refused (docs/adr/0009)
@@ -236,16 +215,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
-        with:
-          cache: true
-      - name: Cache pnpm store
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.local/share/pnpm/store
-          key: pnpm-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
-          restore-keys: pnpm-${{ runner.os }}-
-      - run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/setup-workspace
       - name: Actor against tinyproxy and the fixture site (Testcontainers on Docker)
         run: pnpm exec nx run actor:integration
 
@@ -259,16 +229,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
-        with:
-          cache: true
-      - name: Cache pnpm store
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.local/share/pnpm/store
-          key: pnpm-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
-          restore-keys: pnpm-${{ runner.os }}-
-      - run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/setup-workspace
       - name: Cache uv
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -307,16 +268,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
-        with:
-          cache: true
-      - name: Cache pnpm store
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.local/share/pnpm/store
-          key: pnpm-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
-          restore-keys: pnpm-${{ runner.os }}-
-      - run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/setup-workspace
       - name: Chart structure, schemas and NetworkPolicy matrix
         run: |
           bash scripts/k8s-validate.sh

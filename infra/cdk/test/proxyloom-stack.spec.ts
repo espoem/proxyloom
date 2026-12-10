@@ -8,7 +8,7 @@ import {
 	TOOLKIT_STACK_NAME as IAM_TOOLKIT,
 } from '../../../scripts/aws-oidc-policy.ts';
 import { smokeBatch, StackOutputs } from '../../../scripts/aws-smoke-core.ts';
-import { SMOKE_NAME_PREFIX } from '../../../scripts/proxyloom-names.ts';
+import { CRAWL_EVENT_SOURCE, CRAWL_FINISHED_TYPE, SMOKE_NAME_PREFIX } from '../../../scripts/proxyloom-names.ts';
 import { BOUNDARY_POLICY_NAME, buildApp, CDK_QUALIFIER, TOOLKIT_STACK_NAME } from '../lib/proxyloom-app.ts';
 
 const SHA = '0123456789abcdef0123456789abcdef01234567';
@@ -25,21 +25,25 @@ function synth(context: Record<string, unknown> = {}) {
 const values = (resources: Record<string, unknown>) =>
 	Object.values(resources) as { Type: string; Properties: Record<string, any>; DeletionPolicy?: string }[];
 
+const text = (value: unknown) => JSON.stringify(value);
+
 describe('network: isolated subnets only', () => {
 	const { template } = synth();
 
-	it('has no internet gateway, no NAT gateway and no Elastic IP, and exactly two interface endpoints in one subnet', () => {
+	it('has no internet gateway, no NAT gateway and no Elastic IP, exactly two interface endpoints in one subnet and a free S3 gateway endpoint', () => {
 		for (const type of ['AWS::EC2::InternetGateway', 'AWS::EC2::NatGateway', 'AWS::EC2::EIP', 'AWS::EC2::Route'])
 			template.resourceCountIs(type, 0);
-		template.resourceCountIs('AWS::EC2::VPCEndpoint', 2);
+		template.resourceCountIs('AWS::EC2::VPCEndpoint', 3);
 		const endpoints = values(template.findResources('AWS::EC2::VPCEndpoint'));
-		const names = endpoints.map((e) => JSON.stringify(e.Properties['ServiceName']));
+		const interfaces = endpoints.filter((e) => e.Properties['VpcEndpointType'] === 'Interface');
+		const names = interfaces.map((e) => JSON.stringify(e.Properties['ServiceName']));
+		expect(interfaces).toHaveLength(2);
 		expect(names.some((n) => n.includes('.ssm'))).toBe(true);
 		expect(names.some((n) => n.includes('.events'))).toBe(true);
-		for (const endpoint of endpoints) {
-			expect(endpoint.Properties['VpcEndpointType']).toBe('Interface');
-			expect(endpoint.Properties['SubnetIds']).toHaveLength(1);
-		}
+		for (const endpoint of interfaces) expect(endpoint.Properties['SubnetIds']).toHaveLength(1);
+		const [gateway] = endpoints.filter((e) => e.Properties['VpcEndpointType'] === 'Gateway');
+		expect(JSON.stringify(gateway?.Properties['ServiceName'])).toContain('.s3');
+		expect(gateway?.Properties['RouteTableIds']).toHaveLength(1);
 	});
 
 	it('has two subnets that hand out no public address', () => {
@@ -48,9 +52,20 @@ describe('network: isolated subnets only', () => {
 		for (const subnet of subnets) expect(subnet.Properties['MapPublicIpOnLaunch']).toBe(false);
 	});
 
-	it('opens no security group rule to the internet', () => {
-		expect(JSON.stringify(template.toJSON())).not.toContain('0.0.0.0/0');
+	it('opens no security group rule to the internet but 443 out, which only the S3 gateway endpoint can answer', () => {
 		expect(JSON.stringify(template.toJSON())).not.toContain('::/0');
+		const rules = values(template.findResources('AWS::EC2::SecurityGroup')).flatMap((group) => [
+			...(group.Properties['SecurityGroupIngress'] ?? []).map((rule: object) => ({ direction: 'in', ...rule })),
+			...(group.Properties['SecurityGroupEgress'] ?? []).map((rule: object) => ({ direction: 'out', ...rule })),
+		]);
+		const open = rules.filter((rule) => rule['CidrIp'] === '0.0.0.0/0');
+		expect(open).toEqual([
+			expect.objectContaining({ direction: 'out', IpProtocol: 'tcp', FromPort: 443, ToPort: 443 }),
+		]);
+		// The subnets have no route to anywhere (no AWS::EC2::Route above), so nothing but the endpoints answers on 443.
+		expect(
+			values(template.findResources('AWS::EC2::SecurityGroupIngress')).map((r) => r.Properties['CidrIp']),
+		).not.toContain('0.0.0.0/0');
 	});
 });
 
@@ -169,6 +184,130 @@ describe('normalizer and the queue', () => {
 			Name: 'proxyloom-demo-ingested-to-queue',
 			EventPattern: { source: ['cz.espoem.proxyloom.ingest'] },
 		});
+	});
+});
+
+describe('accuracy evaluation after each crawl (ADR 0013)', () => {
+	const { template } = synth();
+	const fn = (name: string) =>
+		values(template.findResources('AWS::Lambda::Function')).find((f) => f.Properties['FunctionName'] === name)!;
+	/** Every statement of the inline policies whose logical id starts with `owner`. */
+	const statementsOf = (owner: string) =>
+		Object.entries(template.findResources('AWS::IAM::Policy'))
+			.filter(([id]) => id.startsWith(owner))
+			.flatMap(([, policy]) => policy.Properties['PolicyDocument'].Statement as Record<string, any>[]);
+
+	it('turns the crawl.finished event into one message on a delay queue with a dead-letter queue', () => {
+		template.hasResourceProperties('AWS::Events::Rule', {
+			Name: 'proxyloom-demo-crawl-finished-to-queue',
+			EventPattern: { source: [CRAWL_EVENT_SOURCE], 'detail-type': [CRAWL_FINISHED_TYPE] },
+			Targets: [Match.objectLike({ InputPath: '$.detail' })],
+		});
+		template.hasResourceProperties('AWS::SQS::Queue', {
+			QueueName: 'proxyloom-demo-crawl-finished',
+			DelaySeconds: 120,
+			// More than six staging timeouts (5 minutes each), as the Lambda SQS integration requires.
+			VisibilityTimeout: 1800,
+			RedrivePolicy: { maxReceiveCount: 3, deadLetterTargetArn: Match.anyValue() },
+		});
+		template.hasResourceProperties('AWS::SQS::Queue', { QueueName: 'proxyloom-demo-crawl-finished-dlq' });
+	});
+
+	it('keeps the notice out of the normalizer queue: its rule names the two record types and nothing else', () => {
+		const rule = rulesOf(template).find((r) => r.name === 'proxyloom-demo-ingested-to-queue')!;
+		expect(rule.rule['EventPattern']['detail-type']).toEqual([
+			'cz.espoem.proxyloom.provider.record.ingested.v1',
+			'cz.espoem.proxyloom.medicine.record.ingested.v1',
+		]);
+		expect(rule.rule['EventPattern']['detail-type']).not.toContain(CRAWL_FINISHED_TYPE);
+		const notice = rulesOf(template).find((r) => r.name === 'proxyloom-demo-crawl-finished-to-queue')!;
+		expect(notice.rule['EventPattern']['detail-type']).toEqual([CRAWL_FINISHED_TYPE]);
+		// A different source too, so the normalizer's rule (by source) could not match it even without its detail-type.
+		expect(notice.rule['EventPattern']['source']).not.toEqual(rule.rule['EventPattern']['source']);
+	});
+
+	it('stages the files from a function outside the VPC and compares in one inside it, on the normalizer image', () => {
+		const stage = fn('proxyloom-demo-accuracy-stage');
+		const evaluator = fn('proxyloom-demo-accuracy-eval');
+		expect(stage.Properties['PackageType']).toBe('Image');
+		expect(stage.Properties).not.toHaveProperty('VpcConfig');
+		expect(stage.Properties['ImageConfig'].Command).toEqual(['proxyloom_accuracy_eval.handler.stage_handler']);
+		expect(evaluator.Properties['VpcConfig'].SubnetIds).toHaveLength(1);
+		expect(evaluator.Properties['ImageConfig'].Command).toEqual(['proxyloom_accuracy_eval.handler.evaluate_handler']);
+		expect(text(stage.Properties['Code'])).toContain('proxyloom/normalizer');
+		expect(text(evaluator.Properties['Code'])).toContain('proxyloom/normalizer');
+		expect(text(stage.Properties['Environment'])).toContain('AccuracyEvaluationEvaluatorFunction');
+	});
+
+	it('gives the evaluator the 1 GiB that ADR 0007 measured as the floor and the staging function 512 MB', () => {
+		expect(fn('proxyloom-demo-accuracy-eval').Properties['MemorySize']).toBe(1024);
+		expect(fn('proxyloom-demo-accuracy-stage').Properties['MemorySize']).toBe(512);
+		expect(fn('proxyloom-demo-accuracy-eval').Properties['Timeout']).toBe(600);
+	});
+
+	it('reads the database password from SSM exactly as the normalizer does, never from the environment', () => {
+		const environment = text(fn('proxyloom-demo-accuracy-eval').Properties['Environment']);
+		expect(environment).toContain('DATABASE_PASSWORD_PARAMETER');
+		expect(environment).toContain('/proxyloom/database-password');
+		expect(environment).toContain('sslmode=verify-full');
+		expect(environment).not.toContain('password=');
+		expect(text(statementsOf('AccuracyEvaluationEvaluatorFunctionServiceRole'))).toContain(
+			'parameter/proxyloom/database-password',
+		);
+	});
+
+	it('lets the evaluator read only the staged files and write only accuracy/, and the stager write only ground-truth/', () => {
+		const evaluator = statementsOf('AccuracyEvaluationEvaluatorFunctionServiceRole');
+		const read = evaluator.find((s) => text(s['Action']).includes('s3:GetObject'))!;
+		expect(text(read['Resource'])).toContain('/ground-truth/*');
+		expect(text(read['Resource'])).not.toContain('/raw/');
+		const put = evaluator.find((s) => text(s['Action']).includes('s3:PutObject'))!;
+		expect(text(put['Resource'])).toContain('/accuracy/*');
+		expect(text(put['Resource'])).not.toContain('ground-truth');
+		const stage = statementsOf('AccuracyEvaluationStageFunctionServiceRole');
+		const stagePut = stage.find((s) => text(s['Action']).includes('s3:PutObject'))!;
+		expect(text(stagePut['Resource'])).toContain('/ground-truth/*');
+		expect(text(stage.filter((s) => text(s['Action']).includes('s3:GetObject')))).toBe('[]');
+		// The stager never reaches the database: no password, no PutEvents.
+		expect(text(stage)).not.toContain('database-password');
+		expect(text(stage)).not.toContain('events:PutEvents');
+	});
+
+	it('lets the stager invoke the evaluator and nothing else', () => {
+		const stage = statementsOf('AccuracyEvaluationStageFunctionServiceRole');
+		const invoke = stage.filter((s) => text(s['Action']).includes('lambda:InvokeFunction'));
+		expect(invoke).toHaveLength(1);
+		expect(text(invoke[0]!['Resource'])).toContain('AccuracyEvaluationEvaluatorFunction');
+	});
+
+	it('expires the staged files after a day and keeps the results until the teardown', () => {
+		template.hasResourceProperties('AWS::S3::Bucket', {
+			LifecycleConfiguration: {
+				Rules: Match.arrayWith([Match.objectLike({ ExpirationInDays: 1, Prefix: 'ground-truth/' })]),
+			},
+		});
+		const rules = values(template.findResources('AWS::S3::Bucket'))[0]!.Properties['LifecycleConfiguration'].Rules;
+		expect(rules.map((r: { Prefix: string }) => r.Prefix)).not.toContain('accuracy/');
+	});
+
+	it('adds no NAT gateway and no new interface endpoint for it, and consumes with one message at a time', () => {
+		template.resourceCountIs('AWS::EC2::NatGateway', 0);
+		template.hasResourceProperties('AWS::Lambda::EventSourceMapping', {
+			BatchSize: 1,
+			ScalingConfig: { MaximumConcurrency: 2 },
+		});
+	});
+
+	it('declares the outputs the runbook reads', () => {
+		const declared = Object.keys(template.toJSON().Outputs);
+		expect(declared).toEqual(
+			expect.arrayContaining([
+				'CrawlFinishedQueueUrl',
+				'CrawlFinishedDeadLetterQueueUrl',
+				'AccuracyStageFunctionName',
+				'AccuracyEvalFunctionName',
+			]),
+		);
 	});
 });
 

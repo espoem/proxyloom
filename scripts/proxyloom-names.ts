@@ -1,8 +1,23 @@
 // The names the scripts, the CDK app and the workflows agree on, in one place. The workflow copies of the stack-name
 // pattern cannot import this file: `aws-workflows.spec.ts` compares them with it.
 
+/** The one region of the account (docs/runbooks/production.md): the single owner for the scripts and the CDK app. */
+export const REGION = 'eu-north-1';
+
 /** The `detail-type` of the event the normalizer publishes (contract provider.upserted.v1). */
 export const PROVIDER_UPSERTED_TYPE = 'cz.espoem.proxyloom.provider.upserted.v1';
+
+/** The `detail-type` of the notice the Actor's last ingest call becomes (contract crawl.finished.v1); it starts the accuracy evaluation. */
+export const CRAWL_FINISHED_TYPE = 'cz.espoem.proxyloom.crawl.finished.v1';
+
+/** The `Source` of that notice. It differs from the record events' source on purpose: the normalizer's rules match theirs. */
+export const CRAWL_EVENT_SOURCE = 'cz.espoem.proxyloom.crawl';
+
+/** The `detail-type`s of the record events ingest emits for the normalizer (apps/ingest/proxyloom_ingest/main.py). */
+export const RECORD_INGESTED_TYPES = [
+	'cz.espoem.proxyloom.provider.record.ingested.v1',
+	'cz.espoem.proxyloom.medicine.record.ingested.v1',
+] as const;
 
 /** The name prefix of the synthetic provider the deploy smoke posts; the forward to teleward filters it out. */
 export const SMOKE_NAME_PREFIX = 'proxyloom-smoke';

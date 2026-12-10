@@ -9,7 +9,7 @@ import { Ajv2020 } from 'ajv/dist/2020.js';
 import * as z from 'zod/mini';
 
 /** A reason a record was rejected. It names the location and the rule, never the rejected value. */
-export interface RecordIssue {
+interface RecordIssue {
 	readonly path: string;
 	readonly rule: string;
 }

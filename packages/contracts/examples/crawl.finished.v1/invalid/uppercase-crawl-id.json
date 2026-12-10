@@ -1,0 +1,16 @@
+{
+	"specversion": "1.0",
+	"id": "crawl:HG7ml7Z0aEXAMPLE",
+	"source": "https://proxyloom/ingest",
+	"type": "cz.espoem.proxyloom.crawl.finished.v1",
+	"time": "2026-12-09T10:05:00Z",
+	"datacontenttype": "application/json",
+	"dataschema": "https://raw.githubusercontent.com/espoem/proxyloom/contracts-v0.2.0/packages/contracts/schema/crawl.finished.v1.json",
+	"data": {
+		"crawl_id": "HG7ml7Z0aEXAMPLE",
+		"crawled_at": "2026-12-09T10:00:00Z",
+		"finished_at": "2026-12-09T10:05:00Z",
+		"providers_sent": 20,
+		"medicines_sent": 1
+	}
+}

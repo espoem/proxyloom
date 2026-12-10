@@ -27,6 +27,7 @@ export {
 	normalizeHost,
 	type DestinationPolicyResult,
 } from './destination-policy.js';
+export { noWhitespaceOrControl } from './validation.js';
 export { createStderrLogger, formatSafeError, redactCredentialsInText, type RotatorLogger } from './logger.js';
 export {
 	createRotatorMetrics,

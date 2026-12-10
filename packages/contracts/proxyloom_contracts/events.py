@@ -9,6 +9,7 @@ from proxyloom_contracts.acknowledgement import NrpzsAcknowledgement
 from proxyloom_contracts.cloudevent import CleanUrl, CloudEvent
 from proxyloom_contracts.medicine import MedicineNaturalKey, MedicineRecord, make_medicine_natural_key
 from proxyloom_contracts.provider import ProviderRecord
+from proxyloom_contracts.schema_url import tag_pinned_schema_url
 from proxyloom_contracts.types import (
 	ContentHash,
 	NaturalKey,
@@ -54,6 +55,16 @@ def medicine_upserted_dataschema(version: str) -> str:
 	if not _SEMVER_RE.fullmatch(version):
 		raise ValueError(f"Contract version must be MAJOR.MINOR.PATCH, got {version!r}.")
 	return MEDICINE_UPSERTED_V1_DATASCHEMA_TEMPLATE.format(version=version)
+
+
+def provider_record_dataschema(version: str) -> str:
+	"""The tag-pinned schema URL of provider.record v1, which the `*.record.ingested` events carry."""
+	return tag_pinned_schema_url("provider.record.v1", version)
+
+
+def medicine_record_dataschema(version: str) -> str:
+	"""The tag-pinned schema URL of medicine.record v1, which the `*.record.ingested` events carry."""
+	return tag_pinned_schema_url("medicine.record.v1", version)
 
 
 def _validate_provider_upserted_dataschema(value: AnyUrl) -> AnyUrl:

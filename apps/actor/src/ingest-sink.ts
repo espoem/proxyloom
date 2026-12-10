@@ -24,18 +24,47 @@ class RetryableIngestError extends Error {
 	}
 }
 
-export interface IngestSinkOptions {
+/** How a request reaches the ingest API: where, with which token, and how patiently. */
+interface IngestConnection {
 	/** Origin of the ingest API, no trailing slash. */
 	readonly baseUrl: string;
-	/** `/ingest` for NRPZS, `/ingest/medicines` for EMA. */
-	readonly path: '/ingest' | '/ingest/medicines';
 	readonly token: string;
-	/** The run's one crawl time: it is the first half of the ordering key, so every batch of the run carries it. */
-	readonly crawledAt: Date;
 	readonly fetch?: typeof fetch;
 	readonly maxAttempts?: number;
 	readonly initialDelayMs?: number;
 	readonly requestTimeoutMs?: number;
+}
+
+interface IngestSinkOptions extends IngestConnection {
+	/** `/ingest` for NRPZS, `/ingest/medicines` for EMA. */
+	readonly path: '/ingest' | '/ingest/medicines';
+	/** The run's one crawl time: it is the first half of the ordering key, so every batch of the run carries it. */
+	readonly crawledAt: Date;
+}
+
+/** The Actor's last call of a run (`POST /ingest/finished`, the body of `crawl.finished.v1`'s data). */
+interface CrawlFinishedNotice {
+	/** Lowercase letters, digits and dashes, at most 63: it names the accuracy evaluation of the run. */
+	readonly crawlId: string;
+	readonly crawledAt: Date;
+	readonly finishedAt: Date;
+	readonly providersSent: number;
+	readonly medicinesSent: number;
+}
+
+/** Tells the ingest API that the run has delivered everything it will deliver, which starts the accuracy evaluation. */
+export async function announceCrawlFinished(connection: IngestConnection, notice: CrawlFinishedNotice): Promise<void> {
+	await postJson(
+		connection,
+		'/ingest/finished',
+		JSON.stringify({
+			crawl_id: notice.crawlId,
+			crawled_at: notice.crawledAt.toISOString(),
+			finished_at: notice.finishedAt.toISOString(),
+			providers_sent: notice.providersSent,
+			medicines_sent: notice.medicinesSent,
+		}),
+	);
 }
 
 const encoder = new TextEncoder();
@@ -87,59 +116,59 @@ export class IngestSink implements RecordSink<object> {
 		}
 		const count = this.#buffer.length;
 		const body = `{"crawled_at":${JSON.stringify(this.#options.crawledAt.toISOString())},"sequence_start":${this.#nextSequence},"records":[${this.#buffer.join(',')}]}`;
-		await this.#post(body);
+		await postJson(this.#options, this.#options.path, body);
 		this.#buffer = [];
 		this.#bufferBytes = 0;
 		this.#nextSequence += count;
 		this.#sent += count;
 	}
+}
 
-	async #post(body: string): Promise<void> {
-		const { baseUrl, path, token, maxAttempts = 4, initialDelayMs = 500, requestTimeoutMs = 30_000 } = this.#options;
-		const send = this.#options.fetch ?? fetch;
-		const policy = retry(
-			handleWhen((error) => error instanceof RetryableIngestError),
-			{
-				maxAttempts: maxAttempts - 1,
-				backoff: new ExponentialBackoff({ initialDelay: initialDelayMs, maxDelay: 10_000 }),
-			},
-		);
-		await policy.execute(async () => {
-			// A CLIENT span per attempt: ingest's server span becomes its child, so the trace shows the hop. The registered
-			// propagator writes `traceparent`; without one the header is absent and the request still succeeds.
-			const span = trace.getTracer('proxyloom-actor').startSpan('ingest batch', {
-				kind: SpanKind.CLIENT,
-				attributes: { 'url.path': path },
-			});
-			const headers: Record<string, string> = { 'content-type': 'application/json', authorization: `Bearer ${token}` };
-			propagation.inject(trace.setSpan(context.active(), span), headers);
-			try {
-				let response: Response;
-				try {
-					response = await send(`${baseUrl}${path}`, {
-						method: 'POST',
-						headers,
-						body,
-						signal: AbortSignal.timeout(requestTimeoutMs),
-					});
-				} catch {
-					// Neither the message nor the cause is kept: a transport error can name the request.
-					throw new RetryableIngestError('network error or timeout');
-				}
-				await response.body?.cancel();
-				if (response.ok) {
-					return;
-				}
-				if (response.status === 429 || response.status >= 500) {
-					throw new RetryableIngestError(`status ${response.status}`);
-				}
-				throw new IngestRejectedError(response.status);
-			} catch (error) {
-				span.setStatus({ code: SpanStatusCode.ERROR });
-				throw error;
-			} finally {
-				span.end();
-			}
+async function postJson(connection: IngestConnection, path: string, body: string): Promise<void> {
+	const { baseUrl, token, maxAttempts = 4, initialDelayMs = 500, requestTimeoutMs = 30_000 } = connection;
+	const send = connection.fetch ?? fetch;
+	const policy = retry(
+		handleWhen((error) => error instanceof RetryableIngestError),
+		{
+			maxAttempts: maxAttempts - 1,
+			backoff: new ExponentialBackoff({ initialDelay: initialDelayMs, maxDelay: 10_000 }),
+		},
+	);
+	await policy.execute(async () => {
+		// A CLIENT span per attempt: ingest's server span becomes its child, so the trace shows the hop. The registered
+		// propagator writes `traceparent`; without one the header is absent and the request still succeeds.
+		const span = trace.getTracer('proxyloom-actor').startSpan('ingest batch', {
+			kind: SpanKind.CLIENT,
+			attributes: { 'url.path': path },
 		});
-	}
+		const headers: Record<string, string> = { 'content-type': 'application/json', authorization: `Bearer ${token}` };
+		propagation.inject(trace.setSpan(context.active(), span), headers);
+		try {
+			let response: Response;
+			try {
+				response = await send(`${baseUrl}${path}`, {
+					method: 'POST',
+					headers,
+					body,
+					signal: AbortSignal.timeout(requestTimeoutMs),
+				});
+			} catch {
+				// Neither the message nor the cause is kept: a transport error can name the request.
+				throw new RetryableIngestError('network error or timeout');
+			}
+			await response.body?.cancel();
+			if (response.ok) {
+				return;
+			}
+			if (response.status === 429 || response.status >= 500) {
+				throw new RetryableIngestError(`status ${response.status}`);
+			}
+			throw new IngestRejectedError(response.status);
+		} catch (error) {
+			span.setStatus({ code: SpanStatusCode.ERROR });
+			throw error;
+		} finally {
+			span.end();
+		}
+	});
 }
