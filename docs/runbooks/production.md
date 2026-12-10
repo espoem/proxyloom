@@ -97,7 +97,7 @@ The account is bootstrapped with this project's qualifier (`pxloom`) and toolkit
 ACCOUNT="$(aws sts get-caller-identity --query Account --output text --profile espoem)"
 pnpm -C infra/cdk exec cdk bootstrap "aws://${ACCOUNT}/eu-north-1" --profile espoem \
   --qualifier pxloom --toolkit-stack-name proxyloom-toolkit \
-  --cloudformation-execution-policies "arn:aws:iam::${ACCOUNT}:policy/proxyloom-cdk-execution-infrastructure,arn:aws:iam::${ACCOUNT}:policy/proxyloom-cdk-execution-services"
+  --cloudformation-execution-policies "arn:aws:iam::${ACCOUNT}:policy/proxyloom-cdk-execution-infrastructure,arn:aws:iam::${ACCOUNT}:policy/proxyloom-cdk-execution-services,arn:aws:iam::${ACCOUNT}:policy/proxyloom-cdk-execution-isolation"
 ```
 
 If a deploy later fails with `AccessDenied` in CloudFormation, the execution policy lacks an action the stack needs: add it to `executionPolicies()` in `scripts/aws-oidc-policy.ts` (and the resource type to the table in `infra/cdk/test/execution-policy.spec.ts`, which fails for a type it does not know), rerun step 3 `--apply` (it adds a policy version) and redeploy. Do not widen the policy to `*`.

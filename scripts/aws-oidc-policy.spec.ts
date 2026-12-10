@@ -120,8 +120,9 @@ describe.each([
 		expect(name?.Resource).toEqual(
 			expect.arrayContaining([
 				'arn:aws:s3:::*teleward*',
-				'arn:aws:iam::*:*teleward*',
-				'arn:aws:iam::*:*tlward*',
+				'arn:aws:iam::*:role/*teleward*',
+				'arn:aws:iam::*:policy/*teleward*',
+				'arn:aws:iam::*:role/*tlward*',
 				'arn:aws:s3:::*tlward*',
 				'arn:aws:ecr:*:*:repository/*tlward*',
 				'arn:aws:ssm:*:*:parameter/*tlward*',
@@ -386,6 +387,7 @@ describe('buildPlan', () => {
 		expect(plan.executionPolicies.map((policy) => policy.arn)).toEqual([
 			`arn:aws:iam::${ACCOUNT}:policy/proxyloom-cdk-execution-infrastructure`,
 			`arn:aws:iam::${ACCOUNT}:policy/proxyloom-cdk-execution-services`,
+			`arn:aws:iam::${ACCOUNT}:policy/proxyloom-cdk-execution-isolation`,
 		]);
 	});
 });
@@ -448,6 +450,38 @@ describe('the teardown role never touches the CDK toolkit', () => {
 	});
 });
 
+describe('the isolation execution policy', () => {
+	const isolation = executionPolicies(ACCOUNT).find((policy) => policy.name === 'proxyloom-cdk-execution-isolation');
+
+	it('is the only execution policy that carries the deny of teleward, and allows nothing', () => {
+		expect(isolation?.document.Statement.map((s) => s.Sid)).toEqual([
+			'OnlyEuNorth1',
+			'NothingOfTheOtherProjectByName',
+			'NothingOfTheOtherProjectByTag',
+		]);
+		for (const policy of executionPolicies(ACCOUNT).filter((p) => p.name !== isolation?.name))
+			expect(policy.document.Statement.map((s) => s.Sid)).not.toContain('NothingOfTheOtherProjectByName');
+	});
+});
+
+// IAM's own resource grammar, per service: the types the Service Authorization Reference lists for each.
+const RESOURCE_TYPES: Record<string, RegExp> = {
+	iam: /^(user|federated-user|role|group|instance-profile|mfa|server-certificate|policy|sms-mfa|saml-provider|oidc-provider|report|access-report|root)\//,
+	cloudformation: /^stack\//,
+	ecr: /^repository\//,
+	ssm: /^parameter\//,
+	lambda: /^(function|layer|event-source-mapping|code-signing-config):/,
+	events: /^(event-bus|rule|archive|api-destination|connection|endpoint|replay)\//,
+	logs: /^log-group:/,
+	rds: /^(db|snapshot|subgrp|og|pg|cluster|cluster-pg|cluster-snapshot|secgrp|es|ri|target-group|proxy):/,
+	ecs: /^(cluster|service|task-definition|task|capacity-provider|container-instance|task-set)\//,
+	elasticloadbalancing: /^(loadbalancer|targetgroup|listener|listener-rule)\//,
+	cloudwatch: /^(alarm|insight-rule|metric-stream):/,
+	'cognito-idp': /^userpool\//,
+};
+
+const typeOf = (resource: string) => resource.split(':').slice(5).join(':');
+
 describe('every generated document', () => {
 	const plan = buildPlan(ACCOUNT, { teardownRole: true });
 	const identity = [
@@ -463,12 +497,17 @@ describe('every generated document', () => {
 		},
 	);
 
-	it.each(identity)('$name has no wildcard in the service segment of any Resource or NotResource', ({ document }) => {
-		for (const statement of document.Statement) {
-			for (const resource of [statement.Resource ?? [], statement.NotResource ?? []].flat()) {
-				if (resource === '*') continue;
-				expect(resource).toMatch(/^arn:aws(-[a-z-]+)?:[a-z0-9-]+:/);
-			}
-		}
+	it.each(identity)('$name has no wildcard service segment and only resource types its service has', ({ document }) => {
+		const resources = document.Statement.flatMap((s) => [s.Resource ?? [], s.NotResource ?? []].flat()).filter(
+			(resource) => resource !== '*',
+		);
+		const wellFormed = /^arn:aws(-[a-z-]+)?:[a-z0-9-]+:/;
+		const badService = resources.filter((resource) => !wellFormed.test(resource));
+		const badType = resources.filter((resource) => {
+			const grammar = RESOURCE_TYPES[resource.split(':')[2] ?? ''];
+			const type = typeOf(resource);
+			return grammar !== undefined && type !== '' && !grammar.test(type);
+		});
+		expect({ badService, badType }).toEqual({ badService: [], badType: [] });
 	});
 });

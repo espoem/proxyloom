@@ -119,31 +119,39 @@ const OTHER_QUALIFIER = 'tlward';
 
 /**
  * Every ARN shape in which teleward can own a resource whose name appears in the ARN. IAM rejects a wildcard in the
- * service segment ("Resource vendor must be fully qualified and cannot contain regexes"), so each service is spelled
- * out. The services come from teleward's CDK app (infra/cdk) and its execution policy, plus the CDK bootstrap
- * (S3 `cdk-tlward-*`, ECR `cdk-tlward-*`, IAM `cdk-tlward-*`, SSM `/cdk-bootstrap/tlward/*`). EC2, Cognito and
- * Application Auto Scaling name nothing in their ARNs (ids only): the tag deny covers them. Teleward creates no SNS
- * topic, Secrets Manager secret, KMS alias or Lambda layer of its own (the ADOT layer belongs to another account).
+ * service segment ("Resource vendor must be fully qualified") and, for IAM itself, a resource path that does not start
+ * with a known type (`role/`, `policy/`, `instance-profile/`, ...), so each service and resource type is spelled out
+ * after the AWS Service Authorization Reference. The services come from teleward's CDK app (infra/cdk) and its
+ * execution policy, plus the CDK bootstrap. EC2, Cognito and Application Auto Scaling name nothing in their ARNs
+ * (ids only): the tag deny covers them. Teleward creates no SNS topic, Secrets Manager secret, KMS alias or Lambda
+ * layer of its own (the ADOT layer belongs to another account).
  */
 const TELEWARD_ARNS = (name: string): string[] => [
 	`arn:aws:cloudformation:*:*:stack/*${name}*`,
-	`arn:aws:iam::*:*${name}*`,
+	...['role', 'policy', 'instance-profile'].map((type) => `arn:aws:iam::*:${type}/*${name}*`),
 	`arn:aws:s3:::*${name}*`,
 	`arn:aws:ecr:*:*:repository/*${name}*`,
 	`arn:aws:ssm:*:*:parameter/*${name}*`,
 	`arn:aws:lambda:*:*:function:*${name}*`,
 	`arn:aws:sqs:*:*:*${name}*`,
-	`arn:aws:events:*:*:*/*${name}*`,
+	...['event-bus', 'rule', 'archive'].map((type) => `arn:aws:events:*:*:${type}/*${name}*`),
 	`arn:aws:logs:*:*:log-group:*${name}*`,
-	`arn:aws:rds:*:*:*:*${name}*`,
-	`arn:aws:ecs:*:*:*/*${name}*`,
-	`arn:aws:elasticloadbalancing:*:*:*/*${name}*`,
+	...['db', 'snapshot', 'subgrp', 'og', 'pg', 'cluster', 'cluster-pg', 'cluster-snapshot'].map(
+		(type) => `arn:aws:rds:*:*:${type}:*${name}*`,
+	),
+	...['cluster', 'service', 'task-definition', 'task', 'capacity-provider'].map(
+		(type) => `arn:aws:ecs:*:*:${type}/*${name}*`,
+	),
+	...['loadbalancer', 'targetgroup', 'listener', 'listener-rule'].map(
+		(type) => `arn:aws:elasticloadbalancing:*:*:${type}/*${name}*`,
+	),
 	`arn:aws:cloudwatch:*:*:alarm:*${name}*`,
 ];
 
 /** The qualifier names only CDK bootstrap resources (the toolkit stack is `teleward-toolkit`): a bucket, a repository, roles, a parameter. */
 const BOOTSTRAP_ARNS = (name: string): string[] => [
-	`arn:aws:iam::*:*${name}*`,
+	`arn:aws:iam::*:role/*${name}*`,
+	`arn:aws:iam::*:policy/*${name}*`,
 	`arn:aws:s3:::*${name}*`,
 	`arn:aws:ecr:*:*:repository/*${name}*`,
 	`arn:aws:ssm:*:*:parameter/*${name}*`,
@@ -358,7 +366,7 @@ export function teardownPolicy(account: string): PolicyDocument {
 /**
  * The CloudFormation execution policy `cdk bootstrap --cloudformation-execution-policies` takes instead of
  * `AdministratorAccess`. It covers the services the two stacks use, scoped to `proxyloom` names and this region (docs/
- * adr/0009). Each managed policy holds at most 6,144 characters, so it is two documents. IAM stays narrow: roles
+ * adr/0009). Each managed policy holds at most 6,144 characters, so it is three documents: two of allowances and one explicit Deny of everything of teleward. IAM stays narrow: roles
  * only by the `proxyloom-*` name, and only the AWS managed policies the stacks attach.
  */
 export function executionPolicies(account: string): { name: string; document: PolicyDocument }[] {
@@ -372,7 +380,6 @@ export function executionPolicies(account: string): { name: string; document: Po
 	].map((name) => `arn:aws:iam::aws:policy/${name}`);
 	const first: Statement[] = [
 		regionLock(),
-		...denyTheOtherProject(),
 		{
 			Sid: 'Network',
 			Effect: 'Allow',
@@ -525,7 +532,6 @@ export function executionPolicies(account: string): { name: string; document: Po
 	];
 	const second: Statement[] = [
 		regionLock(),
-		...denyTheOtherProject(),
 		{
 			// A role may be created, and its policies and trust written, only while it carries the project's permissions
 			// boundary, so nothing a stack creates can hold more than the boundary allows (an inline `Action: *` included).
@@ -733,6 +739,11 @@ export function executionPolicies(account: string): { name: string; document: Po
 	return [
 		{ name: 'proxyloom-cdk-execution-infrastructure', document: { Version: '2012-10-17', Statement: first } },
 		{ name: 'proxyloom-cdk-execution-services', document: { Version: '2012-10-17', Statement: second } },
+		{
+			// Its own managed policy because the name deny alone is about 3,000 characters and the two above are full.
+			name: 'proxyloom-cdk-execution-isolation',
+			document: { Version: '2012-10-17', Statement: [regionLock(), ...denyTheOtherProject()] },
+		},
 	];
 }
 

@@ -5,7 +5,7 @@
 //
 // Reuses the account's GitHub OIDC identity provider, which teleward's bootstrap may have created already: it looks the
 // provider up by ARN, creates it only when it is missing, and never modifies or deletes it (teleward's roles trust it
-// too). Creates the permissions boundary every role of the stacks must carry, the two
+// too). Creates the permissions boundary every role of the stacks must carry, the three
 // customer managed policies that `cdk bootstrap --cloudformation-execution-policies` takes in place of
 // AdministratorAccess, the deploy role (trusts only deploy.yml on main in the `production` environment) and the
 // scheduled teardown role (teardown.yml on main, `production-teardown` environment, no reviewer). The deploy workflow
