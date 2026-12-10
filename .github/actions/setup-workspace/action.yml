@@ -28,7 +28,6 @@ runs:
         restore-keys: pnpm-${{ runner.os }}-
     - name: Install dependencies
       shell: bash
-      timeout-minutes: 10
       # pnpm 12 ignores credentials in the project .npmrc; the token reaches only this step, through pnpm_config__auth
       # (pnpm expands ${NODE_AUTH_TOKEN} itself, so the literal never holds the secret).
       env:
