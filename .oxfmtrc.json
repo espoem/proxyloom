@@ -12,6 +12,7 @@
 		"skills-lock.json",
 		"**/*.yml",
 		"**/*.yaml",
-		"**/*.toml"
+		"**/*.toml",
+		"**/CHANGELOG.md"
 	]
 }
