@@ -320,6 +320,30 @@ export const cases = (account: string): Case[] => {
 			context: region,
 			expect: 'explicitDeny',
 		},
+		{
+			name: 'read a teleward CDK bootstrap parameter',
+			policy: 'execution',
+			action: 'ssm:GetParameter',
+			resource: arn('ssm', 'parameter/cdk-bootstrap/tlward/version'),
+			context: region,
+			expect: 'explicitDeny',
+		},
+		{
+			name: 'delete an object of the teleward CDK assets bucket',
+			policy: 'execution',
+			action: 's3:DeleteObject',
+			resource: `arn:aws:s3:::cdk-tlward-assets-${account}-${REGION}/x`,
+			context: region,
+			expect: 'explicitDeny',
+		},
+		{
+			name: 'delete a teleward CDK bootstrap repository',
+			policy: 'execution',
+			action: 'ecr:DeleteRepository',
+			resource: arn('ecr', `repository/cdk-tlward-container-assets-${account}-${REGION}`),
+			context: region,
+			expect: 'explicitDeny',
+		},
 		// The boundary: what any role a stack creates can ever do.
 		{
 			name: 'a stack role creates a role',
@@ -646,6 +670,15 @@ export const cases = (account: string): Case[] => {
 			expect: 'explicitDeny',
 		},
 		// The teardown role (scheduled, production-teardown environment).
+		{
+			// DescribeStacks without a stack name (the teardown's scan) is authorized as ListStacks.
+			name: 'the teardown role lists the stacks',
+			policy: 'teardown',
+			action: 'cloudformation:ListStacks',
+			resource: '*',
+			context: region,
+			expect: 'allowed',
+		},
 		{
 			name: 'the teardown role deletes a proxyloom stack',
 			policy: 'teardown',

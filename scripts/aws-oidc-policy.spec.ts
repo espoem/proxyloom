@@ -24,7 +24,7 @@ describe('trustPolicy', () => {
 		expect(statement?.Condition).toEqual({
 			StringEquals: {
 				'token.actions.githubusercontent.com:aud': 'sts.amazonaws.com',
-				'token.actions.githubusercontent.com:sub': 'repo:espoem/proxyloom:environment:production',
+				'token.actions.githubusercontent.com:sub': 'repo:espoem@16621517/proxyloom@1475822153:environment:production',
 				'token.actions.githubusercontent.com:ref': 'refs/heads/main',
 				// A branch that declares the environment, or another workflow on main, is refused by AWS itself.
 				'token.actions.githubusercontent.com:job_workflow_ref':
@@ -117,7 +117,17 @@ describe.each([
 	it('denies everything of teleward by name and by tag, and its CDK roles', () => {
 		const name = statements.find((s) => s.Sid === 'NothingOfTheOtherProjectByName');
 		expect(name).toMatchObject({ Effect: 'Deny', Action: ['*'] });
-		expect(name?.Resource).toEqual(['arn:aws:*:*:*:*teleward*', 'arn:aws:*:*:*:*tlward*']);
+		expect(name?.Resource).toEqual(
+			expect.arrayContaining([
+				'arn:aws:s3:::*teleward*',
+				'arn:aws:iam::*:role/*teleward*',
+				'arn:aws:iam::*:policy/*teleward*',
+				'arn:aws:iam::*:role/*tlward*',
+				'arn:aws:s3:::*tlward*',
+				'arn:aws:ecr:*:*:repository/*tlward*',
+				'arn:aws:ssm:*:*:parameter/*tlward*',
+			]),
+		);
 		const tag = statements.find((s) => s.Sid === 'NothingOfTheOtherProjectByTag');
 		expect(tag).toMatchObject({
 			Effect: 'Deny',
@@ -231,10 +241,6 @@ describe('the teardown role', () => {
 describe('the CDK execution policies', () => {
 	const policies = executionPolicies(ACCOUNT);
 	const statements = policies.flatMap((policy) => policy.document.Statement);
-
-	it('fit the 6,144 character limit of a managed policy, each', () => {
-		for (const policy of policies) expect(JSON.stringify(policy.document).replace(/\s/g, '').length).toBeLessThan(6144);
-	});
 
 	it('are not an administrator: no action wildcard, a region lock, no other account', () => {
 		for (const action of actionsOf(statements)) expect(action).not.toMatch(/\*/);
@@ -381,6 +387,7 @@ describe('buildPlan', () => {
 		expect(plan.executionPolicies.map((policy) => policy.arn)).toEqual([
 			`arn:aws:iam::${ACCOUNT}:policy/proxyloom-cdk-execution-infrastructure`,
 			`arn:aws:iam::${ACCOUNT}:policy/proxyloom-cdk-execution-services`,
+			`arn:aws:iam::${ACCOUNT}:policy/proxyloom-cdk-execution-isolation`,
 		]);
 	});
 });
@@ -440,5 +447,67 @@ describe('the teardown role never touches the CDK toolkit', () => {
 				'arn:aws:ecr:eu-north-1:111111111111:repository/cdk-pxloom-*',
 			]),
 		);
+	});
+});
+
+describe('the isolation execution policy', () => {
+	const isolation = executionPolicies(ACCOUNT).find((policy) => policy.name === 'proxyloom-cdk-execution-isolation');
+
+	it('is the only execution policy that carries the deny of teleward, and allows nothing', () => {
+		expect(isolation?.document.Statement.map((s) => s.Sid)).toEqual([
+			'OnlyEuNorth1',
+			'NothingOfTheOtherProjectByName',
+			'NothingOfTheOtherProjectByTag',
+		]);
+		for (const policy of executionPolicies(ACCOUNT).filter((p) => p.name !== isolation?.name))
+			expect(policy.document.Statement.map((s) => s.Sid)).not.toContain('NothingOfTheOtherProjectByName');
+	});
+});
+
+// IAM's own resource grammar, per service: the types the Service Authorization Reference lists for each.
+const RESOURCE_TYPES: Record<string, RegExp> = {
+	iam: /^(user|federated-user|role|group|instance-profile|mfa|server-certificate|policy|sms-mfa|saml-provider|oidc-provider|report|access-report|root)\//,
+	cloudformation: /^stack\//,
+	ecr: /^repository\//,
+	ssm: /^parameter\//,
+	lambda: /^(function|layer|event-source-mapping|code-signing-config):/,
+	events: /^(event-bus|rule|archive|api-destination|connection|endpoint|replay)\//,
+	logs: /^log-group:/,
+	rds: /^(db|snapshot|subgrp|og|pg|cluster|cluster-pg|cluster-snapshot|secgrp|es|ri|target-group|proxy):/,
+	ecs: /^(cluster|service|task-definition|task|capacity-provider|container-instance|task-set)\//,
+	elasticloadbalancing: /^(loadbalancer|targetgroup|listener|listener-rule)\//,
+	cloudwatch: /^(alarm|insight-rule|metric-stream):/,
+	'cognito-idp': /^userpool\//,
+};
+
+const typeOf = (resource: string) => resource.split(':').slice(5).join(':');
+
+describe('every generated document', () => {
+	const plan = buildPlan(ACCOUNT, { teardownRole: true });
+	const identity = [
+		...plan.roles.map((role) => ({ name: role.name, document: role.policy })),
+		...plan.executionPolicies.map((policy) => ({ name: policy.name, document: policy.document })),
+		{ name: plan.boundary.name, document: plan.boundary.document },
+	];
+
+	it.each(identity)(
+		'$name fits the 6,144 character limit of a managed policy (whitespace excluded)',
+		({ document }) => {
+			expect(JSON.stringify(document).replace(/\s/g, '').length).toBeLessThanOrEqual(6144);
+		},
+	);
+
+	it.each(identity)('$name has no wildcard service segment and only resource types its service has', ({ document }) => {
+		const resources = document.Statement.flatMap((s) => [s.Resource ?? [], s.NotResource ?? []].flat()).filter(
+			(resource) => resource !== '*',
+		);
+		const wellFormed = /^arn:aws(-[a-z-]+)?:[a-z0-9-]+:/;
+		const badService = resources.filter((resource) => !wellFormed.test(resource));
+		const badType = resources.filter((resource) => {
+			const grammar = RESOURCE_TYPES[resource.split(':')[2] ?? ''];
+			const type = typeOf(resource);
+			return grammar !== undefined && type !== '' && !grammar.test(type);
+		});
+		expect({ badService, badType }).toEqual({ badService: [], badType: [] });
 	});
 });

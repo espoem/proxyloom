@@ -4,6 +4,12 @@
 import { PROVIDER_UPSERTED_TYPE, REGION } from './proxyloom-names.ts';
 
 export const REPOSITORY = 'espoem/proxyloom';
+/**
+ * The `sub` claim prefix GitHub sends for this repository. The repository uses the immutable subject format
+ * (`gh api repos/espoem/proxyloom/actions/oidc/customization/sub` shows `use_immutable_subject: true`), which names the
+ * owner and the repository by name and numeric id, so a renamed or recreated repository cannot match.
+ */
+export const SUBJECT_PREFIX = 'repo:espoem@16621517/proxyloom@1475822153';
 const OIDC_HOST = 'token.actions.githubusercontent.com';
 export const DEPLOY_ROLE_NAME = 'proxyloom-github-deploy';
 export const TEARDOWN_ROLE_NAME = 'proxyloom-github-teardown';
@@ -83,7 +89,7 @@ export function trustPolicy(account: string, subject: string, workflow: string):
 				Condition: {
 					StringEquals: {
 						[`${OIDC_HOST}:aud`]: 'sts.amazonaws.com',
-						[`${OIDC_HOST}:sub`]: `repo:${REPOSITORY}:${subject}`,
+						[`${OIDC_HOST}:sub`]: `${SUBJECT_PREFIX}:${subject}`,
 						[`${OIDC_HOST}:ref`]: 'refs/heads/main',
 						[`${OIDC_HOST}:job_workflow_ref`]: `${REPOSITORY}/.github/workflows/${workflow}@refs/heads/main`,
 					},
@@ -114,21 +120,62 @@ const project = { StringEquals: { 'aws:ResourceTag/project': 'proxyloom' } };
 
 /** The other project that shares this account. Nothing here may touch it (docs/adr/0009). */
 export const OTHER_PROJECT = 'teleward';
-/** The other project's CDK qualifier: its bootstrap roles are named `cdk-tlward-*`. */
+/** The other project's CDK qualifier: its bootstrap resources are named `cdk-tlward-*`, its parameter `/cdk-bootstrap/tlward/*`. */
 const OTHER_QUALIFIER = 'tlward';
 
 /**
+ * Every ARN shape in which teleward can own a resource whose name appears in the ARN. IAM rejects a wildcard in the
+ * service segment ("Resource vendor must be fully qualified") and, for IAM itself, a resource path that does not start
+ * with a known type (`role/`, `policy/`, `instance-profile/`, ...), so each service and resource type is spelled out
+ * after the AWS Service Authorization Reference. The services come from teleward's CDK app (infra/cdk) and its
+ * execution policy, plus the CDK bootstrap. EC2, Cognito and Application Auto Scaling name nothing in their ARNs
+ * (ids only): the tag deny covers them. Teleward creates no SNS topic, Secrets Manager secret, KMS alias or Lambda
+ * layer of its own (the ADOT layer belongs to another account).
+ */
+const TELEWARD_ARNS = (name: string): string[] => [
+	`arn:aws:cloudformation:*:*:stack/*${name}*`,
+	...['role', 'policy', 'instance-profile'].map((type) => `arn:aws:iam::*:${type}/*${name}*`),
+	`arn:aws:s3:::*${name}*`,
+	`arn:aws:ecr:*:*:repository/*${name}*`,
+	`arn:aws:ssm:*:*:parameter/*${name}*`,
+	`arn:aws:lambda:*:*:function:*${name}*`,
+	`arn:aws:sqs:*:*:*${name}*`,
+	...['event-bus', 'rule', 'archive'].map((type) => `arn:aws:events:*:*:${type}/*${name}*`),
+	`arn:aws:logs:*:*:log-group:*${name}*`,
+	...['db', 'snapshot', 'subgrp', 'og', 'pg', 'cluster', 'cluster-pg', 'cluster-snapshot'].map(
+		(type) => `arn:aws:rds:*:*:${type}:*${name}*`,
+	),
+	...['cluster', 'service', 'task-definition', 'task', 'capacity-provider'].map(
+		(type) => `arn:aws:ecs:*:*:${type}/*${name}*`,
+	),
+	...['loadbalancer', 'targetgroup', 'listener', 'listener-rule'].map(
+		(type) => `arn:aws:elasticloadbalancing:*:*:${type}/*${name}*`,
+	),
+	`arn:aws:cloudwatch:*:*:alarm:*${name}*`,
+];
+
+/** The qualifier names only CDK bootstrap resources (the toolkit stack is `teleward-toolkit`): a bucket, a repository, roles, a parameter. */
+const BOOTSTRAP_ARNS = (name: string): string[] => [
+	`arn:aws:iam::*:role/*${name}*`,
+	`arn:aws:iam::*:policy/*${name}*`,
+	`arn:aws:s3:::*${name}*`,
+	`arn:aws:ecr:*:*:repository/*${name}*`,
+	`arn:aws:ssm:*:*:parameter/*${name}*`,
+];
+
+/**
  * An explicit Deny on everything that belongs to teleward: any ARN naming it (stacks, roles, functions, queues, buses,
- * parameters, log groups, repositories, buckets, its CDK bootstrap roles) and anything tagged `project=teleward`. An
- * explicit Deny beats every Allow, so no policy of this repository can be widened into the other project by accident.
- * `except` lists the actions that stay open, for the one deliberate bridge of the boundary (publishing to its bus).
+ * parameters, log groups, repositories, buckets, its CDK bootstrap resources) and anything tagged `project=teleward`.
+ * An explicit Deny beats every Allow, so no policy of this repository can be widened into the other project by
+ * accident. `except` lists the actions that stay open, for the one deliberate bridge of the boundary (publishing to its
+ * bus).
  */
 export const denyTheOtherProject = (except: string[] = []): Statement[] => [
 	{
 		Sid: 'NothingOfTheOtherProjectByName',
 		Effect: 'Deny',
 		...(except.length > 0 ? { NotAction: except } : { Action: ['*'] }),
-		Resource: [`arn:aws:*:*:*:*${OTHER_PROJECT}*`, `arn:aws:*:*:*:*${OTHER_QUALIFIER}*`],
+		Resource: [...TELEWARD_ARNS(OTHER_PROJECT), ...BOOTSTRAP_ARNS(OTHER_QUALIFIER)],
 	},
 	{
 		// With an exception, the tag deny spares the other project's buses by resource (their own name deny above still
@@ -271,7 +318,13 @@ export function teardownPolicy(account: string): PolicyDocument {
 				Action: ['cloudformation:DeleteStack', 'cloudformation:DescribeStacks', 'cloudformation:ListStackResources'],
 				Resource: [arn('cloudformation', account, 'stack/proxyloom-*/*')],
 			},
-			{ Sid: 'ListStacks', Effect: 'Allow', Action: ['cloudformation:DescribeStacks'], Resource: '*' },
+			// DescribeStacks without a stack name (the teardown's scan) is authorized as cloudformation:ListStacks.
+			{
+				Sid: 'ListStacks',
+				Effect: 'Allow',
+				Action: ['cloudformation:DescribeStacks', 'cloudformation:ListStacks'],
+				Resource: '*',
+			},
 			{
 				Sid: 'PassTheCdkExecutionRole',
 				Effect: 'Allow',
@@ -325,7 +378,7 @@ export function teardownPolicy(account: string): PolicyDocument {
 /**
  * The CloudFormation execution policy `cdk bootstrap --cloudformation-execution-policies` takes instead of
  * `AdministratorAccess`. It covers the services the two stacks use, scoped to `proxyloom` names and this region (docs/
- * adr/0009). Each managed policy holds at most 6,144 characters, so it is two documents. IAM stays narrow: roles
+ * adr/0009). Each managed policy holds at most 6,144 characters, so it is three documents: two of allowances and one explicit Deny of everything of teleward. IAM stays narrow: roles
  * only by the `proxyloom-*` name, and only the AWS managed policies the stacks attach.
  */
 export function executionPolicies(account: string): { name: string; document: PolicyDocument }[] {
@@ -339,7 +392,6 @@ export function executionPolicies(account: string): { name: string; document: Po
 	].map((name) => `arn:aws:iam::aws:policy/${name}`);
 	const first: Statement[] = [
 		regionLock(),
-		...denyTheOtherProject(),
 		{
 			Sid: 'Network',
 			Effect: 'Allow',
@@ -492,7 +544,6 @@ export function executionPolicies(account: string): { name: string; document: Po
 	];
 	const second: Statement[] = [
 		regionLock(),
-		...denyTheOtherProject(),
 		{
 			// A role may be created, and its policies and trust written, only while it carries the project's permissions
 			// boundary, so nothing a stack creates can hold more than the boundary allows (an inline `Action: *` included).
@@ -700,6 +751,11 @@ export function executionPolicies(account: string): { name: string; document: Po
 	return [
 		{ name: 'proxyloom-cdk-execution-infrastructure', document: { Version: '2012-10-17', Statement: first } },
 		{ name: 'proxyloom-cdk-execution-services', document: { Version: '2012-10-17', Statement: second } },
+		{
+			// Its own managed policy because the name deny alone is about 3,000 characters and the two above are full.
+			name: 'proxyloom-cdk-execution-isolation',
+			document: { Version: '2012-10-17', Statement: [regionLock(), ...denyTheOtherProject()] },
+		},
 	];
 }
 

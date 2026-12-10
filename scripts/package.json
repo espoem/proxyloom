@@ -25,6 +25,9 @@
 		"name": "scripts",
 		"targets": {
 			"typecheck": {
+				"dependsOn": [
+					"actor:build"
+				],
 				"executor": "nx:run-commands",
 				"options": {
 					"command": "tsc --noEmit",
