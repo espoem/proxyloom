@@ -15,18 +15,28 @@ import {
 
 const root = resolve(import.meta.dirname, '..');
 
-/** The fastest of five runs of `scan`, so a busy machine does not fail a timing test. */
-const fastest = (scan: (input: string) => void, input: string) =>
-	Math.min(
-		...Array.from({ length: 5 }, () => {
-			const started = performance.now();
-			scan(input);
-			return performance.now() - started;
-		}),
-	);
-/** How much longer `scan` takes for 4 times the input: about 4 when linear, about 16 when quadratic. */
-const growth = (scan: (input: string) => void, make: (size: number) => string, small = 25_000) =>
-	fastest(scan, make(small * 4)) / fastest(scan, make(small));
+/** The time of one run of `scan` on `input`. */
+const timed = (scan: (input: string) => void, input: string) => {
+	const started = performance.now();
+	scan(input);
+	return performance.now() - started;
+};
+/**
+ * How much longer `scan` takes for 4 times the input: about 4 when linear, about 16 when quadratic. The two sizes run
+ * in turn and each keeps its fastest of nine runs, so load from parallel test workers slows both alike instead of
+ * landing on one of them.
+ */
+const growth = (scan: (input: string) => void, make: (size: number) => string, small = 25_000) => {
+	const smallInput = make(small);
+	const largeInput = make(small * 4);
+	let fastestSmall = Infinity;
+	let fastestLarge = Infinity;
+	for (let run = 0; run < 9; run += 1) {
+		fastestSmall = Math.min(fastestSmall, timed(scan, smallInput));
+		fastestLarge = Math.min(fastestLarge, timed(scan, largeInput));
+	}
+	return fastestLarge / fastestSmall;
+};
 /** `linkTargets` plus a moderate quadratic cost: one pass over half the input for each character. */
 function withQuadraticCost(input: string): void {
 	linkTargets(input);
