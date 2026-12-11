@@ -89,15 +89,16 @@ The first lists the host names the fixture was asked for: `fixture` and `ema-fix
 
 ### Environment
 
-| Variable                        | Where                      | Purpose                                                                                                                                          |
-| ------------------------------- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `ROTATOR_UPSTREAMS`             | local                      | Comma-separated tinyproxy URLs. Wins over the `APIFY_PROXY_*` variables.                                                                         |
-| `ROTATOR_ALLOW_PRIVATE_TARGETS` | local                      | `true` for the compose fixture: the rotator passes the host name `fixture` to tinyproxy instead of resolving it on the host. Never set on Apify. |
-| `ROTATOR_ALLOW_DIRECT`          | local, optional            | `true` to crawl without an upstream. Without it the Actor refuses to start with an empty pool.                                                   |
-| `ROTATOR_VALKEY_URL`            | optional                   | Valkey store for rate limits shared across replicas. In-memory otherwise.                                                                        |
-| `APIFY_PROXY_HOSTNAME`          | Apify platform (set by it) | Upstream host of the in-platform Apify Proxy.                                                                                                    |
-| `APIFY_PROXY_PORT`              | Apify platform (set by it) | Upstream port, default `8000`.                                                                                                                   |
-| `APIFY_PROXY_PASSWORD`          | Apify platform (set by it) | Upstream password. Read from the environment only and never logged.                                                                              |
+| Variable                        | Where                      | Purpose                                                                                                                                                  |
+| ------------------------------- | -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ROTATOR_UPSTREAMS`             | local                      | Comma-separated tinyproxy URLs. Wins over the `APIFY_PROXY_*` variables.                                                                                 |
+| `ROTATOR_ALLOW_PRIVATE_TARGETS` | local                      | `true` for the compose fixture: the rotator passes the host name `fixture` to tinyproxy instead of resolving it on the host. Never set on Apify.         |
+| `ROTATOR_ALLOW_DIRECT`          | local, optional            | `true` to crawl without an upstream. Without it the Actor refuses to start with an empty pool.                                                           |
+| `ROTATOR_VALKEY_URL`            | optional                   | Valkey store for rate limits shared across replicas. In-memory otherwise.                                                                                |
+| `APIFY_PROXY_HOSTNAME`          | Apify platform (set by it) | Upstream host of the in-platform Apify Proxy.                                                                                                            |
+| `APIFY_PROXY_PORT`              | Apify platform (set by it) | Upstream port, default `8000`.                                                                                                                           |
+| `APIFY_PROXY_PASSWORD`          | Apify platform (set by it) | Upstream password. Read from the environment only and never logged.                                                                                      |
+| `APIFY_PROXY_USERNAME`          | `.actor/actor.json`        | `groups-RESIDENTIAL,country-CZ`: both Sources refuse the datacenter group. `apify push` sets it on the version; a change takes effect at the next build. |
 
 Other `ROTATOR_*` variables are described in [the rotator runbook](rotator.md). `ROTATOR_RATE` is set from the input field `hostRates`.
 

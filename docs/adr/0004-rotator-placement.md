@@ -43,3 +43,7 @@
 - Crawlee fingerprinting is off (`fingerprint: {}` on the session pool) and the HTTP client sends the honest `proxyloom-actor/<version>` user agent. The crawler is polite but identifiable, and `robots.txt` rules for `*` apply.
 - The NRPZS selectors in `apps/actor/src/nrpzs.ts` are verified against the fixture only. The fixture mimics the NRPZS list and detail structure from the spec, but no live crawl of `nrpzs.uzis.cz` ran in this ticket, so a layout adapter for the real site may be needed.
 - The Actor's per-record cost is one request per detail page. Pace is `hostRates`, not the crawler's concurrency.
+
+## Note (2026-12-11): residential exit on the platform
+
+The first platform run went through the default `auto` username, which on the free plan means the datacenter group. Both Sources refused it: `nrpzs.uzis.cz` let every `CONNECT` time out, and EMA answered 403. A probe with `groups-RESIDENTIAL,country-CZ` fetched both (run `ofld5yyhKfbwE0vzP`, 0.0009 USD, residential transfer billed from the prepaid usage). `.actor/actor.json` now sets `APIFY_PROXY_USERNAME` to that value. `apify push` copies it to the version, and a version's variables take effect only at the next build.

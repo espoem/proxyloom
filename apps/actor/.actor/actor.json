@@ -5,6 +5,9 @@
 	"description": "Crawls the NRPZS provider list and detail pages and, optionally, the EMA EPAR pages through the proxyloom rotator, and pushes records that validate against provider.record.v1 and medicine.record.v1.",
 	"version": "0.0",
 	"buildTag": "latest",
+	"environmentVariables": {
+		"APIFY_PROXY_USERNAME": "groups-RESIDENTIAL,country-CZ"
+	},
 	"input": "./input_schema.json",
 	"dockerfile": "./Dockerfile",
 	"storages": {
