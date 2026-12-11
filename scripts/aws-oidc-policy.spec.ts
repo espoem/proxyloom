@@ -324,10 +324,16 @@ describe('the CDK execution policies', () => {
 		]);
 	});
 
-	it('write EC2 tags only while creating, and delete network resources only when tagged project=proxyloom', () => {
+	it('write EC2 tags while creating or on project=proxyloom resources, and delete network resources only when so tagged', () => {
 		const tags = statements.find((s) => s.Sid === 'TagWhileCreating');
 		expect(tags?.Condition?.['StringEquals']?.['ec2:CreateAction']).toBeDefined();
-		expect(actionsOf(statements.filter((s) => s.Sid !== 'TagWhileCreating'))).not.toContain('ec2:CreateTags');
+		const retag = statements.find((s) => s.Sid === 'RetagTheProject');
+		expect(retag?.Condition).toEqual({
+			StringEquals: { 'aws:ResourceTag/project': 'proxyloom' },
+			StringEqualsIfExists: { 'aws:RequestTag/project': 'proxyloom' },
+		});
+		const others = statements.filter((s) => s.Sid !== 'TagWhileCreating' && s.Sid !== 'RetagTheProject');
+		expect(actionsOf(others)).not.toContain('ec2:CreateTags');
 		const deletes = statements.find((s) => s.Sid === 'NetworkDeletesOfTheProject');
 		expect(deletes?.Condition).toEqual({ StringEquals: { 'aws:ResourceTag/project': 'proxyloom' } });
 		expect(deletes?.Action).toEqual(expect.arrayContaining(['ec2:DeleteSecurityGroup', 'ec2:DeleteVpc']));

@@ -432,6 +432,7 @@ export function executionPolicies(account: string): { name: string; document: Po
 			Effect: 'Allow',
 			Action: [
 				'ec2:DeleteRouteTable',
+				'ec2:DeleteTags',
 				'ec2:DeleteSecurityGroup',
 				'ec2:DeleteSubnet',
 				'ec2:DeleteVpc',
@@ -441,6 +442,18 @@ export function executionPolicies(account: string): { name: string; document: Po
 			],
 			Resource: '*',
 			Condition: project,
+		},
+		{
+			// Every deploy pass rewrites `expires-at`, so CloudFormation retags the project's own network resources. The
+			// `project` tag itself cannot change: a resource stays in its project.
+			Sid: 'RetagTheProject',
+			Effect: 'Allow',
+			Action: ['ec2:CreateTags'],
+			Resource: '*',
+			Condition: {
+				StringEquals: { 'aws:ResourceTag/project': 'proxyloom' },
+				StringEqualsIfExists: { 'aws:RequestTag/project': 'proxyloom' },
+			},
 		},
 		{
 			// Tags are written only while a resource is created: the tag cannot be put on another project's resource to make
@@ -683,19 +696,30 @@ export function executionPolicies(account: string): { name: string; document: Po
 			Condition: { StringEquals: { 'iam:AWSServiceName': ['rds.amazonaws.com'] } },
 		},
 		{
+			// Lambda authorizes the event source mapping calls against `*` (CloudFormation reads and deletes a mapping by its
+			// id), so they cannot be scoped by ARN; a call that names a function must name one of proxyloom's.
+			Sid: 'EventSourceMappings',
+			Effect: 'Allow',
+			Action: [
+				'lambda:CreateEventSourceMapping',
+				'lambda:DeleteEventSourceMapping',
+				'lambda:GetEventSourceMapping',
+				'lambda:UpdateEventSourceMapping',
+			],
+			Resource: '*',
+			Condition: { ArnLikeIfExists: { 'lambda:FunctionArn': arn('lambda', account, 'function:proxyloom-*') } },
+		},
+		{
 			Sid: 'Functions',
 			Effect: 'Allow',
 			Action: [
 				'lambda:AddPermission',
-				'lambda:CreateEventSourceMapping',
 				'lambda:CreateFunction',
 				'lambda:CreateFunctionUrlConfig',
-				'lambda:DeleteEventSourceMapping',
 				'lambda:DeleteFunction',
 				'lambda:DeleteFunctionConcurrency',
 				'lambda:DeleteFunctionEventInvokeConfig',
 				'lambda:DeleteFunctionUrlConfig',
-				'lambda:GetEventSourceMapping',
 				'lambda:GetFunction',
 				'lambda:GetFunctionConcurrency',
 				'lambda:GetFunctionConfiguration',
@@ -710,7 +734,6 @@ export function executionPolicies(account: string): { name: string; document: Po
 				'lambda:RemovePermission',
 				'lambda:TagResource',
 				'lambda:UntagResource',
-				'lambda:UpdateEventSourceMapping',
 				'lambda:UpdateFunctionCode',
 				'lambda:UpdateFunctionConfiguration',
 				'lambda:PublishVersion',

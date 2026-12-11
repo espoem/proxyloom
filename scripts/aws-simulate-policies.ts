@@ -37,6 +37,62 @@ export const cases = (account: string): Case[] => {
 	return [
 		// The execution policy: what CloudFormation may do for a proxyloom stack.
 		{
+			name: 'read an event source mapping by its id alone',
+			policy: 'execution',
+			action: 'lambda:GetEventSourceMapping',
+			resource: '*',
+			context: region,
+			expect: 'allowed',
+		},
+		{
+			name: 'delete an event source mapping by its id alone',
+			policy: 'execution',
+			action: 'lambda:DeleteEventSourceMapping',
+			resource: '*',
+			context: region,
+			expect: 'allowed',
+		},
+		{
+			name: 'map a queue to a teleward function',
+			policy: 'execution',
+			action: 'lambda:CreateEventSourceMapping',
+			resource: '*',
+			context: { ...region, 'lambda:FunctionArn': `arn:aws:lambda:${REGION}:${account}:function:teleward-demo-x` },
+			expect: 'denied',
+		},
+		{
+			name: 'retag a project=proxyloom resource with a new expiry',
+			policy: 'execution',
+			action: 'ec2:CreateTags',
+			resource: '*',
+			context: {
+				...region,
+				'aws:ResourceTag/project': 'proxyloom',
+				'aws:RequestTag/expires-at': '2026-12-11T10:00:00Z',
+			},
+			expect: 'allowed',
+		},
+		{
+			name: 'move a project=proxyloom resource to another project',
+			policy: 'execution',
+			action: 'ec2:CreateTags',
+			resource: '*',
+			context: { ...region, 'aws:ResourceTag/project': 'proxyloom', 'aws:RequestTag/project': 'teleward' },
+			expect: 'denied',
+		},
+		{
+			name: 'retag a project=teleward resource',
+			policy: 'execution',
+			action: 'ec2:CreateTags',
+			resource: '*',
+			context: {
+				...region,
+				'aws:ResourceTag/project': 'teleward',
+				'aws:RequestTag/expires-at': '2026-12-11T10:00:00Z',
+			},
+			expect: 'denied',
+		},
+		{
 			name: 'create a proxyloom role with the boundary',
 			policy: 'execution',
 			action: 'iam:CreateRole',

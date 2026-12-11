@@ -16,10 +16,12 @@ import {
 	CreatePolicyCommand,
 	CreatePolicyVersionCommand,
 	CreateRoleCommand,
+	DeletePolicyVersionCommand,
 	GetPolicyCommand,
 	GetOpenIDConnectProviderCommand,
 	GetRoleCommand,
 	IAMClient,
+	ListPolicyVersionsCommand,
 	PutRolePolicyCommand,
 	UpdateAssumeRolePolicyCommand,
 } from '@aws-sdk/client-iam';
@@ -32,11 +34,24 @@ import { REGION } from './proxyloom-names.ts';
 
 const missing = (error: unknown) => error instanceof Error && /NoSuchEntity/.test(error.name);
 
-/** Creates the customer managed policy, or adds a version (a managed policy keeps five) and makes it the default. */
+/** A managed policy keeps five versions: makes room for one more by deleting the oldest that is not the default. */
+async function pruneOldestVersion(iam: IAMClient, policyArn: string): Promise<void> {
+	const { Versions = [] } = await iam.send(new ListPolicyVersionsCommand({ PolicyArn: policyArn }));
+	if (Versions.length < 5) return;
+	const [oldest] = Versions.filter((version) => !version.IsDefaultVersion).toSorted(
+		(a, b) => (a.CreateDate?.getTime() ?? 0) - (b.CreateDate?.getTime() ?? 0),
+	);
+	if (!oldest?.VersionId) return;
+	await iam.send(new DeletePolicyVersionCommand({ PolicyArn: policyArn, VersionId: oldest.VersionId }));
+	console.log(`deleted the oldest version ${oldest.VersionId} of ${policyArn}`);
+}
+
+/** Creates the customer managed policy, or adds a version and makes it the default. */
 async function upsertPolicy(iam: IAMClient, policy: { name: string; arn: string; document: unknown }): Promise<void> {
 	const document = JSON.stringify(policy.document);
 	try {
 		await iam.send(new GetPolicyCommand({ PolicyArn: policy.arn }));
+		await pruneOldestVersion(iam, policy.arn);
 		await iam.send(
 			new CreatePolicyVersionCommand({ PolicyArn: policy.arn, PolicyDocument: document, SetAsDefault: true }),
 		);
