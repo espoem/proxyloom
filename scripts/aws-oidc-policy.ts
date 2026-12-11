@@ -432,6 +432,7 @@ export function executionPolicies(account: string): { name: string; document: Po
 			Effect: 'Allow',
 			Action: [
 				'ec2:DeleteRouteTable',
+				'ec2:DeleteTags',
 				'ec2:DeleteSecurityGroup',
 				'ec2:DeleteSubnet',
 				'ec2:DeleteVpc',
@@ -441,6 +442,18 @@ export function executionPolicies(account: string): { name: string; document: Po
 			],
 			Resource: '*',
 			Condition: project,
+		},
+		{
+			// Every deploy pass rewrites `expires-at`, so CloudFormation retags the project's own network resources. The
+			// `project` tag itself cannot change: a resource stays in its project.
+			Sid: 'RetagTheProject',
+			Effect: 'Allow',
+			Action: ['ec2:CreateTags'],
+			Resource: '*',
+			Condition: {
+				StringEquals: { 'aws:ResourceTag/project': 'proxyloom' },
+				StringEqualsIfExists: { 'aws:RequestTag/project': 'proxyloom' },
+			},
 		},
 		{
 			// Tags are written only while a resource is created: the tag cannot be put on another project's resource to make
