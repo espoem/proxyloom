@@ -65,8 +65,14 @@ jobs:
             echo "stack=proxyloom-demo" >> "${GITHUB_OUTPUT}"
             exit 0
           fi
+          # No stack (already removed, or a first create that rolled back) or no tag: nothing to wait for.
           expires="$(aws cloudformation describe-stacks --stack-name proxyloom-demo \
-            --query "Stacks[0].Tags[?Key=='expires-at'].Value | [0]" --output text)"
+            --query "Stacks[0].Tags[?Key=='expires-at'].Value | [0]" --output text 2>/dev/null)" || expires=""
+          if [[ -z "${expires}" || "${expires}" == None ]]; then
+            echo "proxyloom-demo has no expiry to wait for; the expired check decides."
+            echo "stack=" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
           wait=$(( $(date -d "${expires}" +%s) - $(date +%s) + 60 ))
           # The job limit is 300 minutes; ttl_hours is at most 4, so the wait always fits.
           (( wait > 0 )) || wait=0
