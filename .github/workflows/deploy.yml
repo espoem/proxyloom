@@ -34,6 +34,9 @@ env:
   STACK: proxyloom-demo
   # Optional: a teleward event bus that gets a copy of provider.upserted (docs/adr/0009). Empty: nothing is forwarded.
   FORWARD_BUS_ARN: ${{ vars.TELEWARD_EVENT_BUS_ARN }}
+  # This account refuses Lambda memory above 512 MB until AWS raises the limit (first deploy, 2026-12-10). The demo crawl
+  # of 20 records fits; a real-sized official file needs 1024 (ADR 7). Drop the override once the limit is raised.
+  EVALUATOR_MEMORY_MB: "512"
 
 jobs:
   armed:
@@ -221,7 +224,7 @@ jobs:
           TTL_HOURS: ${{ inputs.ttl_hours }}
         run: |
           pnpm -C infra/cdk exec cdk deploy "${STACK}" --require-approval never --no-version-reporting --no-notices \
-            -c stage="${STAGE}" -c ttlHours="${TTL_HOURS}" -c graceHours=2 -c imageTag="${GITHUB_SHA}" ${FORWARD_BUS_ARN:+-c forwardBusArn="${FORWARD_BUS_ARN}"}
+            -c stage="${STAGE}" -c ttlHours="${TTL_HOURS}" -c graceHours=2 -c imageTag="${GITHUB_SHA}" -c evaluatorMemoryMb="${EVALUATOR_MEMORY_MB}" ${FORWARD_BUS_ARN:+-c forwardBusArn="${FORWARD_BUS_ARN}"}
       - name: Renew the AWS session (before the migrations)
         uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
         with:
@@ -257,7 +260,7 @@ jobs:
         run: |
           # Both stacks, so the registry and the application expire together.
           pnpm -C infra/cdk exec cdk deploy "${STACK}-registry" "${STACK}" --require-approval never --no-version-reporting --no-notices \
-            -c stage="${STAGE}" -c ttlHours="${TTL_HOURS}" -c imageTag="${GITHUB_SHA}" ${FORWARD_BUS_ARN:+-c forwardBusArn="${FORWARD_BUS_ARN}"}
+            -c stage="${STAGE}" -c ttlHours="${TTL_HOURS}" -c imageTag="${GITHUB_SHA}" -c evaluatorMemoryMb="${EVALUATOR_MEMORY_MB}" ${FORWARD_BUS_ARN:+-c forwardBusArn="${FORWARD_BUS_ARN}"}
       - name: The ingest URL, for the Apify job (as an output, never in the summary)
         id: url
         run: |

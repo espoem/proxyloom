@@ -53,3 +53,9 @@ Both would roughly halve the hourly cost (0.040 to about 0.020 USD) at the price
 - A deployment costs about 0.04 USD per hour (runbook). The endpoints, not the database, are the largest line.
 - The CDK app, the scripts and the workflows are checked locally; what needs a real account is listed at the end of the runbook.
 - The slice's shared database is replaced by an instance of its own, at about 0.02 USD per hour more than sharing.
+
+## Amendment, 2026-12-10: the teardown follows each deploy, and the evaluator memory
+
+The first deploy showed that GitHub runs scheduled workflows hours late in this account: the renovate cron for 03:00 ran at 17:40, and the hourly teardown did not run once in nine hours. `teardown.yml` therefore also starts on `workflow_run` when `deploy` completes. A job (`wait`) in the `production-teardown` environment reads the stack's `expires-at` and sleeps until it passes, at most 290 minutes. If the deploy did not succeed, it does not wait and names the stack at once. The three teardown passes then run as before. The run belongs to `teardown.yml`, so the teardown role's `job_workflow_ref` condition holds. The hourly schedule stays as the backstop. It also covers one case the follow-up misses: GitHub keeps one pending run per concurrency group, so when a third teardown queues behind a running one, the pending one is cancelled.
+
+The account refused the evaluator's 1024 MB ("MemorySize must be less than or equal to 512"), because a new account's Lambda memory is capped until AWS raises it. The CDK context `evaluatorMemoryMb`, 1024 by default, sets the evaluator's memory, and `deploy.yml` passes 512 until the limit is raised. At 512 MB the demo crawl of 20 records is evaluated. A real-sized official file needs 1024 (ADR 7) and would be killed.

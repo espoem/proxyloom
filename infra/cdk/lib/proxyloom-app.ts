@@ -24,6 +24,12 @@ const Context = z.object({
 	/** The commit the images were pushed under; without it only the registry stack exists. */
 	imageTag: z.optional(z.string().check(z.regex(/^[0-9a-f]{40}$/))),
 	/** A teleward bus to forward `provider.upserted` to. Only its buses are accepted: the boundary allows nothing else. */
+	/**
+	 * Memory of the accuracy evaluator in MB. 1024 is the measured floor for a real-sized NRPZS file (ADR 7). An account
+	 * whose Lambda memory is capped (a new one allows 512 until AWS raises it) passes 512: the demo crawl fits, a full
+	 * official file does not.
+	 */
+	evaluatorMemoryMb: z.prefault(z.string().check(z.regex(/^(512|1024|2048)$/)), '1024'),
 	forwardBusArn: z.optional(
 		z.string().check(z.regex(/^arn:aws:events:eu-north-1:\d{12}:event-bus\/teleward-[a-z][a-z0-9]{0,11}$/)),
 	),
@@ -45,6 +51,7 @@ export function buildApp(rawContext: Record<string, unknown>, options: { now?: D
 			env,
 			stage: context.stage,
 			imageTag: context.imageTag,
+			evaluatorMemoryMb: Number(context.evaluatorMemoryMb),
 			...(context.forwardBusArn ? { forwardBusArn: context.forwardBusArn } : {}),
 		});
 		stack.addDependency(registry);

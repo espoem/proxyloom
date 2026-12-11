@@ -7,6 +7,11 @@ on:
   schedule:
     # Hourly: a deployment lives at most ttl_hours plus one hour. A run with nothing expired only lists stacks.
     - cron: "17 * * * *"
+  # After every deploy (approved or not, green or red): wait until its expiry, then tear it down. GitHub runs the hourly
+  # schedule hours late in this account, so the schedule is only the backstop (docs/adr/0009).
+  workflow_run: # zizmor: ignore[dangerous-triggers] runs main's own code, takes no artifact or input from the deploy run, reads only its conclusion
+    workflows: [deploy]
+    types: [completed]
   workflow_dispatch:
     inputs:
       stack:
@@ -21,11 +26,6 @@ on:
 
 permissions: {}
 
-concurrency:
-  # Two teardowns would delete the same stack twice; the second waits and finds nothing to do.
-  group: teardown
-  cancel-in-progress: false
-
 env:
   DO_NOT_TRACK: "1"
   DISABLE_TELEMETRY: "1"
@@ -33,11 +33,61 @@ env:
   AWS_DEFAULT_REGION: eu-north-1
 
 jobs:
+  wait:
+    name: wait for the deployment to expire
+    # Only after a deploy. A deploy that did not finish is removed at once; a finished one when its expires-at passes
+    # (ttl_hours after it ended). The job only reads stack tags.
+    if: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_branch == 'main' && github.repository == 'espoem/proxyloom' && github.ref == 'refs/heads/main' && vars.AWS_TEARDOWN_ROLE_ARN != '' }}
+    environment: production-teardown
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    permissions:
+      id-token: write # the OIDC token the teardown role is assumed with
+    outputs:
+      stack: ${{ steps.expiry.outputs.stack }}
+    steps:
+      - name: Assume the teardown role (GitHub OIDC, the production-teardown environment)
+        if: github.event.workflow_run.conclusion == 'success'
+        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ vars.AWS_TEARDOWN_ROLE_ARN }}
+          aws-region: eu-north-1
+          role-duration-seconds: 900
+          role-session-name: proxyloom-teardown-wait
+      - id: expiry
+        name: Wait until the deployment expires
+        env:
+          CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+        run: |
+          set -euo pipefail
+          if [[ "${CONCLUSION}" != "success" ]]; then
+            echo "The deploy ended ${CONCLUSION}: removing proxyloom-demo now."
+            echo "stack=proxyloom-demo" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+          # No stack (already removed, or a first create that rolled back) or no tag: nothing to wait for.
+          expires="$(aws cloudformation describe-stacks --stack-name proxyloom-demo \
+            --query "Stacks[0].Tags[?Key=='expires-at'].Value | [0]" --output text 2>/dev/null)" || expires=""
+          if [[ -z "${expires}" || "${expires}" == None ]]; then
+            echo "proxyloom-demo has no expiry to wait for; the expired check decides."
+            echo "stack=" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+          wait=$(( $(date -d "${expires}" +%s) - $(date +%s) + 60 ))
+          # The job limit is 300 minutes; ttl_hours is at most 4, so the wait always fits.
+          (( wait > 0 )) || wait=0
+          (( wait <= 17400 )) || wait=17400
+          echo "proxyloom-demo expires at ${expires}; waiting ${wait} s."
+          sleep "${wait}"
+          echo "stack=" >> "${GITHUB_OUTPUT}"
+
   idle:
     name: no deploy is running
+    needs: wait
+    # After a deploy only once the wait is over; the schedule and a dispatch skip the wait.
     # The teardown never works under a deployment: a stack that a run of deploy.yml is still building is not expired,
     # whatever its tag says (docs/adr/0009). The job reads the run list and nothing else.
-    if: ${{ github.repository == 'espoem/proxyloom' && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && (needs.wait.result == 'success' || needs.wait.result == 'skipped') && github.repository == 'espoem/proxyloom' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -60,12 +110,16 @@ jobs:
 
   teardown:
     name: teardown
-    needs: idle
+    needs: [wait, idle]
+    # Two teardowns would delete the same stack twice; the second waits and finds nothing to do.
+    concurrency:
+      group: teardown
+      cancel-in-progress: false
     # Forks neither have the role nor should run a schedule; until the owner creates the role and sets the variable
     # (docs/runbooks/production.md, step 4) the scheduled run has nothing to assume and is skipped, not failed.
     # `production-teardown` is an environment with no reviewer (a schedule cannot wait for one) and a branch policy of
     # `main` only; it gives the OIDC token a subject the teardown role can trust (docs/adr/0009).
-    if: ${{ github.repository == 'espoem/proxyloom' && github.ref == 'refs/heads/main' && vars.AWS_TEARDOWN_ROLE_ARN != '' && needs.idle.outputs.busy != 'true' }}
+    if: ${{ github.repository == 'espoem/proxyloom' && github.ref == 'refs/heads/main' && vars.AWS_TEARDOWN_ROLE_ARN != '' && !cancelled() && needs.idle.result == 'success' && needs.idle.outputs.busy != 'true' }}
     environment: production-teardown
     runs-on: ubuntu-latest
     # Three passes of at most 50 minutes, each with its own one-hour session.
@@ -93,7 +147,7 @@ jobs:
       - name: Plan the arguments
         id: plan
         env:
-          STACK_INPUT: ${{ inputs.stack }}
+          STACK_INPUT: ${{ inputs.stack || needs.wait.outputs.stack }}
           DRY_RUN: ${{ inputs.dry_run }}
         run: |
           args=()

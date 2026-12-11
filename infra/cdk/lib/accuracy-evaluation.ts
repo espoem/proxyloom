@@ -39,6 +39,8 @@ export interface AccuracyEvaluationProps {
 	/** The normalizer image: it also carries the accuracy evaluator (`apps/normalizer/Dockerfile.lambda`). */
 	repository: ecr.IRepository;
 	imageTag: string;
+	/** Memory of the evaluator in MB; see EVALUATOR_MEMORY_MB for the floor a real file needs. */
+	memoryMb?: number;
 	network: FunctionNetwork;
 	bus: events.IEventBus;
 	rawBucket: s3.IBucket;
@@ -114,7 +116,7 @@ export class AccuracyEvaluation extends Construct {
 			functionName: `${props.prefix}-accuracy-eval`,
 			code: image('proxyloom_accuracy_eval.handler.evaluate_handler'),
 			timeout: EVALUATOR_TIMEOUT,
-			memorySize: EVALUATOR_MEMORY_MB,
+			memorySize: props.memoryMb ?? EVALUATOR_MEMORY_MB,
 			// Started with `InvocationType=Event`: Lambda retries twice, then sends the failed event to the dead-letter queue. The
 			// result object and the event id are deterministic per crawl, so a retry overwrites and does not duplicate.
 			retryAttempts: 2,

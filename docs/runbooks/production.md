@@ -65,7 +65,7 @@ for file in iam-documents/trust-*.json; do
 done
 ```
 
-`iam-documents/` is git-ignored output; delete it afterwards. The identity documents report only `REDUNDANT_RESOURCE` suggestions (an `s3:::proxyloom-*` and its `/*` listed side by side, on purpose); each trust document reports `CONFIRM_AUDIENCE_CLAIM_TYPE`. Then prove what the documents allow and refuse with `aws iam simulate-custom-policy` (read-only; it creates nothing). The script runs 96 cases (all pass against AWS): a role is created only with the boundary and never over `proxyloom-github-*`; every document refuses teleward resources by name (including its CDK bootstrap bucket, repository and parameter) and by `project=teleward` tag; the boundary allows `events:PutEvents` on `event-bus/teleward-*` and no other teleward action; the deploy role cannot assume the lookup, cfn-exec or default-qualifier roles and cannot read the database password; the teardown role deletes only tagged or `proxyloom-*` resources. It exits 1 on the first surprise:
+`iam-documents/` is git-ignored output; delete it afterwards. The identity documents report only `REDUNDANT_RESOURCE` suggestions (an `s3:::proxyloom-*` and its `/*` listed side by side, on purpose); each trust document reports `CONFIRM_AUDIENCE_CLAIM_TYPE`. Then prove what the documents allow and refuse with `aws iam simulate-custom-policy` (read-only; it creates nothing). The script runs 99 cases (all pass against AWS): a role is created only with the boundary and never over `proxyloom-github-*`; every document refuses teleward resources by name (including its CDK bootstrap bucket, repository and parameter) and by `project=teleward` tag; the boundary allows `events:PutEvents` on `event-bus/teleward-*` and no other teleward action; the deploy role cannot assume the lookup, cfn-exec or default-qualifier roles and cannot read the database password; the teardown role deletes only tagged or `proxyloom-*` resources. It exits 1 on the first surprise:
 
 ```sh
 AWS_PROFILE=espoem AWS_REGION=eu-north-1 node scripts/aws-simulate-policies.ts
@@ -249,6 +249,8 @@ done
 ```
 
 ## 11. Tear down
+
+Every finished run of `deploy.yml` starts `teardown.yml` (`workflow_run`). It waits until the stack's `expires-at` has passed, or removes the stack at once when the deploy failed, so a deployment does not depend on the schedule. GitHub runs the schedule hours late in this account ([ADR](../adr/0009-aws-and-apify-deploy.md), amendment of 2026-12-10).
 
 The hourly workflow (`teardown.yml`, at minute 17 of every hour, UTC) removes every stack whose `expires-at` has passed, or that is older than 8 hours, and retries every stack stuck in `DELETE_FAILED`. It skips a stack a deploy is still building and does nothing while a run of `deploy.yml` is in progress or queued. The order inside a run: snapshot the database; delete the stack; if the delete ends in `DELETE_FAILED` (the network interfaces of the VPC Lambda functions can keep a security group for several minutes), sweep the tagged security groups and log groups, wait, and delete again, up to three times; sweep once more. Leftovers are found by tag (`project=proxyloom`, `stage=<stage>`) and by the `/proxyloom/` log group prefix, so they are found when the stack is already gone. To remove one now, or to look first:
 
