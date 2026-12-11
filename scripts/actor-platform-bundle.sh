@@ -16,6 +16,9 @@ pnpm_config_supported_architectures='{"os":["linux"],"cpu":["x64","arm64"],"libc
 rm -rf "${out}/node_modules/.bin"
 mv "${out}/node_modules" "${out}/vendor"
 cp -R apps/actor/.actor "${out}/.actor"
+# `apify push` skips what the repository's .gitignore matches, and that holds `dist/`: without the negation the build
+# fails on `COPY dist` ("/dist": not found, first deploy 2026-12-11).
+printf '!dist/\n' >"${out}/.actorignore"
 # The sources, tests and fixtures are not needed by the image, and each one is a file the build uploads.
 rm -rf "${out}/src" "${out}/fixtures" "${out}/out-tsc" "${out}"/tsconfig*.json "${out}"/vitest*.mts "${out}/pnpm-workspace.yaml"
 python3 - "${out}/.actor/Dockerfile" <<'PY'
@@ -34,4 +37,8 @@ if find "${out}" -type l | grep -q .; then
 	find "${out}" -type l >&2
 	exit 1
 fi
+[[ -f "${out}/dist/main.js" ]] || {
+	echo "The platform bundle has no dist/main.js" >&2
+	exit 1
+}
 echo "Platform bundle: ${out} ($(find "${out}" -type f | wc -l | tr -d ' ') files)"
