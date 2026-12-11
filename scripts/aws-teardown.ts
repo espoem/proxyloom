@@ -14,7 +14,13 @@ import {
 	type Stack,
 } from '@aws-sdk/client-cloudformation';
 import { CloudWatchLogsClient, DeleteLogGroupCommand, DescribeLogGroupsCommand } from '@aws-sdk/client-cloudwatch-logs';
-import { DescribeSecurityGroupsCommand, DeleteSecurityGroupCommand, EC2Client } from '@aws-sdk/client-ec2';
+import {
+	DeleteNetworkInterfaceCommand,
+	DeleteSecurityGroupCommand,
+	DescribeNetworkInterfacesCommand,
+	DescribeSecurityGroupsCommand,
+	EC2Client,
+} from '@aws-sdk/client-ec2';
 import {
 	CreateDBSnapshotCommand,
 	DescribeDBInstancesCommand,
@@ -191,6 +197,20 @@ function awsBackend(config: { endpoint?: string }): Backend & { listStacks(): Pr
 				if (!missing(error, /does not exist/)) throw error;
 			}
 			return ids;
+		},
+		async detachedFunctionInterfaces(stack) {
+			const { NetworkInterfaces = [] } = await ec2.send(
+				new DescribeNetworkInterfacesCommand({
+					Filters: [
+						{ Name: 'status', Values: ['available'] },
+						{ Name: 'description', Values: [`AWS Lambda VPC ENI-${stack}-*`] },
+					],
+				}),
+			);
+			return NetworkInterfaces.flatMap((eni) => (eni.NetworkInterfaceId ? [eni.NetworkInterfaceId] : []));
+		},
+		async deleteNetworkInterface(id) {
+			await ec2.send(new DeleteNetworkInterfaceCommand({ NetworkInterfaceId: id }));
 		},
 		async strayLogGroups(prefix) {
 			const arns: string[] = [];
