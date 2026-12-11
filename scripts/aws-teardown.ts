@@ -257,7 +257,16 @@ export async function main(argv: string[], env: NodeJS.ProcessEnv): Promise<numb
 
 	const reports: StackReport[] = [];
 	let failed = false;
+	// A registry stack exports the repositories its application stack imports: while that stack stands, CloudFormation
+	// cancels the registry's delete, so trying would only wait out the deadline.
+	const standing = new Set<string>();
 	for (const name of names) {
+		const application = name.replace(/-registry$/, '');
+		if (application !== name && standing.has(application)) {
+			failed = true;
+			console.error(`${name}: not deleted, ${application} still stands and imports its exports`);
+			continue;
+		}
 		try {
 			reports.push(
 				await tearDownStack(backend, name, {
@@ -272,6 +281,7 @@ export async function main(argv: string[], env: NodeJS.ProcessEnv): Promise<numb
 				}),
 			);
 		} catch (error) {
+			standing.add(name);
 			if (isPause(error)) {
 				paused = true;
 				console.error(`${name}: ${error instanceof Error ? error.message : String(error)}; the next pass continues`);
