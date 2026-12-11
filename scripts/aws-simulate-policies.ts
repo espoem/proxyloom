@@ -37,6 +37,30 @@ export const cases = (account: string): Case[] => {
 	return [
 		// The execution policy: what CloudFormation may do for a proxyloom stack.
 		{
+			name: 'read an event source mapping by its id alone',
+			policy: 'execution',
+			action: 'lambda:GetEventSourceMapping',
+			resource: '*',
+			context: region,
+			expect: 'allowed',
+		},
+		{
+			name: 'delete an event source mapping by its id alone',
+			policy: 'execution',
+			action: 'lambda:DeleteEventSourceMapping',
+			resource: '*',
+			context: region,
+			expect: 'allowed',
+		},
+		{
+			name: 'map a queue to a teleward function',
+			policy: 'execution',
+			action: 'lambda:CreateEventSourceMapping',
+			resource: '*',
+			context: { ...region, 'lambda:FunctionArn': `arn:aws:lambda:${REGION}:${account}:function:teleward-demo-x` },
+			expect: 'denied',
+		},
+		{
 			name: 'retag a project=proxyloom resource with a new expiry',
 			policy: 'execution',
 			action: 'ec2:CreateTags',

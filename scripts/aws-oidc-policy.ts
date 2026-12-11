@@ -696,19 +696,30 @@ export function executionPolicies(account: string): { name: string; document: Po
 			Condition: { StringEquals: { 'iam:AWSServiceName': ['rds.amazonaws.com'] } },
 		},
 		{
+			// Lambda authorizes the event source mapping calls against `*` (CloudFormation reads and deletes a mapping by its
+			// id), so they cannot be scoped by ARN; a call that names a function must name one of proxyloom's.
+			Sid: 'EventSourceMappings',
+			Effect: 'Allow',
+			Action: [
+				'lambda:CreateEventSourceMapping',
+				'lambda:DeleteEventSourceMapping',
+				'lambda:GetEventSourceMapping',
+				'lambda:UpdateEventSourceMapping',
+			],
+			Resource: '*',
+			Condition: { ArnLikeIfExists: { 'lambda:FunctionArn': arn('lambda', account, 'function:proxyloom-*') } },
+		},
+		{
 			Sid: 'Functions',
 			Effect: 'Allow',
 			Action: [
 				'lambda:AddPermission',
-				'lambda:CreateEventSourceMapping',
 				'lambda:CreateFunction',
 				'lambda:CreateFunctionUrlConfig',
-				'lambda:DeleteEventSourceMapping',
 				'lambda:DeleteFunction',
 				'lambda:DeleteFunctionConcurrency',
 				'lambda:DeleteFunctionEventInvokeConfig',
 				'lambda:DeleteFunctionUrlConfig',
-				'lambda:GetEventSourceMapping',
 				'lambda:GetFunction',
 				'lambda:GetFunctionConcurrency',
 				'lambda:GetFunctionConfiguration',
@@ -723,7 +734,6 @@ export function executionPolicies(account: string): { name: string; document: Po
 				'lambda:RemovePermission',
 				'lambda:TagResource',
 				'lambda:UntagResource',
-				'lambda:UpdateEventSourceMapping',
 				'lambda:UpdateFunctionCode',
 				'lambda:UpdateFunctionConfiguration',
 				'lambda:PublishVersion',
