@@ -119,7 +119,7 @@ jobs:
         env:
           APIFY_TOKEN: ${{ secrets.APIFY_TOKEN }}
           APIFY_CLI_DISABLE_TELEMETRY: "1"
-        run: tools/apify/node_modules/.bin/apify push --dir tmp/actor-platform --force --wait-for-finish 900
+        run: tools/apify/node_modules/.bin/apify push --dir "${RUNNER_TEMP}/proxyloom-actor-platform" --force --wait-for-finish 900
 
   deploy:
     needs: armed
