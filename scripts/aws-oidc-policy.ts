@@ -342,6 +342,7 @@ export function teardownPolicy(account: string): PolicyDocument {
 				Sid: 'DescribeWhatItMayRemove',
 				Effect: 'Allow',
 				Action: [
+					'ec2:DescribeNetworkInterfaces',
 					'ec2:DescribeSecurityGroups',
 					'logs:DescribeLogGroups',
 					// The sweep finds leftovers by tag, because a deleted or half-created stack has no outputs.
@@ -359,6 +360,15 @@ export function teardownPolicy(account: string): PolicyDocument {
 				Action: ['ec2:DeleteSecurityGroup'],
 				Resource: [arn('ec2', account, 'security-group/*')],
 				Condition: project,
+			},
+			{
+				// Lambda sometimes leaves a deleted VPC function's interface `available` for longer than the three passes, and
+				// it holds the subnet and the security group. An interface carries no project tag; the script deletes only
+				// `available` ones described `AWS Lambda VPC ENI-proxyloom-<stage>-…`, and an attached one cannot be deleted.
+				Sid: 'DeleteDetachedFunctionInterfaces',
+				Effect: 'Allow',
+				Action: ['ec2:DeleteNetworkInterface'],
+				Resource: [arn('ec2', account, 'network-interface/*')],
 			},
 			{
 				// The functions log to `/proxyloom/*` groups the stack owns; CDK's own custom-resource Lambda functions leave

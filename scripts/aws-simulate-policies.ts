@@ -45,6 +45,22 @@ export const cases = (account: string): Case[] => {
 			expect: 'allowed',
 		},
 		{
+			name: 'the teardown role deletes a network interface Lambda left behind',
+			policy: 'teardown',
+			action: 'ec2:DeleteNetworkInterface',
+			resource: `arn:aws:ec2:${REGION}:${account}:network-interface/eni-0123456789abcdef0`,
+			context: region,
+			expect: 'allowed',
+		},
+		{
+			name: 'the teardown role lists the network interfaces',
+			policy: 'teardown',
+			action: 'ec2:DescribeNetworkInterfaces',
+			resource: '*',
+			context: region,
+			expect: 'allowed',
+		},
+		{
 			name: 'delete an event source mapping by its id alone',
 			policy: 'execution',
 			action: 'lambda:DeleteEventSourceMapping',
