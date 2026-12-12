@@ -3,7 +3,7 @@
 #
 # docker.io/apify/actor-node:26 (Node 26.13.1, Alpine). The digest is the multi-arch image index (amd64 and arm64),
 # checked with `podman manifest inspect docker.io/apify/actor-node:26`.
-FROM docker.io/apify/actor-node:26@sha256:0c81365f3386e6015ecbcac10599a82b220c787f47051525443e5669c03f7299
+FROM docker.io/apify/actor-node:26@sha256:bf604be6ab19806d011b14df597fa20b2e99d698bf5a75e1dcb6eb961450c725
 
 WORKDIR /usr/src/app
 
