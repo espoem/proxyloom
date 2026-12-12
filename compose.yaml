@@ -38,7 +38,7 @@ services:
   # two host names separately. Start the EMA crawl at http://ema-fixture:8080/en/medicines/human/EPAR/.
   fixture:
     # docker.io/library/node:26.13.1-alpine. Node runs the TypeScript server directly (type stripping).
-    image: docker.io/library/node@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5
+    image: docker.io/library/node@sha256:dbb2466ce9312874d6fb2e7424c0b85a11ba3da17d1c322d0760c78c47d031ff
     command: ["node", "/fixture/server.ts"]
     environment:
       FIXTURE_HOST: 0.0.0.0
