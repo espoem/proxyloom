@@ -272,9 +272,14 @@ jobs:
       - name: Chart structure, schemas and NetworkPolicy matrix
         run: |
           bash scripts/k8s-validate.sh
-          pnpm exec nx run scripts:test
+          pnpm --dir scripts exec vitest run k8s-policy-check.spec.ts
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Build the five images
-        run: CONTAINER_ENGINE=docker bash scripts/build-images.sh
+        env:
+          CONTAINER_ENGINE: docker
+          BUILDKIT_GHA_CACHE: "1"
+          BUILDKIT_GHA_CACHE_WRITE: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && '1' || '0' }}
+        run: bash scripts/build-images.sh
       - name: The normalizer image ships its migrations and runs as non-root
         run: |
           docker run --rm proxyloom-normalizer:local python -c "from importlib import resources; names = sorted(e.name for e in (resources.files('proxyloom_normalizer') / 'migrations').iterdir()); assert names[0] == '0001_init.sql', names"

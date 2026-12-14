@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
 	brokenLinks,
 	gitFiles,
@@ -10,40 +10,11 @@ import {
 	buildIndex,
 	isRelativePath,
 	linkTargets,
+	markdown,
 	markdownFiles,
 } from './doc-links.ts';
 
 const root = resolve(import.meta.dirname, '..');
-
-/** The time of one run of `scan` on `input`. */
-const timed = (scan: (input: string) => void, input: string) => {
-	const started = performance.now();
-	scan(input);
-	return performance.now() - started;
-};
-/**
- * How much longer `scan` takes for 4 times the input: about 4 when linear, about 16 when quadratic. The two sizes run
- * in turn and each keeps its fastest of nine runs, so load from parallel test workers slows both alike instead of
- * landing on one of them.
- */
-const growth = (scan: (input: string) => void, make: (size: number) => string, small = 25_000) => {
-	const smallInput = make(small);
-	const largeInput = make(small * 4);
-	let fastestSmall = Infinity;
-	let fastestLarge = Infinity;
-	for (let run = 0; run < 9; run += 1) {
-		fastestSmall = Math.min(fastestSmall, timed(scan, smallInput));
-		fastestLarge = Math.min(fastestLarge, timed(scan, largeInput));
-	}
-	return fastestLarge / fastestSmall;
-};
-/** `linkTargets` plus a moderate quadratic cost: one pass over half the input for each character. */
-function withQuadraticCost(input: string): void {
-	linkTargets(input);
-	let sink = 0;
-	for (let i = 0; i < input.length; i += 1) for (let j = 0; j < input.length / 2; j += 1) sink += j;
-	if (sink < 0) throw new Error('unreachable');
-}
 
 describe('linkTargets', () => {
 	it('finds inline links, images, reference definitions and autolinks', () => {
@@ -55,18 +26,70 @@ describe('linkTargets', () => {
 		expect(linkTargets('`[a](missing.md)`\n\n```\n[b](missing.md)\n```')).toEqual([]);
 	});
 
-	it('costs linear time: 4 times the unbalanced brackets take well under 16 times as long', () => {
-		// No wall-clock bound: only the growth. Linear is about 4 and the limit is 7, so a scan that gains a quadratic
-		// part (see the next test) fails it.
-		expect(growth(linkTargets, (size) => '['.repeat(size))).toBeLessThan(7);
-		expect(growth(linkTargets, (size) => '[a](b '.repeat(size / 6))).toBeLessThan(7);
-	}, 60_000);
-
-	it('would notice a quadratic slowdown: the same check fails for a scan that has one', () => {
-		// The quadratic part is what the check can see once it costs about as much as the parse itself; here it costs
-		// several times more (a smaller input and a heavy pass), so the ratio is near 16 on any machine.
-		expect(growth(withQuadraticCost, (size) => '['.repeat(size), 10_000)).toBeGreaterThan(7);
-	}, 60_000);
+	// Steps are the work `linkTargets` actually does: every invocation of a markdown-it inline rule (in the inline
+	// tokenizer and in the silent scans `skipToken` makes while looking for a link label), every `skipToken` call
+	// (that scan's inner loop, where rescanning the rest of the paragraph for each `[` would be quadratic), and
+	// every `attrGet` the token walk in `linkTargets` makes (it calls `attrGet('href')`, and `attrGet('src')` when
+	// that is absent, for each token it visits). Counting output tokens alone cannot see that work:
+	// `'['.repeat(n)` parses to a constant 4 tokens however much scanning precedes it, so the unbalanced case is
+	// kept and must show its step count scaling, not its token count. The sizes are small (hundreds of characters,
+	// at most tens of thousands of steps) so this runs in milliseconds with no wall-clock timing: a linear scan
+	// takes about 4 times the steps for 4 times the input, a quadratic one about 16 times.
+	it('takes a linear number of inline-rule and walker steps: 4 times the input takes about 4 times the steps (deterministic, no wall clock)', () => {
+		// The ruler's name for each rule function; three functions are named after what they tokenize, not the rule.
+		const ruleNames: Record<string, string> = {
+			backtick: 'backticks',
+			strikethrough_tokenize: 'strikethrough',
+			emphasis_tokenize: 'emphasis',
+		};
+		const originals = markdown.inline.ruler.getRules('').map((fn) => ({ name: ruleNames[fn.name] ?? fn.name, fn }));
+		// Every token shares this prototype, and the parser itself never calls `attrGet` while parsing.
+		const tokenPrototype = Object.getPrototypeOf(markdown.parse('x', {})[0]!) as {
+			attrGet(name: string): string | null;
+		};
+		const countSteps = (input: string): { targets: string[]; steps: number } => {
+			let steps = 0;
+			const attrGet = vi.spyOn(tokenPrototype, 'attrGet');
+			const skipToken = markdown.inline.skipToken.bind(markdown.inline);
+			try {
+				for (const { name, fn } of originals) {
+					markdown.inline.ruler.at(name, (state, silent) => {
+						steps += 1;
+						return fn(state, silent);
+					});
+				}
+				markdown.inline.skipToken = (state) => {
+					steps += 1;
+					skipToken(state);
+				};
+				const targets = linkTargets(input);
+				return { targets, steps: steps + attrGet.mock.calls.length };
+			} finally {
+				attrGet.mockRestore();
+				markdown.inline.skipToken = skipToken;
+				for (const { name, fn } of originals) markdown.inline.ruler.at(name, fn);
+			}
+		};
+		for (const { input, small, large, expected } of [
+			{
+				input: (n: number) => '[a](b.md) and text\n\n'.repeat(n),
+				small: 50,
+				large: 200,
+				expected: (n: number) => Array.from({ length: n }, () => 'b.md'),
+			},
+			{ input: (n: number) => '['.repeat(n), small: 100, large: 400, expected: () => [] as string[] },
+		]) {
+			const atSmall = countSteps(input(small));
+			const atLarge = countSteps(input(large));
+			expect(atSmall.targets).toEqual(expected(small));
+			expect(atLarge.targets).toEqual(expected(large));
+			// Not a constant: even the small input already takes hundreds of steps (thousands for the brackets).
+			expect(atSmall.steps).toBeGreaterThan(100);
+			const ratio = atLarge.steps / atSmall.steps;
+			expect(ratio).toBeGreaterThan(3);
+			expect(ratio).toBeLessThan(6);
+		}
+	});
 });
 
 describe('headingAnchors', () => {

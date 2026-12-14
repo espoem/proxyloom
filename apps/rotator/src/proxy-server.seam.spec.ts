@@ -131,36 +131,54 @@ describe('Rotator forward proxy seam', () => {
 			() => otherTarget.close(),
 		);
 
+		let nowMs = 1_000_000;
+		const fakeClock = { now: () => nowMs };
+		const sleeps: number[] = [];
+		let releaseSleep: (() => void) | undefined;
+		let notifySleeping: (() => void) | undefined;
+		const sleeping = new Promise<void>((resolve) => {
+			notifySleeping = resolve;
+		});
+		const fakeSleep = async (ms: number): Promise<void> => {
+			sleeps.push(ms);
+			notifySleeping?.();
+			await new Promise<void>((resolve) => {
+				releaseSleep = resolve;
+			});
+			nowMs += ms;
+		};
+
 		const { client } = await startRotator({
 			host: '127.0.0.1',
 			port: 0,
 			upstreams: [u1.url],
 			defaultRate: { rate: 100, periodMs: 1_000, burst: 10 },
 			backoff: { baseDelayMs: 50, maxDelayMs: 5_000, maxAttempts: 2 },
+			clock: fakeClock,
+			sleep: fakeSleep,
 		});
 
-		const primaryStart = Date.now();
 		const primaryPromise = request(`${primaryTarget.url}/limited`, { dispatcher: client });
 
-		// Wait briefly so the first 429 has triggered the per-host pause on primaryTarget.
-		await new Promise((resolve) => setTimeout(resolve, 150));
+		// Wait deterministically until the first 429 has triggered the per-host pause on primaryTarget.
+		await sleeping;
+		expect(sleeps).toEqual([1_000]);
 
-		// Requests to a different host are NOT paused.
-		const otherStart = Date.now();
+		// Requests to a different host are NOT paused while primaryTarget is waiting.
 		// The rate budget is per host across ports, so a different host name is needed for the unpaused request.
 		const otherRes = await request(`http://localhost:${otherTarget.port}/fast`, { dispatcher: client });
-		const otherElapsed = Date.now() - otherStart;
 		expect(otherRes.statusCode).toBe(200);
 		expect(await otherRes.body.text()).toBe('other-ok');
-		expect(otherElapsed).toBeLessThan(500);
+		expect(sleeps).toEqual([1_000]);
+
+		// Release the virtual Retry-After: 1 sleep so the retry completes immediately.
+		releaseSleep?.();
 
 		const primaryRes = await primaryPromise;
-		const primaryElapsed = Date.now() - primaryStart;
 		expect(primaryRes.statusCode).toBe(200);
 		expect(await primaryRes.body.text()).toBe('recovered');
 		expect(primaryHits).toBe(2);
-		// Honoured Retry-After: 1 (~1000ms, allowing 50ms clock tolerance).
-		expect(primaryElapsed).toBeGreaterThanOrEqual(950);
+		expect(nowMs).toBeGreaterThanOrEqual(1_001_000);
 	});
 
 	it('takes a failing upstream out of rotation via circuit breaker and probes it after cooldown', async () => {

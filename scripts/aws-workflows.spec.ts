@@ -45,6 +45,13 @@ describe('the AWS workflows', () => {
 		expect(deploy).toContain('^[1-4]$');
 	});
 
+	it('offers 512, 1024 or 2048 MB for the accuracy evaluator, defaulting to 1024, and validates the input', () => {
+		expect(deploy).toContain('options: ["512", "1024", "2048"]');
+		expect(deploy).toContain('default: "1024"');
+		expect(deploy).toContain("EVALUATOR_MEMORY_MB: ${{ inputs.evaluator_memory_mb || '1024' }}");
+		expect(deploy).toContain('^(512|1024|2048)$');
+	});
+
 	it('pushes the Actor in a job of its own that waits for the deploy job, so after the production approval', () => {
 		expect(job('apify-push')).toContain('needs: deploy');
 		expect(job('apify-run')).toContain('needs: [deploy, apify-push]');
