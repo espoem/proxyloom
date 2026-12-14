@@ -44,6 +44,7 @@
 		"registry": "https://npm.pkg.github.com"
 	},
 	"scripts": {
+		"generate": "node scripts/generate.mjs",
 		"lint": "oxlint --deny-warnings src",
 		"package-check": "publint --strict && attw --pack --profile esm-only"
 	},
@@ -59,6 +60,42 @@
 			"scope:contracts"
 		],
 		"targets": {
+			"generate": {
+				"cache": true,
+				"inputs": [
+					"{workspaceRoot}/packages/contracts/schema/*.json",
+					"{projectRoot}/scripts/generate.mjs",
+					"{projectRoot}/package.json"
+				],
+				"outputs": [
+					"{projectRoot}/schema",
+					"{projectRoot}/src/*.v1.ts",
+					"{projectRoot}/src/schemas.ts"
+				]
+			},
+			"build": {
+				"dependsOn": [
+					"generate",
+					"^build"
+				]
+			},
+			"lint": {
+				"dependsOn": [
+					"generate"
+				]
+			},
+			"typecheck": {
+				"dependsOn": [
+					"generate",
+					"^build"
+				]
+			},
+			"test": {
+				"dependsOn": [
+					"generate",
+					"^build"
+				]
+			},
 			"package-check": {
 				"dependsOn": [
 					"build"

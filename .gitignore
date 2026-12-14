@@ -24,3 +24,7 @@ test-output/
 cdk.out/
 iam-documents/
 .build/
+# Generated TypeScript contract artifacts (built from packages/contracts/schema/*.json by contracts-ts:generate).
+packages/contracts/ts/schema/
+packages/contracts/ts/src/schemas.ts
+packages/contracts/ts/src/*.v1.ts

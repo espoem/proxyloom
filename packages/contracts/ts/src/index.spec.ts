@@ -53,13 +53,18 @@ describe('@espoem/proxyloom-contracts', () => {
 		expect(() => crawlFinishedDataschema('v0.2.0')).toThrow(RangeError);
 	});
 
-	it('exports draft 2020-12 JSON Schemas matching the packaged schema files', () => {
+	it('exports draft 2020-12 JSON Schemas matching the packaged and canonical schema files', () => {
 		const packaged = JSON.parse(
 			readFileSync(new URL('../schema/provider.upserted.v1.json', import.meta.url), 'utf8'),
 		) as Record<string, unknown>;
 
 		expect(providerUpsertedV1Schema['$schema']).toBe('https://json-schema.org/draft/2020-12/schema');
 		expect(providerUpsertedV1Schema).toEqual(packaged);
+		for (const stem of Object.keys(schemas)) {
+			const canonical = readFileSync(new URL(`../../schema/${stem}.json`, import.meta.url), 'utf8');
+			const tsCopy = readFileSync(new URL(`../schema/${stem}.json`, import.meta.url), 'utf8');
+			expect(tsCopy).toBe(canonical);
+		}
 		expect(schemas['provider.record.v1']).toBe(providerRecordV1Schema);
 		expect(schemas['provider.upserted.data.v1']).toBe(providerUpsertedDataV1Schema);
 		expect(schemas['provider.upserted.v1']).toBe(providerUpsertedV1Schema);
