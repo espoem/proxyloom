@@ -1,7 +1,6 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import MarkdownIt from 'markdown-it';
 import { describe, expect, it, vi } from 'vitest';
 import {
 	brokenLinks,
@@ -11,6 +10,7 @@ import {
 	buildIndex,
 	isRelativePath,
 	linkTargets,
+	markdown,
 	markdownFiles,
 } from './doc-links.ts';
 
@@ -26,33 +26,68 @@ describe('linkTargets', () => {
 		expect(linkTargets('`[a](missing.md)`\n\n```\n[b](missing.md)\n```')).toEqual([]);
 	});
 
-	it('visits a linear number of tokens on unbalanced brackets (deterministic, no wall clock)', () => {
-		const parse = vi.spyOn(MarkdownIt.prototype, 'parse');
-		const countTokens = (input: string): number => {
-			const calls = parse.mock.calls.length;
-			expect(linkTargets(input)).toEqual([]);
-			expect(parse.mock.calls.length).toBe(calls + 1);
-			interface TokenNode {
-				readonly children?: readonly TokenNode[] | null;
-			}
-			const tokens = (parse.mock.results.at(-1)?.value ?? []) as readonly TokenNode[];
-			const visit = (list: readonly TokenNode[]): number =>
-				list.reduce((total, token) => total + 1 + visit(token.children ?? []), 0);
-			return visit(tokens);
+	// Steps are the work `linkTargets` actually does: every invocation of a markdown-it inline rule (in the inline
+	// tokenizer and in the silent scans `skipToken` makes while looking for a link label), every `skipToken` call
+	// (that scan's inner loop, where rescanning the rest of the paragraph for each `[` would be quadratic), and
+	// every `attrGet` the token walk in `linkTargets` makes (it calls `attrGet('href')`, and `attrGet('src')` when
+	// that is absent, for each token it visits). Counting output tokens alone cannot see that work:
+	// `'['.repeat(n)` parses to a constant 4 tokens however much scanning precedes it, so the unbalanced case is
+	// kept and must show its step count scaling, not its token count. The sizes are small (hundreds of characters,
+	// at most tens of thousands of steps) so this runs in milliseconds with no wall-clock timing: a linear scan
+	// takes about 4 times the steps for 4 times the input, a quadratic one about 16 times.
+	it('takes a linear number of inline-rule and walker steps: 4 times the input takes about 4 times the steps (deterministic, no wall clock)', () => {
+		// The ruler's name for each rule function; three functions are named after what they tokenize, not the rule.
+		const ruleNames: Record<string, string> = {
+			backtick: 'backticks',
+			strikethrough_tokenize: 'strikethrough',
+			emphasis_tokenize: 'emphasis',
 		};
-		try {
-			for (const [small, large] of [
-				['['.repeat(2_000), '['.repeat(8_000)],
-				['[a](b '.repeat(500), '[a](b '.repeat(2_000)],
-			] as const) {
-				const smallTokens = countTokens(small);
-				const largeTokens = countTokens(large);
-				expect(smallTokens).toBeLessThanOrEqual(4 * small.length);
-				expect(largeTokens).toBeLessThanOrEqual(4 * large.length);
-				expect(largeTokens / smallTokens).toBeLessThanOrEqual(4.5);
+		const originals = markdown.inline.ruler.getRules('').map((fn) => ({ name: ruleNames[fn.name] ?? fn.name, fn }));
+		// Every token shares this prototype, and the parser itself never calls `attrGet` while parsing.
+		const tokenPrototype = Object.getPrototypeOf(markdown.parse('x', {})[0]!) as {
+			attrGet(name: string): string | null;
+		};
+		const countSteps = (input: string): { targets: string[]; steps: number } => {
+			let steps = 0;
+			const attrGet = vi.spyOn(tokenPrototype, 'attrGet');
+			const skipToken = markdown.inline.skipToken.bind(markdown.inline);
+			try {
+				for (const { name, fn } of originals) {
+					markdown.inline.ruler.at(name, (state, silent) => {
+						steps += 1;
+						return fn(state, silent);
+					});
+				}
+				markdown.inline.skipToken = (state) => {
+					steps += 1;
+					skipToken(state);
+				};
+				const targets = linkTargets(input);
+				return { targets, steps: steps + attrGet.mock.calls.length };
+			} finally {
+				attrGet.mockRestore();
+				markdown.inline.skipToken = skipToken;
+				for (const { name, fn } of originals) markdown.inline.ruler.at(name, fn);
 			}
-		} finally {
-			parse.mockRestore();
+		};
+		for (const { input, small, large, expected } of [
+			{
+				input: (n: number) => '[a](b.md) and text\n\n'.repeat(n),
+				small: 50,
+				large: 200,
+				expected: (n: number) => Array.from({ length: n }, () => 'b.md'),
+			},
+			{ input: (n: number) => '['.repeat(n), small: 100, large: 400, expected: () => [] as string[] },
+		]) {
+			const atSmall = countSteps(input(small));
+			const atLarge = countSteps(input(large));
+			expect(atSmall.targets).toEqual(expected(small));
+			expect(atLarge.targets).toEqual(expected(large));
+			// Not a constant: even the small input already takes hundreds of steps (thousands for the brackets).
+			expect(atSmall.steps).toBeGreaterThan(100);
+			const ratio = atLarge.steps / atSmall.steps;
+			expect(ratio).toBeGreaterThan(3);
+			expect(ratio).toBeLessThan(6);
 		}
 	});
 });
