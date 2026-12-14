@@ -15,6 +15,11 @@ on:
         type: choice
         options: ["1", "2", "3", "4"]
         default: "1"
+      evaluator_memory_mb:
+        description: "Memory in MB for the accuracy evaluator Lambda (1024 MB is the floor for a real official file; 512 MB fits only the 20-record demo)"
+        type: choice
+        options: ["512", "1024", "2048"]
+        default: "1024"
 
 permissions: {}
 
@@ -34,9 +39,8 @@ env:
   STACK: proxyloom-demo
   # Optional: a teleward event bus that gets a copy of provider.upserted (docs/adr/0009). Empty: nothing is forwarded.
   FORWARD_BUS_ARN: ${{ vars.TELEWARD_EVENT_BUS_ARN }}
-  # This account refuses Lambda memory above 512 MB until AWS raises the limit (first deploy, 2026-12-10). The demo crawl
-  # of 20 records fits; a real-sized official file needs 1024 (ADR 7). Drop the override once the limit is raised.
-  EVALUATOR_MEMORY_MB: "512"
+  # Default to 1024 MB (the floor a real official file needs, ADR 7); override via workflow_dispatch input if needed.
+  EVALUATOR_MEMORY_MB: ${{ inputs.evaluator_memory_mb || '1024' }}
 
 jobs:
   armed:
@@ -142,12 +146,16 @@ jobs:
       packages: read # fetch @espoem packages
       id-token: write # the OIDC token the role is assumed with
     steps:
-      - name: Validate ttl_hours
+      - name: Validate workflow inputs
         env:
           TTL_HOURS: ${{ inputs.ttl_hours }}
         run: |
           if [[ ! "${TTL_HOURS}" =~ ^[1-4]$ ]]; then
             echo "ttl_hours must be 1, 2, 3 or 4, got '${TTL_HOURS}'" >&2
+            exit 1
+          fi
+          if [[ ! "${EVALUATOR_MEMORY_MB}" =~ ^(512|1024|2048)$ ]]; then
+            echo "evaluator_memory_mb must be 512, 1024 or 2048, got '${EVALUATOR_MEMORY_MB}'" >&2
             exit 1
           fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
