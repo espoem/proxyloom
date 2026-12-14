@@ -55,6 +55,9 @@
 			"cache": true,
 			"inputs": ["default", "{workspaceRoot}/.oxlintrc.json"]
 		},
+		"typecheck": {
+			"dependsOn": ["^build"]
+		},
 		"build": {
 			"dependsOn": ["^build"]
 		},
