@@ -26,6 +26,13 @@
 			matchPackageNames: ['apify', 'crawlee', '@crawlee/**'],
 			groupName: 'crawlee and apify',
 		},
+		// cross-spawn@<7.1.1 is overridden in pnpm-workspace.yaml for v7 security fixes; v8 is ESM-only
+		// with named exports and breaks CJS transitive consumers.
+		{
+			matchManagers: ['npm'],
+			matchPackageNames: ['cross-spawn'],
+			allowedVersions: '<8.0.0',
+		},
 	],
 	customManagers: [
 		{
@@ -36,13 +43,6 @@
 			depNameTemplate: 'aquasecurity/trivy',
 			datasourceTemplate: 'github-releases',
 			extractVersionTemplate: '^v(?<version>.+)$',
-		},
-	],
-	hostRules: [
-		{
-			matchHost: 'npm.pkg.github.com',
-			hostType: 'npm',
-			token: '{{ secrets.GITHUB_PACKAGES_TOKEN }}',
 		},
 	],
 }
