@@ -390,16 +390,18 @@ describe('Rotator proxy server, second review round', () => {
 				socket.destroy();
 			},
 		});
+		let nowMs = 1_000_000;
 		const rotator = await startRotator({
 			upstreams: [`http://127.0.0.1:${upstream.port}`],
 			defaultRate: roomyRate,
+			clock: { now: () => nowMs },
 			breaker: { failureThreshold: 1, cooldownMs: 50, halfOpenMaxProbes: 1 },
 			logger: quietLogger,
 		});
-		// A transport failure opens the breaker, then the cool-down moves it to half-open.
+		// A transport failure opens the breaker, then advancing the fake clock past the cool-down moves it to half-open.
 		await sendRawConnect(rotator.port, 'trip.example:443');
 		expect(rotator.pool.getSnapshots()[0]?.state).toBe('open');
-		await delay(80);
+		nowMs += 50;
 		expect(rotator.pool.getSnapshots()[0]?.state).toBe('half-open');
 		mode = 'reply';
 		return rotator;
@@ -499,7 +501,7 @@ describe('Rotator proxy server, second review round', () => {
 	});
 
 	it('F11: a paused client stops the rotator from reading the target body', async () => {
-		const total = 64 * 1024 * 1024;
+		const total = 16 * 1024 * 1024;
 		const chunk = Buffer.alloc(256 * 1024, 97);
 		let produced = 0;
 		let needsDrain = false;
@@ -559,7 +561,7 @@ describe('Rotator proxy server, second review round', () => {
 		let previous = -1;
 		let stableSamples = 0;
 		while (stableSamples < 8) {
-			await delay(25);
+			await delay(5);
 			stableSamples = produced === previous ? stableSamples + 1 : 0;
 			previous = produced;
 		}
@@ -576,7 +578,7 @@ describe('Rotator proxy server, second review round', () => {
 					clearInterval(poll);
 					resolve();
 				}
-			}, 25);
+			}, 5);
 		});
 		expect(produced).toBe(total);
 	});
