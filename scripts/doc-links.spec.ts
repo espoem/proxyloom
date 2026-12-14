@@ -1,7 +1,8 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import MarkdownIt from 'markdown-it';
+import { describe, expect, it, vi } from 'vitest';
 import {
 	brokenLinks,
 	gitFiles,
@@ -15,36 +16,6 @@ import {
 
 const root = resolve(import.meta.dirname, '..');
 
-/** The time of one run of `scan` on `input`. */
-const timed = (scan: (input: string) => void, input: string) => {
-	const started = performance.now();
-	scan(input);
-	return performance.now() - started;
-};
-/**
- * How much longer `scan` takes for 4 times the input: about 4 when linear, about 16 when quadratic. The two sizes run
- * in turn and each keeps its fastest of nine runs, so load from parallel test workers slows both alike instead of
- * landing on one of them.
- */
-const growth = (scan: (input: string) => void, make: (size: number) => string, small = 25_000) => {
-	const smallInput = make(small);
-	const largeInput = make(small * 4);
-	let fastestSmall = Infinity;
-	let fastestLarge = Infinity;
-	for (let run = 0; run < 9; run += 1) {
-		fastestSmall = Math.min(fastestSmall, timed(scan, smallInput));
-		fastestLarge = Math.min(fastestLarge, timed(scan, largeInput));
-	}
-	return fastestLarge / fastestSmall;
-};
-/** `linkTargets` plus a moderate quadratic cost: one pass over half the input for each character. */
-function withQuadraticCost(input: string): void {
-	linkTargets(input);
-	let sink = 0;
-	for (let i = 0; i < input.length; i += 1) for (let j = 0; j < input.length / 2; j += 1) sink += j;
-	if (sink < 0) throw new Error('unreachable');
-}
-
 describe('linkTargets', () => {
 	it('finds inline links, images, reference definitions and autolinks', () => {
 		const text = ['[a](docs/a.md) ![i](img/x.png)', '', '[ref]: docs/ref.md', '', '<https://example.com/x>'].join('\n');
@@ -55,18 +26,35 @@ describe('linkTargets', () => {
 		expect(linkTargets('`[a](missing.md)`\n\n```\n[b](missing.md)\n```')).toEqual([]);
 	});
 
-	it('costs linear time: 4 times the unbalanced brackets take well under 16 times as long', () => {
-		// No wall-clock bound: only the growth. Linear is about 4 and the limit is 7, so a scan that gains a quadratic
-		// part (see the next test) fails it.
-		expect(growth(linkTargets, (size) => '['.repeat(size))).toBeLessThan(7);
-		expect(growth(linkTargets, (size) => '[a](b '.repeat(size / 6))).toBeLessThan(7);
-	}, 60_000);
-
-	it('would notice a quadratic slowdown: the same check fails for a scan that has one', () => {
-		// The quadratic part is what the check can see once it costs about as much as the parse itself; here it costs
-		// several times more (a smaller input and a heavy pass), so the ratio is near 16 on any machine.
-		expect(growth(withQuadraticCost, (size) => '['.repeat(size), 10_000)).toBeGreaterThan(7);
-	}, 60_000);
+	it('visits a linear number of tokens on unbalanced brackets (deterministic, no wall clock)', () => {
+		const parse = vi.spyOn(MarkdownIt.prototype, 'parse');
+		const countTokens = (input: string): number => {
+			const calls = parse.mock.calls.length;
+			expect(linkTargets(input)).toEqual([]);
+			expect(parse.mock.calls.length).toBe(calls + 1);
+			interface TokenNode {
+				readonly children?: readonly TokenNode[] | null;
+			}
+			const tokens = (parse.mock.results.at(-1)?.value ?? []) as readonly TokenNode[];
+			const visit = (list: readonly TokenNode[]): number =>
+				list.reduce((total, token) => total + 1 + visit(token.children ?? []), 0);
+			return visit(tokens);
+		};
+		try {
+			for (const [small, large] of [
+				['['.repeat(2_000), '['.repeat(8_000)],
+				['[a](b '.repeat(500), '[a](b '.repeat(2_000)],
+			] as const) {
+				const smallTokens = countTokens(small);
+				const largeTokens = countTokens(large);
+				expect(smallTokens).toBeLessThanOrEqual(4 * small.length);
+				expect(largeTokens).toBeLessThanOrEqual(4 * large.length);
+				expect(largeTokens / smallTokens).toBeLessThanOrEqual(4.5);
+			}
+		} finally {
+			parse.mockRestore();
+		}
+	});
 });
 
 describe('headingAnchors', () => {

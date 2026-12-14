@@ -34,7 +34,7 @@ tracer = tracer_provider.get_tracer("proxyloom.normalizer")
 EVENTS_READ_TIMEOUT_SECONDS = 5
 
 
-def bounded_config(read_timeout_seconds: int) -> Config:
+def bounded_config(read_timeout_seconds: float) -> Config:
 	"""A client that gives control back in a bounded time, so SIGTERM is honoured within the grace period.
 
 	`total_max_attempts: 1` is one call and no retry: a message that fails is redelivered by the queue, not retried
