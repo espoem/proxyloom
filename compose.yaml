@@ -6,7 +6,7 @@
 services:
   tinyproxy-1:
     # docker.io/kalaksi/tinyproxy:1.7 (tinyproxy 1.11.3)
-    image: docker.io/kalaksi/tinyproxy@sha256:722837f29ee6b9f27405b2c10c14f38e84a9f1e1b2ce833b32cebc019329fc4f
+    image: docker.io/kalaksi/tinyproxy@sha256:8761b244f99e9eff01b285d8229b100b2359fa4820585f3132a2ff5bc1ec375c
     environment:
       PORT: "8888"
       LOG_LEVEL: Info
@@ -20,7 +20,7 @@ services:
       start_period: 2s
 
   tinyproxy-2:
-    image: docker.io/kalaksi/tinyproxy@sha256:722837f29ee6b9f27405b2c10c14f38e84a9f1e1b2ce833b32cebc019329fc4f
+    image: docker.io/kalaksi/tinyproxy@sha256:8761b244f99e9eff01b285d8229b100b2359fa4820585f3132a2ff5bc1ec375c
     environment:
       PORT: "8888"
       LOG_LEVEL: Info
