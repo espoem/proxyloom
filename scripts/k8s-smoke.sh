@@ -48,16 +48,22 @@ kind create cluster --name "$cluster" --image "$node_image" --kubeconfig "$KUBEC
 context="kind-${cluster}"
 kubectl="kubectl --kubeconfig ${KUBECONFIG} --context ${context}"
 
-for image in "${images[@]}"; do
-	if [[ ${KIND_EXPERIMENTAL_PROVIDER:-} == podman ]]; then
+if [[ ${KIND_EXPERIMENTAL_PROVIDER:-} == podman ]]; then
+	for image in "${images[@]}"; do
 		# Podman names a local build localhost/<name>; the chart asks for <name>, which containerd resolves to docker.io/library/<name>.
 		podman tag "localhost/proxyloom-${image}:local" "docker.io/library/proxyloom-${image}:local"
 		podman save --format docker-archive -o "${work}/${image}.tar" "docker.io/library/proxyloom-${image}:local"
 		kind load image-archive "${work}/${image}.tar" --name "$cluster"
-	else
-		kind load docker-image "proxyloom-${image}:local" --name "$cluster"
-	fi
-done
+	done
+else
+	kind load docker-image \
+		proxyloom-ingest:local \
+		proxyloom-normalizer:local \
+		proxyloom-rotator:local \
+		proxyloom-actor:local \
+		proxyloom-fixture:local \
+		--name "$cluster"
+fi
 
 helm install proxyloom "$chart" --kubeconfig "$KUBECONFIG" --kube-context "$context" --namespace "$namespace" --create-namespace \
 	--values "${chart}/values.yaml" --values "${chart}/values-local.yaml" --values "${chart}/values-smoke.yaml" \
@@ -70,7 +76,7 @@ done
 # so they match the same policies as the real client; the intruder carries a label outside the matrix. The image is the
 # Valkey one the chart already pins by digest (BusyBox nc, and it is in the cluster already).
 probe_image=$($kubectl -n "$namespace" get deployment/valkey -o jsonpath='{.spec.template.spec.containers[0].image}')
-probe() {
+create_probe() {
 	local component=$1 allow=$2 deny=$3
 	local name="probe-${component}"
 	# The script is for the pod's shell, so its $variables must stay unexpanded here.
@@ -84,7 +90,7 @@ probe() {
 			probe_target() {
 				# A lookup can fail transiently while CoreDNS is busy: retry it before calling the name unresolvable.
 				for attempt in 1 2 3 4 5; do
-					out=$(nc -z -w 3 "${1%:*}" "${1#*:}" 2>&1) && return 0
+					out=$(nc -z -w 1 "${1%:*}" "${1#*:}" 2>&1) && return 0
 					case "$out" in *"bad address"*) sleep 2 ;; *) return 1 ;; esac
 				done
 				return 2
@@ -92,31 +98,61 @@ probe() {
 			# A new pod can start before the CNI has programmed its policies: wait for the first allowed target.
 			first=${ALLOW%% *}
 			for _ in $(seq 1 20); do probe_target "$first" && break; sleep 1; done
+			# Probe every ALLOW and DENY target in parallel so denied targets time out concurrently (~1 s instead of N s).
+			probe_dir=$(mktemp -d)
+			pids=""
+			idx=0
 			for target in $ALLOW; do
-				probe_target "$target" && echo "ok: allowed ${target}" || { echo "FAIL: ${target} should be reachable"; fail=1; }
+				idx=$((idx + 1))
+				out_file="${probe_dir}/a-${idx}.log"
+				(
+					probe_target "$target" && echo "ok: allowed ${target}" || { echo "FAIL: ${target} should be reachable"; exit 1; }
+				) >"$out_file" 2>&1 &
+				pids="$pids $!"
 			done
 			for target in $DENY; do
-				probe_target "$target"
-				case $? in
-					0) echo "FAIL: ${target} should be denied"; fail=1 ;;
-					2) echo "FAIL: ${target} does not resolve, so a failed connect proves nothing"; fail=1 ;;
-					*) echo "ok: denied ${target}" ;;
-				esac
+				idx=$((idx + 1))
+				out_file="${probe_dir}/d-${idx}.log"
+				(
+					probe_target "$target"
+					case $? in
+						0) echo "FAIL: ${target} should be denied"; exit 1 ;;
+						2) echo "FAIL: ${target} does not resolve, so a failed connect proves nothing"; exit 1 ;;
+						*) echo "ok: denied ${target}" ;;
+					esac
+				) >"$out_file" 2>&1 &
+				pids="$pids $!"
 			done
+			for pid in $pids; do
+				wait "$pid" || fail=1
+			done
+			for f in "$probe_dir"/*.log; do
+				[ -f "$f" ] && cat "$f"
+			done
+			rm -rf "$probe_dir"
 			exit $fail
 		'
+}
+# Launch all three probe pods before waiting on any of them, so they run in parallel.
+# The intruder's positive control is DNS: egress to kube-dns is the one flow every pod is given.
+create_probe intruder "kube-dns.kube-system.svc.cluster.local:53" "ingest:8080 rotator:8080 floci:4566 postgres:5432 valkey:6379 tinyproxy:8888 fixture:8080"
+create_probe actor "ingest:8080 tinyproxy:8888" "floci:4566 postgres:5432 valkey:6379 rotator:8080"
+create_probe normalizer "floci:4566 postgres:5432" "ingest:8080 valkey:6379 tinyproxy:8888 fixture:8080"
+probe_failed=0
+for component in intruder actor normalizer; do
+	name="probe-${component}"
 	if ! $kubectl -n "$namespace" wait --for=jsonpath='{.status.phase}'=Succeeded "pod/${name}" --timeout=180s; then
 		$kubectl -n "$namespace" logs "$name" >&2 || true
 		echo "FAIL: the ${component} probe saw a flow the matrix does not allow (or forbids)" >&2
-		exit 1
+		probe_failed=1
+	else
+		$kubectl -n "$namespace" logs "$name"
 	fi
-	$kubectl -n "$namespace" logs "$name"
-	$kubectl -n "$namespace" delete pod "$name" --wait=false >/dev/null
-}
-# The intruder's positive control is DNS: egress to kube-dns is the one flow every pod is given.
-probe intruder "kube-dns.kube-system.svc.cluster.local:53" "ingest:8080 rotator:8080 floci:4566 postgres:5432 valkey:6379 tinyproxy:8888 fixture:8080"
-probe actor "ingest:8080 tinyproxy:8888" "floci:4566 postgres:5432 valkey:6379 rotator:8080"
-probe normalizer "floci:4566 postgres:5432" "ingest:8080 valkey:6379 tinyproxy:8888 fixture:8080"
+	$kubectl -n "$namespace" delete pod "$name" --wait=false >/dev/null || true
+done
+if [[ $probe_failed -ne 0 ]]; then
+	exit 1
+fi
 echo "ok: NetworkPolicy default-deny is enforced and the matrix pairs connect"
 
 # The standalone rotator forwards to the fixture site through tinyproxy, limited per host through Valkey.
