@@ -7,12 +7,20 @@ import { execFileSync } from 'node:child_process';
 import {
 	boundaryArn,
 	boundaryPolicy,
+	cdkRoleArn,
+	CDK_QUALIFIER,
+	DEPLOY_ROLE_NAME,
 	deployPolicy,
 	executionPolicies,
+	OTHER_QUALIFIER,
+	roleArn,
+	serviceArn,
+	TEARDOWN_ROLE_NAME,
 	teardownPolicy,
+	TOOLKIT_STACK_NAME,
 	type PolicyDocument,
 } from './aws-oidc-policy.ts';
-import { REGION } from './proxyloom-names.ts';
+import { PROVIDER_UPSERTED_TYPE, REGION } from './proxyloom-names.ts';
 
 type Outcome = 'allowed' | 'implicitDeny' | 'explicitDeny';
 type Context = Record<string, string>;
@@ -27,11 +35,11 @@ export interface Case {
 }
 
 export const cases = (account: string): Case[] => {
-	const role = (name: string) => `arn:aws:iam::${account}:role/${name}`;
+	const role = (name: string) => roleArn(account, name);
 	const boundary = { 'iam:PermissionsBoundary': boundaryArn(account) };
 	const region = { 'aws:RequestedRegion': REGION };
-	const cdk = (kind: string, qualifier = 'pxloom') => role(`cdk-${qualifier}-${kind}-role-${account}-${REGION}`);
-	const arn = (service: string, resource: string) => `arn:aws:${service}:${REGION}:${account}:${resource}`;
+	const cdk = (kind: string, qualifier: string = CDK_QUALIFIER) => cdkRoleArn(account, kind, qualifier);
+	const arn = (service: string, resource: string) => serviceArn(service, account, resource);
 	const tagged = (project: string) => ({ ...region, 'aws:ResourceTag/project': project });
 	const other = { ...region, 'iam:PermissionsBoundary': `arn:aws:iam::${account}:policy/other` };
 	return [
@@ -144,7 +152,7 @@ export const cases = (account: string): Case[] => {
 			name: 'tag the teardown role',
 			policy: 'execution',
 			action: 'iam:TagRole',
-			resource: role('proxyloom-github-teardown'),
+			resource: role(TEARDOWN_ROLE_NAME),
 			context: region,
 			expect: 'explicitDeny',
 		},
@@ -192,7 +200,7 @@ export const cases = (account: string): Case[] => {
 			name: 'write a policy on a teleward CDK bootstrap role',
 			policy: 'execution',
 			action: 'iam:PutRolePolicy',
-			resource: cdk('cfn-exec', 'tlward'),
+			resource: cdk('cfn-exec', OTHER_QUALIFIER),
 			context: { ...region, ...boundary },
 			expect: 'explicitDeny',
 		},
@@ -200,7 +208,7 @@ export const cases = (account: string): Case[] => {
 			name: 'create the deploy role again',
 			policy: 'execution',
 			action: 'iam:CreateRole',
-			resource: role('proxyloom-github-deploy'),
+			resource: role(DEPLOY_ROLE_NAME),
 			context: { ...region, ...boundary },
 			expect: 'explicitDeny',
 		},
@@ -208,7 +216,7 @@ export const cases = (account: string): Case[] => {
 			name: 'rewrite the trust of the teardown role',
 			policy: 'execution',
 			action: 'iam:UpdateAssumeRolePolicy',
-			resource: role('proxyloom-github-teardown'),
+			resource: role(TEARDOWN_ROLE_NAME),
 			context: { ...region, ...boundary },
 			expect: 'explicitDeny',
 		},
@@ -268,7 +276,7 @@ export const cases = (account: string): Case[] => {
 			name: 'read the CDK bootstrap version (the template rule CloudFormation checks)',
 			policy: 'execution',
 			action: 'ssm:GetParameters',
-			resource: `arn:aws:ssm:${REGION}:${account}:parameter/cdk-bootstrap/pxloom/version`,
+			resource: arn('ssm', `parameter/cdk-bootstrap/${CDK_QUALIFIER}/version`),
 			context: region,
 			expect: 'allowed',
 		},
@@ -276,7 +284,7 @@ export const cases = (account: string): Case[] => {
 			name: 'read the other project CDK bootstrap version',
 			policy: 'execution',
 			action: 'ssm:GetParameters',
-			resource: `arn:aws:ssm:${REGION}:${account}:parameter/cdk-bootstrap/tlward/version`,
+			resource: arn('ssm', `parameter/cdk-bootstrap/${OTHER_QUALIFIER}/version`),
 			context: region,
 			expect: 'denied',
 		},
@@ -436,7 +444,7 @@ export const cases = (account: string): Case[] => {
 			name: 'read a teleward CDK bootstrap parameter',
 			policy: 'execution',
 			action: 'ssm:GetParameter',
-			resource: arn('ssm', 'parameter/cdk-bootstrap/tlward/version'),
+			resource: arn('ssm', `parameter/cdk-bootstrap/${OTHER_QUALIFIER}/version`),
 			context: region,
 			expect: 'explicitDeny',
 		},
@@ -444,7 +452,7 @@ export const cases = (account: string): Case[] => {
 			name: 'delete an object of the teleward CDK assets bucket',
 			policy: 'execution',
 			action: 's3:DeleteObject',
-			resource: `arn:aws:s3:::cdk-tlward-assets-${account}-${REGION}/x`,
+			resource: `arn:aws:s3:::cdk-${OTHER_QUALIFIER}-assets-${account}-${REGION}/x`,
 			context: region,
 			expect: 'explicitDeny',
 		},
@@ -452,7 +460,7 @@ export const cases = (account: string): Case[] => {
 			name: 'delete a teleward CDK bootstrap repository',
 			policy: 'execution',
 			action: 'ecr:DeleteRepository',
-			resource: arn('ecr', `repository/cdk-tlward-container-assets-${account}-${REGION}`),
+			resource: arn('ecr', `repository/cdk-${OTHER_QUALIFIER}-container-assets-${account}-${REGION}`),
 			context: region,
 			expect: 'explicitDeny',
 		},
@@ -477,7 +485,7 @@ export const cases = (account: string): Case[] => {
 			name: 'a stack role assumes the deploy role',
 			policy: 'boundary',
 			action: 'sts:AssumeRole',
-			resource: role('proxyloom-github-deploy'),
+			resource: role(DEPLOY_ROLE_NAME),
 			context: region,
 			expect: 'denied',
 		},
@@ -485,7 +493,7 @@ export const cases = (account: string): Case[] => {
 			name: 'a stack role passes the teardown role',
 			policy: 'boundary',
 			action: 'iam:PassRole',
-			resource: role('proxyloom-github-teardown'),
+			resource: role(TEARDOWN_ROLE_NAME),
 			context: region,
 			expect: 'explicitDeny',
 		},
@@ -535,7 +543,7 @@ export const cases = (account: string): Case[] => {
 			policy: 'boundary',
 			action: 'events:PutEvents',
 			resource: arn('events', 'event-bus/teleward-demo'),
-			context: { ...region, 'events:detail-type': 'cz.espoem.proxyloom.provider.upserted.v1' },
+			context: { ...region, 'events:detail-type': PROVIDER_UPSERTED_TYPE },
 			expect: 'allowed',
 		},
 		{
@@ -560,7 +568,7 @@ export const cases = (account: string): Case[] => {
 			policy: 'boundary',
 			action: 'events:PutEvents',
 			resource: arn('events', 'event-bus/default'),
-			context: { ...region, 'events:detail-type': 'cz.espoem.proxyloom.provider.upserted.v1' },
+			context: { ...region, 'events:detail-type': PROVIDER_UPSERTED_TYPE },
 			expect: 'denied',
 		},
 		{
@@ -568,7 +576,7 @@ export const cases = (account: string): Case[] => {
 			policy: 'boundary',
 			action: 'events:PutEvents',
 			resource: arn('events', 'event-bus/random-bus'),
-			context: { ...region, 'events:detail-type': 'cz.espoem.proxyloom.provider.upserted.v1' },
+			context: { ...region, 'events:detail-type': PROVIDER_UPSERTED_TYPE },
 			expect: 'denied',
 		},
 		{
@@ -583,8 +591,8 @@ export const cases = (account: string): Case[] => {
 			name: 'a stack role publishes to a teleward bus in another account',
 			policy: 'boundary',
 			action: 'events:PutEvents',
-			resource: 'arn:aws:events:eu-north-1:999999999999:event-bus/teleward-demo',
-			context: { ...region, 'events:detail-type': 'cz.espoem.proxyloom.provider.upserted.v1' },
+			resource: `arn:aws:events:${REGION}:999999999999:event-bus/teleward-demo`,
+			context: { ...region, 'events:detail-type': PROVIDER_UPSERTED_TYPE },
 			expect: 'denied',
 		},
 		{
@@ -705,7 +713,7 @@ export const cases = (account: string): Case[] => {
 			name: 'the deploy role assumes the teleward deploy role',
 			policy: 'deploy',
 			action: 'sts:AssumeRole',
-			resource: cdk('deploy', 'tlward'),
+			resource: cdk('deploy', OTHER_QUALIFIER),
 			context: region,
 			expect: 'explicitDeny',
 		},
@@ -803,7 +811,7 @@ export const cases = (account: string): Case[] => {
 			name: 'the teardown role deletes the CDK toolkit stack',
 			policy: 'teardown',
 			action: 'cloudformation:DeleteStack',
-			resource: arn('cloudformation', 'stack/proxyloom-toolkit/1'),
+			resource: arn('cloudformation', `stack/${TOOLKIT_STACK_NAME}/1`),
 			context: region,
 			expect: 'explicitDeny',
 		},
@@ -811,7 +819,7 @@ export const cases = (account: string): Case[] => {
 			name: 'the teardown role deletes the CDK toolkit bucket',
 			policy: 'teardown',
 			action: 's3:DeleteBucket',
-			resource: `arn:aws:s3:::cdk-pxloom-assets-${account}-eu-north-1`,
+			resource: `arn:aws:s3:::cdk-${CDK_QUALIFIER}-assets-${account}-${REGION}`,
 			context: region,
 			expect: 'explicitDeny',
 		},
@@ -819,7 +827,7 @@ export const cases = (account: string): Case[] => {
 			name: 'the teardown role deletes a CDK toolkit repository',
 			policy: 'teardown',
 			action: 'ecr:DeleteRepository',
-			resource: arn('ecr', `repository/cdk-pxloom-container-assets-${account}-eu-north-1`),
+			resource: arn('ecr', `repository/cdk-${CDK_QUALIFIER}-container-assets-${account}-${REGION}`),
 			context: region,
 			expect: 'explicitDeny',
 		},
@@ -907,7 +915,7 @@ export const cases = (account: string): Case[] => {
 			name: 'the teardown role passes the teleward cfn-exec role',
 			policy: 'teardown',
 			action: 'iam:PassRole',
-			resource: cdk('cfn-exec', 'tlward'),
+			resource: cdk('cfn-exec', OTHER_QUALIFIER),
 			context: { ...region, 'iam:PassedToService': 'cloudformation.amazonaws.com' },
 			expect: 'explicitDeny',
 		},
@@ -917,14 +925,16 @@ export const cases = (account: string): Case[] => {
 /** Condition keys IAM evaluates as lists, so the simulator must pass them as `stringList`. */
 const MULTI_VALUED_KEYS = new Set(['events:detail-type']);
 
-const documents = (account: string): Record<Case['policy'], PolicyDocument[]> => ({
+type PolicyDocuments = Record<Case['policy'], PolicyDocument[]>;
+
+const documents = (account: string): PolicyDocuments => ({
 	execution: executionPolicies(account).map((policy) => policy.document),
 	boundary: [boundaryPolicy(account)],
 	deploy: [deployPolicy(account)],
 	teardown: [teardownPolicy(account)],
 });
 
-function decision(account: string, test: Case): string {
+function decision(docs: PolicyDocuments, test: Case): string {
 	const context = Object.entries(test.context ?? {}).map(
 		([key, value]) =>
 			`ContextKeyName=${key},ContextKeyValues=${value},ContextKeyType=${MULTI_VALUED_KEYS.has(key) ? 'stringList' : 'string'}`,
@@ -935,7 +945,7 @@ function decision(account: string, test: Case): string {
 			'iam',
 			'simulate-custom-policy',
 			'--policy-input-list',
-			...documents(account)[test.policy].map((document) => JSON.stringify(document)),
+			...docs[test.policy].map((document) => JSON.stringify(document)),
 			'--action-names',
 			test.action,
 			'--resource-arns',
@@ -958,9 +968,11 @@ if (import.meta.main) {
 	const account = execFileSync('aws', ['sts', 'get-caller-identity', '--query', 'Account', '--output', 'text'], {
 		encoding: 'utf8',
 	}).trim();
+	// Build every policy document once; rebuilding `executionPolicies` per case would repeat it per simulation.
+	const docs = documents(account);
 	let failed = 0;
 	for (const test of cases(account)) {
-		const actual = decision(account, test);
+		const actual = decision(docs, test);
 		const ok = matches(test.expect, actual);
 		if (!ok) failed++;
 		console.log(`${ok ? 'ok  ' : 'FAIL'} ${actual.padEnd(13)} (${test.expect}) ${test.policy}: ${test.name}`);

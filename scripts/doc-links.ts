@@ -1,4 +1,5 @@
-// A copy of scripts/doc-links.ts of the teleward repository at commit c2f904d (espoem/teleward), unchanged; see ADR 0011.
+// A copy of scripts/doc-links.ts of the teleward repository at commit c2f904d (espoem/teleward), unchanged except the
+// exported parser instance below; see ADR 0011.
 // Checks that every relative Markdown link points at a file or directory the repository holds, and that a `#fragment`
 // names a heading of the target. Offline by design: absolute URLs are never fetched.
 // A path is matched against `git ls-files` (tracked files plus new files that are not ignored), not the file system,
@@ -24,7 +25,11 @@ export interface RepoIndex {
 	directories: ReadonlySet<string>;
 }
 
-const markdown = new MarkdownIt();
+/**
+ * The parser `linkTargets` and `headingAnchors` use. Exported so the complexity test in `doc-links.spec.ts` can
+ * instrument this instance's inline rules — the steps `linkTargets` actually performs — instead of a second parser.
+ */
+export const markdown = new MarkdownIt();
 /** The same parser with raw HTML on, to find the HTML links the other one drops. */
 const markdownWithHtml = new MarkdownIt({ html: true });
 type Tokens = ReturnType<typeof markdown.parse>;

@@ -111,8 +111,16 @@ const regionLock = (): Statement => ({
 const arn = (service: string, account: string, resource: string) =>
 	`arn:aws:${service}:${REGION}:${account}:${resource}`;
 
-const cdkRole = (account: string, kind: string) =>
-	`arn:aws:iam::${account}:role/cdk-${CDK_QUALIFIER}-${kind}-role-${account}-${REGION}`;
+/** A regional service ARN in this account and region (shared with `aws-simulate-policies.ts`). */
+export const serviceArn = arn;
+
+export const roleArn = (account: string, name: string) => `arn:aws:iam::${account}:role/${name}`;
+
+/** A CDK bootstrap role ARN; `qualifier` defaults to this project's (`CDK_QUALIFIER`). */
+export const cdkRoleArn = (account: string, kind: string, qualifier: string = CDK_QUALIFIER) =>
+	`arn:aws:iam::${account}:role/cdk-${qualifier}-${kind}-role-${account}-${REGION}`;
+
+const cdkRole = (account: string, kind: string) => cdkRoleArn(account, kind);
 
 export const boundaryArn = (account: string) => `arn:aws:iam::${account}:policy/${BOUNDARY_POLICY_NAME}`;
 
@@ -121,7 +129,7 @@ const project = { StringEquals: { 'aws:ResourceTag/project': 'proxyloom' } };
 /** The other project that shares this account. Nothing here may touch it (docs/adr/0009). */
 export const OTHER_PROJECT = 'teleward';
 /** The other project's CDK qualifier: its bootstrap resources are named `cdk-tlward-*`, its parameter `/cdk-bootstrap/tlward/*`. */
-const OTHER_QUALIFIER = 'tlward';
+export const OTHER_QUALIFIER = 'tlward';
 
 /**
  * Every ARN shape in which teleward can own a resource whose name appears in the ARN. IAM rejects a wildcard in the

@@ -1,118 +1,58 @@
 import http from 'node:http';
 import net from 'node:net';
-import type { AddressInfo } from 'node:net';
-import { MeterProvider, MetricReader } from '@opentelemetry/sdk-metrics';
-import { ProxyAgent, request } from 'undici';
+import { MeterProvider } from '@opentelemetry/sdk-metrics';
+import { request } from 'undici';
 import type { RotatorLogger } from './logger.js';
-import { createRotatorProxyServer, type RotatorProxyServer } from './proxy-server.js';
+import {
+	TestMetricReader,
+	countingRateLimitStore,
+	drainCleanups,
+	getUnusedPort,
+	sendRawConnect,
+	startEchoServer,
+	startSeamRotator,
+	startStub,
+	startTargetServer,
+} from './proxy-server.seam-helpers.js';
 import { InMemoryRateLimitStore } from './rate-limit/memory-store.js';
-import type { RateLimitDecision, RateLimitPolicy, RateLimitStore } from './rate-limit/store.js';
-
-class TestMetricReader extends MetricReader {
-	protected override async onForceFlush(): Promise<void> {}
-	protected override async onShutdown(): Promise<void> {}
-}
-
-function sendRawConnect(
-	port: number,
-	authority: string,
-): Promise<{ statusCode: number; headers: Record<string, string>; body: string }> {
-	return new Promise((resolve, reject) => {
-		const socket = net.connect(port, '127.0.0.1', () => {
-			socket.write(`CONNECT ${authority} HTTP/1.1\r\nHost: ${authority}\r\n\r\n`);
-		});
-		const chunks: Buffer[] = [];
-		socket.on('data', (chunk) => chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)));
-		socket.on('end', () => {
-			const raw = Buffer.concat(chunks).toString('utf8');
-			const sep = raw.indexOf('\r\n\r\n');
-			const head = sep === -1 ? raw : raw.slice(0, sep);
-			const body = sep === -1 ? '' : raw.slice(sep + 4);
-			const lines = head.split('\r\n');
-			const statusMatch = /^HTTP\/1\.\d\s+(\d+)/.exec(lines[0] ?? '');
-			const headers: Record<string, string> = {};
-			for (const line of lines.slice(1)) {
-				const colon = line.indexOf(':');
-				if (colon !== -1) {
-					headers[line.slice(0, colon).trim().toLowerCase()] = line.slice(colon + 1).trim();
-				}
-			}
-			resolve({ statusCode: Number(statusMatch?.[1] ?? 0), headers, body });
-		});
-		socket.on('error', reject);
-	});
-}
-
-async function getUnusedPort(): Promise<number> {
-	const srv = net.createServer();
-	await new Promise<void>((resolve) => srv.listen(0, '127.0.0.1', resolve));
-	const { port } = srv.address() as AddressInfo;
-	await new Promise<void>((resolve) => srv.close(() => resolve()));
-	return port;
-}
 
 describe('Rotator proxy server review defect regressions', () => {
 	const cleanups: Array<() => Promise<void>> = [];
 
-	afterEach(async () => {
-		while (cleanups.length > 0) {
-			const fn = cleanups.pop();
-			if (fn) {
-				await fn();
-			}
-		}
-	});
+	afterEach(() => drainCleanups(cleanups));
 
 	async function startRotator(
-		options: Parameters<typeof createRotatorProxyServer>[0],
-	): Promise<{ rotator: RotatorProxyServer; client: ProxyAgent }> {
-		const rotator = createRotatorProxyServer(options);
-		await rotator.listen();
-		const client = new ProxyAgent(rotator.url);
-		cleanups.push(async () => {
-			await client.close();
-			await rotator.close();
-		});
-		return { rotator, client };
+		options: Parameters<typeof startSeamRotator>[1],
+	): Promise<Awaited<ReturnType<typeof startSeamRotator>>> {
+		return startSeamRotator(cleanups, options);
 	}
 
 	it('finding 1: handles client ECONNRESET while CONNECT waits on rate limit or upstream handshake without crashing', async () => {
 		// Upstream proxy that accepts CONNECT and intentionally stalls on the 2nd handshake to test abort/destroy.
 		let upstreamSocketClosed = false;
 		let connectCount = 0;
-		const heldSockets: net.Socket[] = [];
-		const hangingUpstream = http.createServer();
-		hangingUpstream.on('connect', (_req, socket) => {
-			connectCount += 1;
-			if (connectCount === 1) {
-				socket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
-				socket.end();
-				return;
-			}
-			heldSockets.push(socket as net.Socket);
-			socket.on('error', () => {});
-			socket.once('end', () => {
-				upstreamSocketClosed = true;
-				socket.destroy();
-			});
-			socket.once('close', () => {
-				upstreamSocketClosed = true;
-			});
-			socket.resume();
-			// Hold open until rotator aborts it.
+		const hangingUpstream = await startStub({
+			onConnect: (_req, socket) => {
+				connectCount += 1;
+				if (connectCount === 1) {
+					socket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
+					socket.end();
+					return;
+				}
+				socket.on('error', () => {});
+				socket.once('end', () => {
+					upstreamSocketClosed = true;
+					socket.destroy();
+				});
+				socket.once('close', () => {
+					upstreamSocketClosed = true;
+				});
+				socket.resume();
+				// Hold open until rotator aborts it.
+			},
 		});
-		await new Promise<void>((resolve) => hangingUpstream.listen(0, '127.0.0.1', resolve));
-		const upstreamPort = (hangingUpstream.address() as AddressInfo).port;
-		cleanups.push(
-			() =>
-				new Promise<void>((resolve) => {
-					for (const s of heldSockets) {
-						s.destroy();
-					}
-					hangingUpstream.closeAllConnections();
-					hangingUpstream.close(() => resolve());
-				}),
-		);
+		const upstreamPort = hangingUpstream.port;
+		cleanups.push(() => hangingUpstream.close());
 
 		const { rotator } = await startRotator({
 			host: '127.0.0.1',
@@ -166,47 +106,36 @@ describe('Rotator proxy server review defect regressions', () => {
 	});
 
 	it('finding 2: re-brackets IPv6 CONNECT targets in request-target and Host header to upstream', async () => {
-		const echoServer = net.createServer((socket) => {
-			socket.once('data', (chunk) => {
-				socket.end(`echo:${chunk.toString('utf8')}`);
-			});
-		});
-		await new Promise<void>((resolve) => echoServer.listen(0, '::1', resolve));
-		const echoPort = (echoServer.address() as AddressInfo).port;
-		cleanups.push(() => new Promise<void>((resolve) => echoServer.close(() => resolve())));
+		const echoServer = await startEchoServer('::1');
+		const echoPort = echoServer.port;
+		cleanups.push(() => echoServer.close());
 
 		let capturedUrl: string | undefined;
 		let capturedHostHeader: string | undefined;
-		const upstream = http.createServer();
-		upstream.on('connect', (req, clientSocket, head) => {
-			capturedUrl = req.url;
-			capturedHostHeader = req.headers.host;
-			const match = /^\[([^\]]+)\]:(\d+)$/.exec(req.url ?? '');
-			if (!match?.[1] || !match[2]) {
-				clientSocket.write('HTTP/1.1 400 Bad Request\r\n\r\n');
-				clientSocket.destroy();
-				return;
-			}
-			const targetSocket = net.connect({ host: match[1], port: Number(match[2]) }, () => {
-				clientSocket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
-				if (head.length > 0) {
-					targetSocket.write(head);
+		const upstream = await startStub({
+			onConnect: (req, clientSocket, head) => {
+				capturedUrl = req.url;
+				capturedHostHeader = req.headers.host;
+				const match = /^\[([^\]]+)\]:(\d+)$/.exec(req.url ?? '');
+				if (!match?.[1] || !match[2]) {
+					clientSocket.write('HTTP/1.1 400 Bad Request\r\n\r\n');
+					clientSocket.destroy();
+					return;
 				}
-				targetSocket.pipe(clientSocket);
-				clientSocket.pipe(targetSocket);
-			});
-			targetSocket.on('error', () => clientSocket.destroy());
-			clientSocket.on('error', () => targetSocket.destroy());
+				const targetSocket = net.connect({ host: match[1], port: Number(match[2]) }, () => {
+					clientSocket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
+					if (head.length > 0) {
+						targetSocket.write(head);
+					}
+					targetSocket.pipe(clientSocket);
+					clientSocket.pipe(targetSocket);
+				});
+				targetSocket.on('error', () => clientSocket.destroy());
+				clientSocket.on('error', () => targetSocket.destroy());
+			},
 		});
-		await new Promise<void>((resolve) => upstream.listen(0, '127.0.0.1', resolve));
-		const upstreamPort = (upstream.address() as AddressInfo).port;
-		cleanups.push(
-			() =>
-				new Promise<void>((resolve) => {
-					upstream.closeAllConnections();
-					upstream.close(() => resolve());
-				}),
-		);
+		const upstreamPort = upstream.port;
+		cleanups.push(() => upstream.close());
 
 		const { rotator } = await startRotator({
 			host: '127.0.0.1',
@@ -248,14 +177,13 @@ describe('Rotator proxy server review defect regressions', () => {
 		const deadPort1 = await getUnusedPort();
 		const deadPort2 = await getUnusedPort();
 
-		const target = http.createServer((_req, res) => {
+		const target = await startTargetServer((_req, res) => {
 			res.writeHead(200).end('healthy-ok');
 		});
-		await new Promise<void>((resolve) => target.listen(0, '127.0.0.1', resolve));
-		const targetPort = (target.address() as AddressInfo).port;
-		cleanups.push(() => new Promise<void>((resolve) => target.close(() => resolve())));
+		const targetPort = target.port;
+		cleanups.push(() => target.close());
 
-		const healthyUpstream = http.createServer((req, res) => {
+		const healthyUpstream = await startTargetServer((req, res) => {
 			const url = new URL(req.url ?? '');
 			const out = http.request({ hostname: url.hostname, port: url.port, path: url.pathname }, (upRes) => {
 				res.writeHead(upRes.statusCode ?? 502, upRes.headers);
@@ -263,26 +191,10 @@ describe('Rotator proxy server review defect regressions', () => {
 			});
 			out.end();
 		});
-		await new Promise<void>((resolve) => healthyUpstream.listen(0, '127.0.0.1', resolve));
-		const healthyPort = (healthyUpstream.address() as AddressInfo).port;
-		cleanups.push(
-			() =>
-				new Promise<void>((resolve) => {
-					healthyUpstream.closeAllConnections();
-					healthyUpstream.close(() => resolve());
-				}),
-		);
+		const healthyPort = healthyUpstream.port;
+		cleanups.push(() => healthyUpstream.close());
 
-		const backingStore = new InMemoryRateLimitStore({ sweepIntervalMs: 0 });
-		let checkCalls = 0;
-		const spyStore: RateLimitStore = {
-			checkAndConsume(key: string, policy: RateLimitPolicy, nowMs?: number): Promise<RateLimitDecision> {
-				checkCalls += 1;
-				return backingStore.checkAndConsume(key, policy, nowMs);
-			},
-			pause: (key, durationMs, nowMs) => backingStore.pause(key, durationMs, nowMs),
-			close: () => backingStore.close(),
-		};
+		const spy = countingRateLimitStore(new InMemoryRateLimitStore({ sweepIntervalMs: 0 }));
 
 		const { client } = await startRotator({
 			host: '127.0.0.1',
@@ -291,7 +203,7 @@ describe('Rotator proxy server review defect regressions', () => {
 			allowPrivateTargets: true,
 			defaultRate: { rate: 1, periodMs: 2_000, burst: 1 },
 			rateLimitMode: 'wait',
-			rateLimitStore: spyStore,
+			rateLimitStore: spy.store,
 			logger: { warn: () => {} },
 		});
 
@@ -301,22 +213,13 @@ describe('Rotator proxy server review defect regressions', () => {
 
 		expect(res.statusCode).toBe(200);
 		expect(await res.body.text()).toBe('healthy-ok');
-		expect(checkCalls).toBe(1);
+		expect(spy.calls()).toBe(1);
 		// Must not have slept 2s * 2 for dead upstreams.
 		expect(elapsedMs).toBeLessThan(1_000);
 	});
 
 	it('finding 3b: does not consume a GCRA slot when request is already aborted before slot acquisition', async () => {
-		const backingStore = new InMemoryRateLimitStore({ sweepIntervalMs: 0 });
-		let checkCalls = 0;
-		const spyStore: RateLimitStore = {
-			checkAndConsume(key: string, policy: RateLimitPolicy, nowMs?: number): Promise<RateLimitDecision> {
-				checkCalls += 1;
-				return backingStore.checkAndConsume(key, policy, nowMs);
-			},
-			pause: (key, durationMs, nowMs) => backingStore.pause(key, durationMs, nowMs),
-			close: () => backingStore.close(),
-		};
+		const spy = countingRateLimitStore(new InMemoryRateLimitStore({ sweepIntervalMs: 0 }));
 
 		const { rotator } = await startRotator({
 			host: '127.0.0.1',
@@ -326,7 +229,7 @@ describe('Rotator proxy server review defect regressions', () => {
 			allowPrivateTargets: true,
 			defaultRate: { rate: 1, periodMs: 5_000, burst: 1 },
 			rateLimitMode: 'wait',
-			rateLimitStore: spyStore,
+			rateLimitStore: spy.store,
 			logger: { warn: () => {} },
 		});
 
@@ -345,39 +248,34 @@ describe('Rotator proxy server review defect regressions', () => {
 		});
 
 		await new Promise((resolve) => setTimeout(resolve, 80));
-		expect(checkCalls).toBe(0);
+		expect(spy.calls()).toBe(0);
 	});
 
 	it('finding 4: attributes only upstream transport/407 errors to circuit breaker and honours CONNECT 429/503 Retry-After', async () => {
 		let mode: '403' | '502' | '429' | '407' = '403';
-		const upstream = http.createServer((_req, res) => {
-			if (mode === '407') {
-				res.writeHead(407).end('proxy auth required');
-				return;
-			}
-			res.writeHead(Number(mode)).end(`status-${mode}`);
+		const upstream = await startStub({
+			onRequest: (_req, res) => {
+				if (mode === '407') {
+					res.writeHead(407).end('proxy auth required');
+					return;
+				}
+				res.writeHead(Number(mode)).end(`status-${mode}`);
+			},
+			onConnect: (_req, socket) => {
+				if (mode === '403') {
+					socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
+				} else if (mode === '502') {
+					socket.write('HTTP/1.1 502 Bad Gateway\r\n\r\n');
+				} else if (mode === '429') {
+					socket.write('HTTP/1.1 429 Too Many Requests\r\nRetry-After: 2\r\n\r\n');
+				} else {
+					socket.write('HTTP/1.1 407 Proxy Authentication Required\r\n\r\n');
+				}
+				socket.destroy();
+			},
 		});
-		upstream.on('connect', (_req, socket) => {
-			if (mode === '403') {
-				socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
-			} else if (mode === '502') {
-				socket.write('HTTP/1.1 502 Bad Gateway\r\n\r\n');
-			} else if (mode === '429') {
-				socket.write('HTTP/1.1 429 Too Many Requests\r\nRetry-After: 2\r\n\r\n');
-			} else {
-				socket.write('HTTP/1.1 407 Proxy Authentication Required\r\n\r\n');
-			}
-			socket.destroy();
-		});
-		await new Promise<void>((resolve) => upstream.listen(0, '127.0.0.1', resolve));
-		const upstreamPort = (upstream.address() as AddressInfo).port;
-		cleanups.push(
-			() =>
-				new Promise<void>((resolve) => {
-					upstream.closeAllConnections();
-					upstream.close(() => resolve());
-				}),
-		);
+		const upstreamPort = upstream.port;
+		cleanups.push(() => upstream.close());
 
 		const { rotator, client } = await startRotator({
 			host: '127.0.0.1',
@@ -428,7 +326,7 @@ describe('Rotator proxy server review defect regressions', () => {
 	});
 
 	it('finding 5: destroys client response promptly when upstream body stream errors after writeHead', async () => {
-		const brokenTarget = http.createServer((req, res) => {
+		const brokenTarget = await startTargetServer((req, res) => {
 			res.writeHead(200, {
 				'content-type': 'text/plain',
 				'content-length': '10000',
@@ -438,15 +336,8 @@ describe('Rotator proxy server review defect regressions', () => {
 				req.socket.resetAndDestroy();
 			}, 25);
 		});
-		await new Promise<void>((resolve) => brokenTarget.listen(0, '127.0.0.1', resolve));
-		const targetPort = (brokenTarget.address() as AddressInfo).port;
-		cleanups.push(
-			() =>
-				new Promise<void>((resolve) => {
-					brokenTarget.closeAllConnections();
-					brokenTarget.close(() => resolve());
-				}),
-		);
+		const targetPort = brokenTarget.port;
+		cleanups.push(() => brokenTarget.close());
 
 		const { client } = await startRotator({
 			host: '127.0.0.1',
@@ -465,12 +356,11 @@ describe('Rotator proxy server review defect regressions', () => {
 	}, 3_000);
 
 	it('finding 7: increments rotator.throttled at most once per throttled client request under wait-mode contention', async () => {
-		const target = http.createServer((_req, res) => {
+		const target = await startTargetServer((_req, res) => {
 			res.writeHead(200).end('ok');
 		});
-		await new Promise<void>((resolve) => target.listen(0, '127.0.0.1', resolve));
-		const targetPort = (target.address() as AddressInfo).port;
-		cleanups.push(() => new Promise<void>((resolve) => target.close(() => resolve())));
+		const targetPort = target.port;
+		cleanups.push(() => target.close());
 
 		const reader = new TestMetricReader();
 		const provider = new MeterProvider({ readers: [reader] });
@@ -511,22 +401,17 @@ describe('Rotator proxy server review defect regressions', () => {
 	});
 
 	it('finding 9: shares one normalized bucket key across HTTP and CONNECT default ports and splits server.address/server.port', async () => {
-		const upstream = http.createServer((_req, res) => {
-			res.writeHead(200).end('http-ok');
+		const upstream = await startStub({
+			onRequest: (_req, res) => {
+				res.writeHead(200).end('http-ok');
+			},
+			onConnect: (_req, socket) => {
+				socket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
+				socket.end();
+			},
 		});
-		upstream.on('connect', (_req, socket) => {
-			socket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
-			socket.end();
-		});
-		await new Promise<void>((resolve) => upstream.listen(0, '127.0.0.1', resolve));
-		const upstreamPort = (upstream.address() as AddressInfo).port;
-		cleanups.push(
-			() =>
-				new Promise<void>((resolve) => {
-					upstream.closeAllConnections();
-					upstream.close(() => resolve());
-				}),
-		);
+		const upstreamPort = upstream.port;
+		cleanups.push(() => upstream.close());
 
 		const reader = new TestMetricReader();
 		const provider = new MeterProvider({ readers: [reader] });
@@ -566,54 +451,48 @@ describe('Rotator proxy server review defect regressions', () => {
 		]);
 	});
 
-	it('finding 12: does not retry non-idempotent methods (POST, PATCH) on 429 or 503', async () => {
-		let postHits = 0;
-		let patchHits = 0;
-		const target = http.createServer((req, res) => {
-			if (req.method === 'POST') {
-				postHits += 1;
-				res.writeHead(429, { 'retry-after': '1' }).end('too-many');
-				return;
-			}
-			if (req.method === 'PATCH') {
-				patchHits += 1;
-				res.writeHead(503).end('unavailable');
-				return;
-			}
-			res.writeHead(200).end('ok');
-		});
-		await new Promise<void>((resolve) => target.listen(0, '127.0.0.1', resolve));
-		const targetPort = (target.address() as AddressInfo).port;
-		cleanups.push(() => new Promise<void>((resolve) => target.close(() => resolve())));
+	it.each([
+		{ method: 'POST', path: '/submit', payload: 'payload', statusCode: 429, expectedBody: 'too-many' },
+		{ method: 'PATCH', path: '/item', payload: 'delta', statusCode: 503, expectedBody: 'unavailable' },
+	])(
+		'finding 12: does not retry non-idempotent method $method on $statusCode',
+		async ({ method, path, payload, statusCode, expectedBody }) => {
+			const hits: Record<string, number> = {};
+			const target = await startTargetServer((req, res) => {
+				hits[req.method ?? ''] = (hits[req.method ?? ''] ?? 0) + 1;
+				if (req.method === 'POST') {
+					res.writeHead(429, { 'retry-after': '1' }).end('too-many');
+					return;
+				}
+				if (req.method === 'PATCH') {
+					res.writeHead(503).end('unavailable');
+					return;
+				}
+				res.writeHead(200).end('ok');
+			});
+			const targetPort = target.port;
+			cleanups.push(() => target.close());
 
-		const { client } = await startRotator({
-			host: '127.0.0.1',
-			port: 0,
-			upstreams: [],
-			allowDirectWhenEmpty: true,
-			allowPrivateTargets: true,
-			defaultRate: { rate: 100, periodMs: 1_000, burst: 10 },
-			backoff: { baseDelayMs: 10, maxDelayMs: 100, maxAttempts: 3 },
-		});
+			const { client } = await startRotator({
+				host: '127.0.0.1',
+				port: 0,
+				upstreams: [],
+				allowDirectWhenEmpty: true,
+				allowPrivateTargets: true,
+				defaultRate: { rate: 100, periodMs: 1_000, burst: 10 },
+				backoff: { baseDelayMs: 10, maxDelayMs: 100, maxAttempts: 3 },
+			});
 
-		const postRes = await request(`http://127.0.0.1:${targetPort}/submit`, {
-			method: 'POST',
-			body: 'payload',
-			dispatcher: client,
-		});
-		expect(postRes.statusCode).toBe(429);
-		expect(await postRes.body.text()).toBe('too-many');
-		expect(postHits).toBe(1);
-
-		const patchRes = await request(`http://127.0.0.1:${targetPort}/item`, {
-			method: 'PATCH',
-			body: 'delta',
-			dispatcher: client,
-		});
-		expect(patchRes.statusCode).toBe(503);
-		expect(await patchRes.body.text()).toBe('unavailable');
-		expect(patchHits).toBe(1);
-	});
+			const res = await request(`http://127.0.0.1:${targetPort}${path}`, {
+				method,
+				body: payload,
+				dispatcher: client,
+			});
+			expect(res.statusCode).toBe(statusCode);
+			expect(await res.body.text()).toBe(expectedBody);
+			expect(hits[method]).toBe(1);
+		},
+	);
 
 	it('finding 14: logs caught errors at warn without leaking credentials', async () => {
 		const deadPort = await getUnusedPort();
@@ -642,15 +521,23 @@ describe('Rotator proxy server review defect regressions', () => {
 		expect(serialized).not.toContain('super-secret-log-pw');
 	});
 
-	it('finding 15: refuses loopback, link-local (metadata), and unspecified targets with 403 problem+json by default', async () => {
-		const target = http.createServer((_req, res) => {
+	it.each([
+		{
+			name: 'a loopback HTTP target',
+			authority: (port: number) => `http://127.0.0.1:${port}/secret`,
+		},
+		{
+			name: 'a link-local (metadata) HTTP target',
+			authority: () => 'http://169.254.169.254/latest/meta-data/',
+		},
+	])('finding 15: refuses $name with 403 problem+json by default', async ({ authority }) => {
+		const target = await startTargetServer((_req, res) => {
 			res.writeHead(200).end('should-never-reach');
 		});
-		await new Promise<void>((resolve) => target.listen(0, '127.0.0.1', resolve));
-		const targetPort = (target.address() as AddressInfo).port;
-		cleanups.push(() => new Promise<void>((resolve) => target.close(() => resolve())));
+		const targetPort = target.port;
+		cleanups.push(() => target.close());
 
-		const { rotator, client } = await startRotator({
+		const { client } = await startRotator({
 			host: '127.0.0.1',
 			port: 0,
 			upstreams: [],
@@ -658,28 +545,35 @@ describe('Rotator proxy server review defect regressions', () => {
 			// allowPrivateTargets omitted -> defaults to false
 		});
 
-		const loopbackHttp = await request(`http://127.0.0.1:${targetPort}/secret`, { dispatcher: client });
-		expect(loopbackHttp.statusCode).toBe(403);
-		expect(String(loopbackHttp.headers['content-type'])).toContain('application/problem+json');
-		const loopbackProblem = (await loopbackHttp.body.json()) as { status: number; title: string };
-		expect(loopbackProblem.status).toBe(403);
+		const reply = await request(authority(targetPort), { dispatcher: client });
+		expect(reply.statusCode).toBe(403);
+		expect(String(reply.headers['content-type'])).toContain('application/problem+json');
+		const problem = (await reply.body.json()) as { status: number; title: string };
+		expect(problem.status).toBe(403);
+	});
 
-		const metadataHttp = await request('http://169.254.169.254/latest/meta-data/', { dispatcher: client });
-		expect(metadataHttp.statusCode).toBe(403);
-		expect(String(metadataHttp.headers['content-type'])).toContain('application/problem+json');
-		await metadataHttp.body.dump();
+	it.each([
+		{ name: 'a loopback CONNECT target', authority: (port: number) => `127.0.0.1:${port}` },
+		{ name: 'a link-local IPv6 CONNECT target', authority: () => '[fe80::1]:443' },
+		{ name: 'an unspecified CONNECT target', authority: () => '0.0.0.0:80' },
+	])('finding 15: refuses $name with 403 problem+json by default', async ({ authority }) => {
+		const target = await startTargetServer((_req, res) => {
+			res.writeHead(200).end('should-never-reach');
+		});
+		const targetPort = target.port;
+		cleanups.push(() => target.close());
 
-		const loopbackConnect = await sendRawConnect(rotator.port, `127.0.0.1:${targetPort}`);
-		expect(loopbackConnect.statusCode).toBe(403);
-		expect(loopbackConnect.headers['content-type']).toContain('application/problem+json');
-		expect((JSON.parse(loopbackConnect.body) as { status: number }).status).toBe(403);
+		const { rotator } = await startRotator({
+			host: '127.0.0.1',
+			port: 0,
+			upstreams: [],
+			allowDirectWhenEmpty: true,
+			// allowPrivateTargets omitted -> defaults to false
+		});
 
-		const linkLocalIpv6Connect = await sendRawConnect(rotator.port, '[fe80::1]:443');
-		expect(linkLocalIpv6Connect.statusCode).toBe(403);
-		expect(linkLocalIpv6Connect.headers['content-type']).toContain('application/problem+json');
-
-		const unspecifiedConnect = await sendRawConnect(rotator.port, '0.0.0.0:80');
-		expect(unspecifiedConnect.statusCode).toBe(403);
-		expect(unspecifiedConnect.headers['content-type']).toContain('application/problem+json');
+		const reply = await sendRawConnect(rotator.port, authority(targetPort));
+		expect(reply.statusCode).toBe(403);
+		expect(reply.headers['content-type']).toContain('application/problem+json');
+		expect((JSON.parse(reply.body) as { status: number }).status).toBe(403);
 	});
 });

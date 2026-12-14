@@ -142,16 +142,28 @@ def black_hole() -> Any:
 	listener.close()
 
 
+def test_production_timeouts_are_pinned() -> None:
+	"""The production defaults the sped-up black-hole tests below rely on: the real clients stay bounded."""
+	worker_settings = worker.WorkerSettings(queue_url="http://q/1")
+	config = worker_settings.client_config()
+	assert handler.EVENTS_READ_TIMEOUT_SECONDS == 5
+	assert worker_settings.worker_wait_seconds == 5
+	assert config.read_timeout == 7
+	assert config.connect_timeout == 2
+	assert config.retries["total_max_attempts"] == 1
+
+
 def test_the_events_client_is_bounded(black_hole: str, monkeypatch: pytest.MonkeyPatch) -> None:
 	"""The production EventBridge client gives control back; botocore's defaults would hold it for minutes."""
 	monkeypatch.setenv("AWS_ACCESS_KEY_ID", "test")
 	monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "test")
+	monkeypatch.setattr(handler, "EVENTS_READ_TIMEOUT_SECONDS", 0.2)
 	handler._events_client_for.cache_clear()
 	client = handler._events_client(Settings(aws_endpoint_url=black_hole, aws_region="eu-north-1"))
 	started = time.monotonic()
 	with pytest.raises((ReadTimeoutError, ConnectTimeoutError)):
 		client.put_events(Entries=[{"Source": "s", "DetailType": "d", "Detail": "{}", "EventBusName": "default"}])
-	assert time.monotonic() - started < 10
+	assert time.monotonic() - started < 0.5
 
 
 def test_a_batch_stops_starting_records_once_the_worker_is_stopping(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -178,22 +190,40 @@ def test_a_batch_stops_starting_records_once_the_worker_is_stopping(monkeypatch:
 def test_a_real_sigterm_stops_the_production_worker_with_a_stalled_endpoint(
 	black_hole: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-	"""`worker.main()` with its production settings (5 s long poll) and a real SIGTERM while the receive is stalled."""
+	"""`worker.main()` and a real SIGTERM while the receive is stalled on a black-holed endpoint.
+
+	The production timeouts are pinned by `test_production_timeouts_are_pinned`; here they are capped (a 0 s
+	long poll and a 0.3 s read timeout) so the same real socket stall and real SIGTERM exit take <0.5 s.
+	"""
 	monkeypatch.setenv("QUEUE_URL", f"{black_hole}/000000000000/q")
+	monkeypatch.setenv("WORKER_WAIT_SECONDS", "0")
 	monkeypatch.setenv("AWS_ENDPOINT_URL", black_hole)
 	monkeypatch.setenv("AWS_REGION", "eu-north-1")
 	monkeypatch.setenv("AWS_ACCESS_KEY_ID", "test")
 	monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "test")
-	monkeypatch.delenv("WORKER_WAIT_SECONDS", raising=False)
+	real_bounded_config = handler.bounded_config
+
+	def capped_bounded_config(read_timeout_seconds: float) -> Any:
+		return real_bounded_config(min(read_timeout_seconds, 0.3))
+
+	monkeypatch.setattr(handler, "bounded_config", capped_bounded_config)
 	monkeypatch.setattr(handler, "tracer_provider", build_tracer_provider("worker-test"))
 	monkeypatch.setattr(worker, "get_settings", lambda: Settings(aws_endpoint_url=black_hole, aws_region="eu-north-1"))
+	real_poll_once = worker.poll_once
+
+	def poll_once_with_sigterm(*args: Any, **kwargs: Any) -> int:
+		# Fire 0.05 s after the receive is actually stalled, not after `main()` starts: start-up may take longer
+		# than that, and a signal before the poll would stop the worker without ever stalling.
+		threading.Timer(0.05, os.kill, args=(os.getpid(), signal.SIGTERM)).start()
+		return real_poll_once(*args, **kwargs)
+
+	monkeypatch.setattr(worker, "poll_once", poll_once_with_sigterm)
 	previous = {name: signal.getsignal(name) for name in (signal.SIGTERM, signal.SIGINT)}
-	threading.Timer(1.0, os.kill, args=(os.getpid(), signal.SIGTERM)).start()
 	started = time.monotonic()
 	try:
 		worker.main()
 	finally:
 		for name, old in previous.items():
 			signal.signal(name, old)
-	# The receive is stalled for at most connect (2 s) or the read timeout (wait 5 s + 2 s) after the signal.
-	assert time.monotonic() - started < 10
+	# The receive is stalled for at most the capped read timeout (0.3 s) after the signal.
+	assert time.monotonic() - started < 0.5
