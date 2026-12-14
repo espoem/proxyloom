@@ -379,6 +379,24 @@ describe('the permissions boundary', () => {
 		expect(s3?.Resource).toEqual(['arn:aws:s3:::proxyloom-*', 'arn:aws:s3:::proxyloom-*/*']);
 		expect(actionsOf(statements.filter((s) => s.Sid !== 'TheRawPayloadBuckets'))).not.toContain('s3:*');
 	});
+
+	it('grants no IAM write, only passing a proxyloom role', () => {
+		const iam = actionsOf(statements).filter((action) => action.startsWith('iam:'));
+		expect(iam.toSorted()).toEqual(['iam:GetRole', 'iam:PassRole']);
+		expect(actionsOf(statements)).not.toContain('sts:AssumeRole');
+	});
+
+	it('never lets a stack role pass or assume the bootstrap roles', () => {
+		const deny = statements.find((s) => s.Sid === 'NeverTheBootstrapRoles');
+		expect(deny?.Effect).toBe('Deny');
+		expect(deny?.Action).toEqual(['iam:PassRole', 'sts:AssumeRole']);
+	});
+
+	// The 6,144-character limit for every document (this one included) is asserted once in
+	// 'every generated document' below.
+	it('is created by the plan, before the execution policies', () => {
+		expect(buildPlan(ACCOUNT, { teardownRole: true }).boundary.document).toEqual(boundaryPolicy(ACCOUNT));
+	});
 });
 
 describe('buildPlan', () => {
@@ -405,27 +423,6 @@ describe('buildPlan', () => {
 			`arn:aws:iam::${ACCOUNT}:policy/proxyloom-cdk-execution-services`,
 			`arn:aws:iam::${ACCOUNT}:policy/proxyloom-cdk-execution-isolation`,
 		]);
-	});
-});
-
-describe('the permissions boundary', () => {
-	const { Statement: statements } = boundaryPolicy(ACCOUNT);
-
-	it('grants no IAM write, only passing a proxyloom role', () => {
-		const iam = actionsOf(statements).filter((action) => action.startsWith('iam:'));
-		expect(iam.toSorted()).toEqual(['iam:GetRole', 'iam:PassRole']);
-		expect(actionsOf(statements)).not.toContain('sts:AssumeRole');
-	});
-
-	it('never lets a stack role pass or assume the bootstrap roles', () => {
-		const deny = statements.find((s) => s.Sid === 'NeverTheBootstrapRoles');
-		expect(deny?.Effect).toBe('Deny');
-		expect(deny?.Action).toEqual(['iam:PassRole', 'sts:AssumeRole']);
-	});
-
-	it('fits a managed policy and is created by the plan, before the execution policies', () => {
-		expect(JSON.stringify(boundaryPolicy(ACCOUNT)).length).toBeLessThan(6144);
-		expect(buildPlan(ACCOUNT, { teardownRole: true }).boundary.document).toEqual(boundaryPolicy(ACCOUNT));
 	});
 });
 

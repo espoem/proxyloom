@@ -1,168 +1,30 @@
 import http from 'node:http';
-import net from 'node:net';
-import type { AddressInfo } from 'node:net';
-import { MeterProvider, MetricReader } from '@opentelemetry/sdk-metrics';
-import { ProxyAgent, request } from 'undici';
-import { createRotatorProxyServer, type RotatorProxyServer } from './proxy-server.js';
+import { MeterProvider } from '@opentelemetry/sdk-metrics';
+import { request } from 'undici';
+import { createRotatorProxyServer } from './proxy-server.js';
+import {
+	TestMetricReader,
+	drainCleanups,
+	startEchoServer,
+	startLocalUpstreamProxy,
+	startSeamRotator,
+	startTargetServer,
+} from './proxy-server.seam-helpers.js';
 import { InMemoryRateLimitStore } from './rate-limit/memory-store.js';
-
-class TestMetricReader extends MetricReader {
-	protected override async onForceFlush(): Promise<void> {}
-	protected override async onShutdown(): Promise<void> {}
-}
-
-interface LocalUpstreamProxy {
-	readonly name: string;
-	readonly url: string;
-	hits: number;
-	connectHits: number;
-	failing: boolean;
-	close(): Promise<void>;
-}
-
-async function startLocalUpstreamProxy(name: string): Promise<LocalUpstreamProxy> {
-	const state = {
-		hits: 0,
-		connectHits: 0,
-		failing: false,
-	};
-
-	const server = http.createServer((req, res) => {
-		state.hits += 1;
-		if (state.failing) {
-			req.socket.destroy();
-			return;
-		}
-		if (!req.url) {
-			res.writeHead(400).end('missing url');
-			return;
-		}
-		const targetUrl = new URL(req.url);
-		const upstreamReq = http.request(
-			{
-				hostname: targetUrl.hostname,
-				port: targetUrl.port,
-				path: `${targetUrl.pathname}${targetUrl.search}`,
-				method: req.method,
-				headers: {
-					...req.headers,
-					'x-via-upstream': name,
-				},
-			},
-			(upstreamRes) => {
-				res.writeHead(upstreamRes.statusCode ?? 502, {
-					...upstreamRes.headers,
-					'x-proxied-by': name,
-				});
-				upstreamRes.pipe(res);
-			},
-		);
-		upstreamReq.on('error', () => {
-			if (!res.headersSent) {
-				res.writeHead(502);
-			}
-			res.end('upstream proxy error');
-		});
-		req.pipe(upstreamReq);
-	});
-
-	server.on('connect', (req, clientSocket, head) => {
-		state.connectHits += 1;
-		if (state.failing || !req.url) {
-			clientSocket.write('HTTP/1.1 502 Bad Gateway\r\n\r\n');
-			clientSocket.destroy();
-			return;
-		}
-		const [host, portStr] = req.url.split(':');
-		const targetSocket = net.connect(Number(portStr || 443), host || '127.0.0.1', () => {
-			clientSocket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
-			if (head.length > 0) {
-				targetSocket.write(head);
-			}
-			targetSocket.pipe(clientSocket);
-			clientSocket.pipe(targetSocket);
-		});
-		targetSocket.on('error', () => clientSocket.destroy());
-		clientSocket.on('error', () => targetSocket.destroy());
-	});
-
-	await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-	const { port } = server.address() as AddressInfo;
-
-	return {
-		name,
-		url: `http://127.0.0.1:${port}`,
-		get hits() {
-			return state.hits;
-		},
-		set hits(value: number) {
-			state.hits = value;
-		},
-		get connectHits() {
-			return state.connectHits;
-		},
-		set connectHits(value: number) {
-			state.connectHits = value;
-		},
-		get failing() {
-			return state.failing;
-		},
-		set failing(value: boolean) {
-			state.failing = value;
-		},
-		close: () =>
-			new Promise<void>((resolve) => {
-				server.closeAllConnections();
-				server.close(() => resolve());
-			}),
-	};
-}
-
-async function startTargetServer(
-	handler: (req: http.IncomingMessage, res: http.ServerResponse) => void,
-): Promise<{ url: string; host: string; port: number; close(): Promise<void> }> {
-	const server = http.createServer(handler);
-	await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-	const { port } = server.address() as AddressInfo;
-	return {
-		url: `http://127.0.0.1:${port}`,
-		host: `127.0.0.1:${port}`,
-		port,
-		close: () =>
-			new Promise<void>((resolve) => {
-				server.closeAllConnections();
-				server.close(() => resolve());
-			}),
-	};
-}
 
 describe('Rotator forward proxy seam', () => {
 	const cleanups: Array<() => Promise<void>> = [];
 
-	afterEach(async () => {
-		while (cleanups.length > 0) {
-			const fn = cleanups.pop();
-			if (fn) {
-				await fn();
-			}
-		}
-	});
+	afterEach(() => drainCleanups(cleanups));
 
 	async function startRotator(
 		options: Parameters<typeof createRotatorProxyServer>[0],
-	): Promise<{ rotator: RotatorProxyServer; client: ProxyAgent }> {
-		const rotator = createRotatorProxyServer({
+	): Promise<Awaited<ReturnType<typeof startSeamRotator>>> {
+		return startSeamRotator(cleanups, {
 			allowPrivateTargets: true,
 			logger: { warn: () => {} },
 			...options,
 		});
-		await rotator.listen();
-		const client = new ProxyAgent(rotator.url);
-		cleanups.push(async () => {
-			await client.close();
-			await rotator.close();
-		});
-		return { rotator, client };
 	}
 
 	it('rotates HTTP requests across healthy local upstream proxies and records OTel metrics', async () => {
@@ -382,14 +244,9 @@ describe('Rotator forward proxy seam', () => {
 		const u1 = await startLocalUpstreamProxy('upstream-1');
 		cleanups.push(() => u1.close());
 
-		const echoServer = net.createServer((socket) => {
-			socket.once('data', (chunk) => {
-				socket.end(`echo:${chunk.toString('utf8')}`);
-			});
-		});
-		await new Promise<void>((resolve) => echoServer.listen(0, '127.0.0.1', resolve));
-		const echoPort = (echoServer.address() as AddressInfo).port;
-		cleanups.push(() => new Promise<void>((resolve) => echoServer.close(() => resolve())));
+		const echoServer = await startEchoServer();
+		const echoPort = echoServer.port;
+		cleanups.push(() => echoServer.close());
 
 		const { rotator } = await startRotator({
 			host: '127.0.0.1',

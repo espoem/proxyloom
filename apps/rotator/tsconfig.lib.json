@@ -16,6 +16,7 @@
 		"vitest.config.ts",
 		"vitest.config.mts",
 		"vitest.integration.config.mts",
+		"src/proxy-server.seam-helpers.ts",
 		"src/**/*.test.ts",
 		"src/**/*.spec.ts",
 		"src/**/*.contract.ts",

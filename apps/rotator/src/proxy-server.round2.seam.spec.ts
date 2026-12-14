@@ -1,131 +1,21 @@
-import http from 'node:http';
 import net from 'node:net';
-import type { AddressInfo } from 'node:net';
 import { setTimeout as delay } from 'node:timers/promises';
-import { MeterProvider, MetricReader } from '@opentelemetry/sdk-metrics';
+import { MeterProvider } from '@opentelemetry/sdk-metrics';
 import type { RotatorLogger } from './logger.js';
+import {
+	TestMetricReader,
+	drainCleanups,
+	proxyGet,
+	sendRawConnect,
+	startSeamRotator,
+	startStub,
+	startTargetServer,
+	type StubHandlers,
+	type StubServer,
+} from './proxy-server.seam-helpers.js';
 import { createRotatorProxyServer, type RotatorProxyServer } from './proxy-server.js';
 import { InMemoryRateLimitStore } from './rate-limit/memory-store.js';
 import type { RateLimitStore } from './rate-limit/store.js';
-
-class TestMetricReader extends MetricReader {
-	protected override async onForceFlush(): Promise<void> {}
-	protected override async onShutdown(): Promise<void> {}
-}
-
-interface RawReply {
-	readonly statusCode: number;
-	readonly headers: Record<string, string>;
-	readonly body: string;
-}
-
-function parseRawReply(raw: string): RawReply {
-	const sep = raw.indexOf('\r\n\r\n');
-	const head = sep === -1 ? raw : raw.slice(0, sep);
-	const body = sep === -1 ? '' : raw.slice(sep + 4);
-	const lines = head.split('\r\n');
-	const headers: Record<string, string> = {};
-	for (const line of lines.slice(1)) {
-		const colon = line.indexOf(':');
-		if (colon !== -1) {
-			headers[line.slice(0, colon).trim().toLowerCase()] = line.slice(colon + 1).trim();
-		}
-	}
-	return { statusCode: Number(/^HTTP\/1\.\d\s+(\d+)/.exec(lines[0] ?? '')?.[1] ?? 0), headers, body };
-}
-
-function sendRawConnect(port: number, authority: string): Promise<RawReply> {
-	return new Promise((resolve, reject) => {
-		const socket = net.connect(port, '127.0.0.1', () => {
-			socket.write(`CONNECT ${authority} HTTP/1.1\r\nHost: ${authority}\r\n\r\n`);
-		});
-		const chunks: Buffer[] = [];
-		socket.on('data', (chunk) => {
-			chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
-			const reply = parseRawReply(Buffer.concat(chunks).toString('utf8'));
-			// An established tunnel never ends by itself: the status line is the answer.
-			if (reply.statusCode === 200) {
-				socket.destroy();
-				resolve(reply);
-			}
-		});
-		socket.on('end', () => resolve(parseRawReply(Buffer.concat(chunks).toString('utf8'))));
-		socket.on('error', reject);
-	});
-}
-
-/** Absolute-form GET through the rotator's plain HTTP path. */
-function proxyGet(port: number, absoluteUrl: string): Promise<RawReply> {
-	return new Promise((resolve, reject) => {
-		const req = http.request({ hostname: '127.0.0.1', port, method: 'GET', path: absoluteUrl, agent: false }, (res) => {
-			const chunks: Buffer[] = [];
-			res.on('data', (chunk: Buffer) => chunks.push(chunk));
-			res.on('end', () => {
-				const headers: Record<string, string> = {};
-				for (const [key, value] of Object.entries(res.headers)) {
-					headers[key] = Array.isArray(value) ? value.join(',') : (value ?? '');
-				}
-				resolve({ statusCode: res.statusCode ?? 0, headers, body: Buffer.concat(chunks).toString('utf8') });
-			});
-			res.on('error', reject);
-		});
-		req.on('error', reject);
-		req.end();
-	});
-}
-
-interface StubServer {
-	readonly port: number;
-	readonly connectTargets: string[];
-	readonly requestUrls: string[];
-	readonly requestHosts: string[];
-	close(): Promise<void>;
-}
-
-interface StubHandlers {
-	onRequest?: (req: http.IncomingMessage, res: http.ServerResponse) => void;
-	onConnect?: (req: http.IncomingMessage, socket: net.Socket) => void;
-}
-
-async function startStub(handlers: StubHandlers): Promise<StubServer> {
-	const connectTargets: string[] = [];
-	const requestUrls: string[] = [];
-	const requestHosts: string[] = [];
-	const sockets = new Set<net.Socket>();
-	const server = http.createServer((req, res) => {
-		requestUrls.push(req.url ?? '');
-		requestHosts.push(req.headers.host ?? '');
-		(handlers.onRequest ?? ((_req, response) => response.writeHead(200).end('stub-ok')))(req, res);
-	});
-	server.on('connect', (req, socket) => {
-		connectTargets.push(req.url ?? '');
-		sockets.add(socket as net.Socket);
-		socket.on('close', () => sockets.delete(socket as net.Socket));
-		socket.on('error', () => {});
-		(handlers.onConnect ?? echoConnect)(req, socket as net.Socket);
-	});
-	await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-	return {
-		port: (server.address() as AddressInfo).port,
-		connectTargets,
-		requestUrls,
-		requestHosts,
-		close: () =>
-			new Promise<void>((resolve) => {
-				server.closeAllConnections();
-				// CONNECT sockets are detached from the HTTP server and must be destroyed explicitly.
-				for (const socket of sockets) {
-					socket.destroy();
-				}
-				server.close(() => resolve());
-			}),
-	};
-}
-
-function echoConnect(_req: http.IncomingMessage, socket: net.Socket): void {
-	socket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
-	socket.on('data', (data) => socket.write(data));
-}
 
 const resolver = async (hostname: string): Promise<string[]> => {
 	if (hostname === 'rebind.test') {
@@ -140,11 +30,7 @@ const resolver = async (hostname: string): Promise<string[]> => {
 describe('Rotator proxy server, second review round', () => {
 	const cleanups: Array<() => Promise<void>> = [];
 
-	afterEach(async () => {
-		while (cleanups.length > 0) {
-			await cleanups.pop()?.();
-		}
-	});
+	afterEach(() => drainCleanups(cleanups));
 
 	async function stub(handlers: StubHandlers = {}): Promise<StubServer> {
 		const server = await startStub(handlers);
@@ -152,15 +38,13 @@ describe('Rotator proxy server, second review round', () => {
 		return server;
 	}
 
-	async function startRotator(options: Parameters<typeof createRotatorProxyServer>[0]): Promise<RotatorProxyServer> {
-		const rotator = createRotatorProxyServer({
+	async function startRotator(options: Parameters<typeof startSeamRotator>[1]): Promise<RotatorProxyServer> {
+		const { rotator } = await startSeamRotator(cleanups, {
 			host: '127.0.0.1',
 			port: 0,
 			resolveHost: async () => ['93.184.216.34'],
 			...options,
 		});
-		await rotator.listen();
-		cleanups.push(() => rotator.close());
 		return rotator;
 	}
 
@@ -168,37 +52,29 @@ describe('Rotator proxy server, second review round', () => {
 	const roomyRate = { rate: 1_000, periodMs: 1_000, burst: 1_000 };
 
 	describe('F2 resolved-address destination policy', () => {
-		it('refuses names resolving to blocked addresses on the direct HTTP and CONNECT paths', async () => {
-			const rotator = await startRotator({
-				upstreams: [],
-				defaultRate: roomyRate,
-				resolveHost: resolver,
-				logger: quietLogger,
-			});
+		it.each([{ viaUpstream: false }, { viaUpstream: true }])(
+			'refuses names resolving to blocked addresses on the direct HTTP and CONNECT paths (viaUpstream=$viaUpstream)',
+			async ({ viaUpstream }) => {
+				// The stub is created either way: direct mode leaves it untouched, upstream mode must not be reached.
+				const upstream = await stub();
+				const rotator = await startRotator({
+					upstreams: viaUpstream ? [`http://127.0.0.1:${upstream.port}`] : [],
+					defaultRate: roomyRate,
+					resolveHost: resolver,
+					logger: quietLogger,
+				});
 
-			const connect = await sendRawConnect(rotator.port, 'rebind.test:443');
-			expect(connect.statusCode).toBe(403);
-			expect(connect.headers['content-type']).toContain('application/problem+json');
+				const connect = await sendRawConnect(rotator.port, 'rebind.test:443');
+				expect(connect.statusCode).toBe(403);
+				expect(connect.headers['content-type']).toContain('application/problem+json');
 
-			const plain = await proxyGet(rotator.port, 'http://rebind.test/secret');
-			expect(plain.statusCode).toBe(403);
-			expect(plain.headers['content-type']).toContain('application/problem+json');
-		});
-
-		it('refuses blocked resolved addresses before any CONNECT or request reaches an upstream proxy', async () => {
-			const upstream = await stub();
-			const rotator = await startRotator({
-				upstreams: [`http://127.0.0.1:${upstream.port}`],
-				defaultRate: roomyRate,
-				resolveHost: resolver,
-				logger: quietLogger,
-			});
-
-			expect((await sendRawConnect(rotator.port, 'rebind.test:443')).statusCode).toBe(403);
-			expect((await proxyGet(rotator.port, 'http://rebind.test/secret')).statusCode).toBe(403);
-			expect(upstream.connectTargets).toEqual([]);
-			expect(upstream.requestUrls).toEqual([]);
-		});
+				const plain = await proxyGet(rotator.port, 'http://rebind.test/secret');
+				expect(plain.statusCode).toBe(403);
+				expect(plain.headers['content-type']).toContain('application/problem+json');
+				expect(upstream.connectTargets).toEqual([]);
+				expect(upstream.requestUrls).toEqual([]);
+			},
+		);
 
 		it('still serves a name that resolves to a public address through an upstream proxy', async () => {
 			const upstream = await stub();
@@ -408,16 +284,15 @@ describe('Rotator proxy server, second review round', () => {
 	}
 
 	describe('F7 a half-open upstream that answers proves it works', () => {
-		it('closes the breaker on a CONNECT reply of 403', async () => {
+		it.each([
+			{ name: 'closes the breaker on a CONNECT reply of 403', viaHttps: false },
+			{ name: 'closes the breaker when the tunnel for an https target is refused with 403', viaHttps: true },
+		])('$name', async ({ viaHttps }) => {
 			const rotator = await halfOpenUpstream('HTTP/1.1 403 Forbidden\r\n\r\n');
-			expect((await sendRawConnect(rotator.port, 'blocked.example:443')).statusCode).toBe(403);
-			expect(rotator.pool.getSnapshots()[0]?.state).toBe('closed');
-		});
-
-		it('closes the breaker when the tunnel for an https target is refused with 403', async () => {
-			const rotator = await halfOpenUpstream('HTTP/1.1 403 Forbidden\r\n\r\n');
-			const reply = await proxyGet(rotator.port, 'https://blocked.example/page');
-			expect(reply.statusCode).toBe(403);
+			const statusCode = viaHttps
+				? (await proxyGet(rotator.port, 'https://blocked.example/page')).statusCode
+				: (await sendRawConnect(rotator.port, 'blocked.example:443')).statusCode;
+			expect(statusCode).toBe(403);
 			expect(rotator.pool.getSnapshots()[0]?.state).toBe('closed');
 		});
 	});
@@ -505,7 +380,7 @@ describe('Rotator proxy server, second review round', () => {
 		const chunk = Buffer.alloc(256 * 1024, 97);
 		let produced = 0;
 		let needsDrain = false;
-		const target = http.createServer((_req, res) => {
+		const target = await startTargetServer((_req, res) => {
 			res.writeHead(200, { 'content-length': String(total) });
 			let remaining = total;
 			res.on('close', () => {
@@ -529,14 +404,7 @@ describe('Rotator proxy server, second review round', () => {
 			};
 			pump();
 		});
-		await new Promise<void>((resolve) => target.listen(0, '127.0.0.1', resolve));
-		cleanups.push(
-			() =>
-				new Promise<void>((resolve) => {
-					target.closeAllConnections();
-					target.close(() => resolve());
-				}),
-		);
+		cleanups.push(() => target.close());
 		const rotator = await startRotator({
 			upstreams: [],
 			allowPrivateTargets: true,
@@ -544,7 +412,7 @@ describe('Rotator proxy server, second review round', () => {
 			logger: quietLogger,
 		});
 
-		const port = (target.address() as AddressInfo).port;
+		const port = target.port;
 		const client = net.connect(rotator.port, '127.0.0.1');
 		client.on('error', () => {});
 		cleanups.push(async () => {
