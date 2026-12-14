@@ -49,7 +49,6 @@ export interface UpstreamPoolOptions {
 	readonly breaker?: Omit<CircuitBreakerOptions, 'clock' | 'onStateChange'>;
 	/** EWMA smoothing factor in (0, 1] for upstream health score updates. Default: 0.2. */
 	readonly healthAlpha?: number;
-	readonly onBreakerStateChange?: (upstreamId: string, from: CircuitState, to: CircuitState) => void;
 }
 
 interface UpstreamRecord {
@@ -89,9 +88,6 @@ export class UpstreamPool {
 			const breaker = new CircuitBreaker({
 				...options.breaker,
 				clock,
-				onStateChange: options.onBreakerStateChange
-					? (from, to) => options.onBreakerStateChange?.(id, from, to)
-					: undefined,
 			});
 
 			const record: UpstreamRecord = {

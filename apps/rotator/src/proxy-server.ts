@@ -8,7 +8,7 @@ import { pipeline } from 'node:stream/promises';
 import type { Meter } from '@opentelemetry/api';
 import * as z from 'zod/mini';
 import { Agent, Pool, ProxyAgent, request as undiciRequest, type Dispatcher } from 'undici';
-import { computeBackoffDelay, DEFAULT_BACKOFF_POLICY, type BackoffPolicy } from './backoff.js';
+import { computeBackoffDelay, DEFAULT_BACKOFF_POLICY, type BackoffDecision, type BackoffPolicy } from './backoff.js';
 import type { CircuitBreakerOptions } from './circuit-breaker.js';
 import { systemClock, systemSleep, type Clock, type RandomFn, type SleepFn } from './clock.js';
 import type { RateLimitMode } from './config.js';
@@ -19,7 +19,7 @@ import {
 	normalizeHost,
 } from './destination-policy.js';
 import { createStderrLogger, formatSafeError, type RotatorLogger } from './logger.js';
-import { createRotatorMetrics, type RotatorMetrics } from './metrics.js';
+import { createRotatorMetrics, type RequestOutcome, type RotatorMetrics } from './metrics.js';
 import { InMemoryRateLimitStore } from './rate-limit/memory-store.js';
 import type { RateLimitPolicy, RateLimitStore } from './rate-limit/store.js';
 import { portSchema } from './validation.js';
@@ -440,14 +440,69 @@ export function createRotatorProxyServer(options: RotatorProxyServerOptions = {}
 		}
 	}
 
-	function refuseHttp(res: http.ServerResponse, req: http.IncomingMessage, target: ParsedTarget, reason: string): void {
+	function recordRequestMetric(
+		target: { readonly host: string; readonly port?: number },
+		upstream: string,
+		outcome: RequestOutcome,
+		statusCode: number,
+	): void {
 		metrics.recordRequest({
 			serverAddress: target.host,
-			serverPort: target.port,
-			upstream: 'none',
-			outcome: 'forbidden',
-			statusCode: 403,
+			...(target.port !== undefined ? { serverPort: target.port } : {}),
+			upstream,
+			outcome,
+			statusCode,
 		});
+	}
+
+	/** Computes the 429/503 backoff for one attempt and pauses the host when the decision says so. */
+	async function applyRetryAfterPause(
+		retryAfterHeader: string | undefined,
+		attempt: number,
+		host: string,
+	): Promise<BackoffDecision> {
+		const decision = computeBackoffDelay({
+			retryAfterHeader,
+			attempt,
+			now: new Date(clock.now()),
+			policy: backoff,
+			random,
+		});
+		if (decision.shouldPauseHost && decision.delayMs > 0) {
+			await pauseHost(host, decision.delayMs);
+		}
+		return decision;
+	}
+
+	/**
+	 * The shared tail of an established CONNECT tunnel: answer the client, forward any bytes already read from
+	 * either side, detach the early-client handlers and pipe the sockets. `remoteHead` is the upstream CONNECT
+	 * head (bytes the proxy sent after its headers), `clientHead` the bytes the client sent with its CONNECT.
+	 */
+	function establishTunnel(tunnel: {
+		readonly clientSocket: Duplex;
+		readonly remoteSocket: Duplex;
+		readonly clientHead: Buffer;
+		readonly remoteHead?: Buffer;
+		readonly onEarlyClientError: (error: Error) => void;
+		readonly onEarlyClientEnd: () => void;
+	}): void {
+		const { clientSocket, remoteSocket, clientHead, remoteHead, onEarlyClientError, onEarlyClientEnd } = tunnel;
+		clientSocket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
+		if (remoteHead && remoteHead.length > 0) {
+			clientSocket.write(remoteHead);
+		}
+		if (clientHead.length > 0) {
+			remoteSocket.write(clientHead);
+		}
+		clientSocket.off('error', onEarlyClientError);
+		clientSocket.off('end', onEarlyClientEnd);
+		trackSocket(remoteSocket);
+		pipeSockets(clientSocket, remoteSocket, logger);
+	}
+
+	function refuseHttp(res: http.ServerResponse, req: http.IncomingMessage, target: ParsedTarget, reason: string): void {
+		recordRequestMetric(target, 'none', 'forbidden', 403);
 		const problem = buildProblemJson(403, 'Forbidden destination', reason);
 		res.writeHead(403, {
 			'content-type': 'application/problem+json; charset=utf-8',
@@ -509,12 +564,7 @@ export function createRotatorProxyServer(options: RotatorProxyServerOptions = {}
 		try {
 			targetUrl = new URL(rawUrl);
 		} catch {
-			metrics.recordRequest({
-				serverAddress: 'unknown',
-				upstream: 'none',
-				outcome: 'bad_request',
-				statusCode: 400,
-			});
+			recordRequestMetric({ host: 'unknown' }, 'none', 'bad_request', 400);
 			res.writeHead(400, { 'content-type': 'text/plain; charset=utf-8' });
 			res.end('Forward proxy requires an absolute-form HTTP(S) target URL');
 			return;
@@ -525,12 +575,7 @@ export function createRotatorProxyServer(options: RotatorProxyServerOptions = {}
 		targetUrl.password = '';
 
 		if (targetUrl.protocol !== 'http:' && targetUrl.protocol !== 'https:') {
-			metrics.recordRequest({
-				serverAddress: normalizeHost(targetUrl.hostname) || 'unknown',
-				upstream: 'none',
-				outcome: 'bad_request',
-				statusCode: 400,
-			});
+			recordRequestMetric({ host: normalizeHost(targetUrl.hostname) || 'unknown' }, 'none', 'bad_request', 400);
 			res.writeHead(400, { 'content-type': 'text/plain; charset=utf-8' });
 			res.end(`Unsupported target protocol: ${targetUrl.protocol}`);
 			return;
@@ -603,13 +648,7 @@ export function createRotatorProxyServer(options: RotatorProxyServerOptions = {}
 				if (needsRateLimitSlot) {
 					const slot = await acquireRateLimitSlot(target, abortController.signal, throttleState);
 					if (!slot.allowed) {
-						metrics.recordRequest({
-							serverAddress: target.host,
-							serverPort: target.port,
-							upstream: 'none',
-							outcome: 'throttled',
-							statusCode: 429,
-						});
+						recordRequestMetric(target, 'none', 'throttled', 429);
 						res.writeHead(429, {
 							'content-type': 'text/plain; charset=utf-8',
 							'retry-after': String(Math.max(1, Math.ceil(slot.retryAfterMs / 1_000))),
@@ -628,13 +667,7 @@ export function createRotatorProxyServer(options: RotatorProxyServerOptions = {}
 					if (!acquired) {
 						const hasTried = triedUpstreams.size > 0;
 						const statusCode = hasTried ? 502 : 503;
-						metrics.recordRequest({
-							serverAddress: target.host,
-							serverPort: target.port,
-							upstream: 'none',
-							outcome: hasTried ? 'upstream_error' : 'no_upstream',
-							statusCode,
-						});
+						recordRequestMetric(target, 'none', hasTried ? 'upstream_error' : 'no_upstream', statusCode);
 						res.writeHead(statusCode, { 'content-type': 'text/plain; charset=utf-8' });
 						res.end(hasTried ? 'All eligible upstreams failed' : 'No healthy upstream available');
 						return;
@@ -645,13 +678,7 @@ export function createRotatorProxyServer(options: RotatorProxyServerOptions = {}
 						metrics.recordRotation(acquired.upstream.id);
 					}
 				} else if (!allowDirectWhenEmpty) {
-					metrics.recordRequest({
-						serverAddress: target.host,
-						serverPort: target.port,
-						upstream: 'none',
-						outcome: 'no_upstream',
-						statusCode: 503,
-					});
+					recordRequestMetric(target, 'none', 'no_upstream', 503);
 					res.writeHead(503, { 'content-type': 'text/plain; charset=utf-8' });
 					res.end('No upstream proxies configured and direct egress is disabled');
 					return;
@@ -704,13 +731,7 @@ export function createRotatorProxyServer(options: RotatorProxyServerOptions = {}
 							});
 							// Any CONNECT reply other than 407 proves the upstream proxy itself works.
 							pool.recordSuccess(upstream.id, lease.token);
-							metrics.recordRequest({
-								serverAddress: target.host,
-								serverPort: target.port,
-								upstream: upstream.id,
-								outcome: 'target_error',
-								statusCode: tunnelStatus,
-							});
+							recordRequestMetric(target, upstream.id, 'target_error', tunnelStatus);
 							res.writeHead(tunnelStatus, { 'content-type': 'text/plain; charset=utf-8' });
 							res.end(http.STATUS_CODES[tunnelStatus] ?? 'Target rejected');
 							return;
@@ -732,13 +753,7 @@ export function createRotatorProxyServer(options: RotatorProxyServerOptions = {}
 						serverPort: target.port,
 						error: formatSafeError(error),
 					});
-					metrics.recordRequest({
-						serverAddress: target.host,
-						serverPort: target.port,
-						upstream: upstreamLabel,
-						outcome: 'upstream_error',
-						statusCode: 502,
-					});
+					recordRequestMetric(target, upstreamLabel, 'upstream_error', 502);
 					res.writeHead(502, { 'content-type': 'text/plain; charset=utf-8' });
 					res.end('Bad gateway');
 					return;
@@ -770,17 +785,7 @@ export function createRotatorProxyServer(options: RotatorProxyServerOptions = {}
 
 				if (response.statusCode === 429 || response.statusCode === 503) {
 					const retryAfterHeader = readSingleHeader(response.headers['retry-after']);
-					const decision = computeBackoffDelay({
-						retryAfterHeader,
-						attempt: retryAttempt,
-						now: new Date(clock.now()),
-						policy: backoff,
-						random,
-					});
-
-					if (decision.shouldPauseHost && decision.delayMs > 0) {
-						await pauseHost(target.host, decision.delayMs);
-					}
+					const decision = await applyRetryAfterPause(retryAfterHeader, retryAttempt, target.host);
 
 					if (IDEMPOTENT_METHODS.has(method) && retryAttempt < backoff.maxAttempts) {
 						await response.body.dump();
@@ -793,13 +798,12 @@ export function createRotatorProxyServer(options: RotatorProxyServerOptions = {}
 				}
 
 				const responseHeaders = filterHeaders(response.headers as Record<string, string | string[] | undefined>, false);
-				metrics.recordRequest({
-					serverAddress: target.host,
-					serverPort: target.port,
-					upstream: upstreamLabel,
-					outcome: response.statusCode >= 400 ? 'target_error' : 'ok',
-					statusCode: response.statusCode,
-				});
+				recordRequestMetric(
+					target,
+					upstreamLabel,
+					response.statusCode >= 400 ? 'target_error' : 'ok',
+					response.statusCode,
+				);
 
 				res.writeHead(response.statusCode, responseHeaders);
 				if (method === 'HEAD') {
@@ -984,12 +988,7 @@ export function createRotatorProxyServer(options: RotatorProxyServerOptions = {}
 		});
 
 		if (!target) {
-			metrics.recordRequest({
-				serverAddress: 'unknown',
-				upstream: 'none',
-				outcome: 'bad_request',
-				statusCode: 400,
-			});
+			recordRequestMetric({ host: 'unknown' }, 'none', 'bad_request', 400);
 			if (!clientSocket.destroyed) {
 				clientSocket.end('HTTP/1.1 400 Bad Request\r\n\r\n');
 			}
@@ -997,13 +996,7 @@ export function createRotatorProxyServer(options: RotatorProxyServerOptions = {}
 		}
 
 		const refuseConnect = (reason: string): void => {
-			metrics.recordRequest({
-				serverAddress: target.host,
-				serverPort: target.port,
-				upstream: 'none',
-				outcome: 'forbidden',
-				statusCode: 403,
-			});
+			recordRequestMetric(target, 'none', 'forbidden', 403);
 			if (!clientSocket.destroyed) {
 				const problem = buildProblemJson(403, 'Forbidden destination', reason);
 				const length = Buffer.byteLength(problem);
@@ -1036,13 +1029,7 @@ export function createRotatorProxyServer(options: RotatorProxyServerOptions = {}
 
 			const slot = await acquireRateLimitSlot(target, abortController.signal, throttleState);
 			if (!slot.allowed) {
-				metrics.recordRequest({
-					serverAddress: target.host,
-					serverPort: target.port,
-					upstream: 'none',
-					outcome: 'throttled',
-					statusCode: 429,
-				});
+				recordRequestMetric(target, 'none', 'throttled', 429);
 				const retrySeconds = Math.max(1, Math.ceil(slot.retryAfterMs / 1_000));
 				if (!clientSocket.destroyed) {
 					clientSocket.end(`HTTP/1.1 429 Too Many Requests\r\nRetry-After: ${retrySeconds}\r\n\r\n`);
@@ -1052,48 +1039,36 @@ export function createRotatorProxyServer(options: RotatorProxyServerOptions = {}
 
 			if (pool.size === 0) {
 				if (!allowDirectWhenEmpty) {
-					metrics.recordRequest({
-						serverAddress: target.host,
-						serverPort: target.port,
-						upstream: 'none',
-						outcome: 'no_upstream',
-						statusCode: 503,
-					});
+					recordRequestMetric(target, 'none', 'no_upstream', 503);
 					if (!clientSocket.destroyed) {
 						clientSocket.end('HTTP/1.1 503 Service Unavailable\r\n\r\n');
 					}
 					return;
 				}
 
-				if (!resolved?.allowed) {
-					throw new Error('Direct egress target was not resolved before connecting');
-				}
-				const targetSocket = await openDirectSocket(
-					target.host,
-					target.port,
-					resolved.addresses,
-					abortController.signal,
-				);
-				if (abortController.signal.aborted || clientSocket.destroyed) {
-					targetSocket.destroy();
+				// `allowDirectWhenEmpty` implies the resolution above ran and passed (a refusal returns), so
+				// `resolved` is allowed here; the check narrows it for the compiler.
+				if (resolved?.allowed) {
+					const targetSocket = await openDirectSocket(
+						target.host,
+						target.port,
+						resolved.addresses,
+						abortController.signal,
+					);
+					if (abortController.signal.aborted || clientSocket.destroyed) {
+						targetSocket.destroy();
+						return;
+					}
+					recordRequestMetric(target, 'direct', 'ok', 200);
+					establishTunnel({
+						clientSocket,
+						remoteSocket: targetSocket,
+						clientHead: head,
+						onEarlyClientError,
+						onEarlyClientEnd,
+					});
 					return;
 				}
-				trackSocket(targetSocket);
-				metrics.recordRequest({
-					serverAddress: target.host,
-					serverPort: target.port,
-					upstream: 'direct',
-					outcome: 'ok',
-					statusCode: 200,
-				});
-				clientSocket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
-				if (head.length > 0) {
-					targetSocket.write(head);
-				}
-				clientSocket.off('error', onEarlyClientError);
-				clientSocket.off('end', onEarlyClientEnd);
-				pipeSockets(clientSocket, targetSocket, logger);
-				return;
 			}
 
 			const triedUpstreams = new Set<string>();
@@ -1102,13 +1077,7 @@ export function createRotatorProxyServer(options: RotatorProxyServerOptions = {}
 				if (!acquired) {
 					const hasTried = triedUpstreams.size > 0;
 					const statusCode = hasTried ? 502 : 503;
-					metrics.recordRequest({
-						serverAddress: target.host,
-						serverPort: target.port,
-						upstream: 'none',
-						outcome: hasTried ? 'upstream_error' : 'no_upstream',
-						statusCode,
-					});
+					recordRequestMetric(target, 'none', hasTried ? 'upstream_error' : 'no_upstream', statusCode);
 					if (!clientSocket.destroyed) {
 						clientSocket.end(
 							hasTried ? 'HTTP/1.1 502 Bad Gateway\r\n\r\n' : 'HTTP/1.1 503 Service Unavailable\r\n\r\n',
@@ -1148,28 +1117,13 @@ export function createRotatorProxyServer(options: RotatorProxyServerOptions = {}
 						let retryAfterLine = '';
 						if (result.statusCode === 429 || result.statusCode === 503) {
 							const retryAfterHeader = readSingleHeader(result.headers['retry-after']);
-							const decision = computeBackoffDelay({
-								retryAfterHeader,
-								attempt: 0,
-								now: new Date(clock.now()),
-								policy: backoff,
-								random,
-							});
-							if (decision.shouldPauseHost && decision.delayMs > 0) {
-								await pauseHost(target.host, decision.delayMs);
-							}
+							await applyRetryAfterPause(retryAfterHeader, 0, target.host);
 							if (retryAfterHeader) {
 								retryAfterLine = `Retry-After: ${retryAfterHeader}\r\n`;
 							}
 						}
 
-						metrics.recordRequest({
-							serverAddress: target.host,
-							serverPort: target.port,
-							upstream: acquired.upstream.id,
-							outcome: 'target_error',
-							statusCode: result.statusCode,
-						});
+						recordRequestMetric(target, acquired.upstream.id, 'target_error', result.statusCode);
 						if (!clientSocket.destroyed) {
 							clientSocket.end(`HTTP/1.1 ${result.statusCode} ${result.statusMessage}\r\n${retryAfterLine}\r\n`);
 						}
@@ -1183,24 +1137,15 @@ export function createRotatorProxyServer(options: RotatorProxyServerOptions = {}
 					}
 
 					pool.recordSuccess(acquired.upstream.id, acquired.token);
-					metrics.recordRequest({
-						serverAddress: target.host,
-						serverPort: target.port,
-						upstream: acquired.upstream.id,
-						outcome: 'ok',
-						statusCode: 200,
+					recordRequestMetric(target, acquired.upstream.id, 'ok', 200);
+					establishTunnel({
+						clientSocket,
+						remoteSocket: result.socket,
+						clientHead: head,
+						remoteHead: result.head,
+						onEarlyClientError,
+						onEarlyClientEnd,
 					});
-					clientSocket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
-					if (result.head.length > 0) {
-						clientSocket.write(result.head);
-					}
-					if (head.length > 0) {
-						result.socket.write(head);
-					}
-					clientSocket.off('error', onEarlyClientError);
-					clientSocket.off('end', onEarlyClientEnd);
-					trackSocket(result.socket);
-					pipeSockets(clientSocket, result.socket, logger);
 					return;
 				} catch (error) {
 					if (abortController.signal.aborted) {
