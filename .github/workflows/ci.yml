@@ -185,6 +185,7 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
+      packages: read # pnpm verifies lockfile entries against npm.pkg.github.com
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -265,6 +266,8 @@ jobs:
           CONTAINER_ENGINE: docker
           BUILDKIT_GHA_CACHE: "1"
           BUILDKIT_GHA_CACHE_WRITE: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && '1' || '0' }}
+          NODE_AUTH_TOKEN: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && secrets.GITHUB_TOKEN || '' }}
+          pnpm_config__auth: '{"https://npm.pkg.github.com":{"@espoem":{"authToken":"${NODE_AUTH_TOKEN}"}}}'
         run: bash scripts/build-images.sh
       - name: The normalizer image ships its migrations and runs as non-root
         run: |
