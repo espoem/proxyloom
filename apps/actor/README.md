@@ -1,5 +1,3 @@
-# proxyloom Actor
+# proxyloom crawl runner (`@proxyloom/actor`)
 
-Crawls the NRPZS provider list and detail pages and, when the input gives an `emaStartUrl`, the EMA EPAR pages,
-through the proxyloom rotator. Each Source is its own host with its own rate limit. See `docs/runbooks/actor.md`,
-`docs/adr/0004-rotator-placement.md` and `docs/adr/0006-ema-second-source.md` in the repository.
+Thin internal crawl runner that executes `@espoem/nrpzs-scraper` and `@espoem/ema-epar-scraper` through the in-process `@proxyloom/rotator` proxy and delivers validated records to the ingest API with OpenTelemetry trace propagation. See `docs/adr/0004-rotator-placement.md`, `docs/adr/0006-ema-second-source.md`, and `docs/adr/0014-consume-npm-scrapers-remove-apify.md`.

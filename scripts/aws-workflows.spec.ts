@@ -52,46 +52,18 @@ describe('the AWS workflows', () => {
 		expect(deploy).toContain('^(512|1024|2048)$');
 	});
 
-	it('pushes the Actor in a job of its own that waits for the deploy job, so after the production approval', () => {
-		expect(job('apify-push')).toContain('needs: deploy');
-		expect(job('apify-run')).toContain('needs: [deploy, apify-push]');
-		expect(job('deploy')).toContain('needs: armed');
-		expect(job('apify-push')).toContain('--wait-for-finish');
+	it('has no Apify jobs, tokens, or CLI installs in deploy.yml (ADR 0014)', () => {
+		expect(deploy).not.toContain('apify-push');
+		expect(deploy).not.toContain('apify-run');
+		expect(deploy).not.toContain('APIFY_TOKEN');
 		expect(deploy).not.toContain('apify/push-actor-action');
-	});
-
-	it('keeps the Apify token and every AWS credential in different jobs', () => {
-		for (const name of ['armed', 'apify-push', 'apify-run']) {
-			expect(job(name)).not.toContain('id-token: write');
-			expect(job(name)).not.toContain('configure-aws-credentials');
-			expect(job(name)).not.toMatch(/\baws /);
-		}
+		expect(deploy).not.toMatch(/\bnpx |\bnpm (i|install) |\bdlx /);
+		expect(job('armed')).not.toContain('id-token: write');
+		expect(job('armed')).not.toContain('configure-aws-credentials');
+		expect(job('armed')).not.toMatch(/\baws /);
+		expect(job('deploy')).toContain('needs: armed');
 		expect(job('deploy')).toContain('id-token: write');
 		expect(job('deploy')).not.toMatch(/APIFY_TOKEN|INGEST_TOKEN/);
-	});
-
-	it('runs the pinned apify-cli from node_modules, not an action, npx or a global install', () => {
-		const push = job('apify-push');
-		expect(push).toContain('tools/apify/node_modules/.bin/apify push');
-		// The CLI is installed from its own lockfile, before the step that holds the token.
-		expect(push.indexOf('working-directory: tools/apify')).toBeLessThan(push.indexOf('secrets.APIFY_TOKEN'));
-		expect(deploy).not.toMatch(/\bnpx |\bnpm (i|install) |\bdlx /);
-		const manifest = readFileSync(repo('tools/apify/package.json'), 'utf8');
-		expect(manifest).toMatch(/"apify-cli": "\d+\.\d+\.\d+"/);
-		// The tree is held to 14 days by pnpm itself, on every frozen install.
-		expect(readFileSync(repo('tools/apify/pnpm-workspace.yaml'), 'utf8')).toMatch(/^minimumReleaseAge: 20160$/m);
-		expect(readFileSync(repo('scripts/package.json'), 'utf8')).not.toContain('apify-cli');
-	});
-
-	it('hands each token over as the environment of one step, never on a command line or into the summary', () => {
-		expect(deploy).not.toMatch(/--token|APIFY_TOKEN[^\n]*(echo|curl)|INGEST_TOKEN[^\n]*(echo|curl)/);
-		expect(deploy.match(/secrets\.APIFY_TOKEN/g)).toHaveLength(2);
-		expect(job('apify-run').match(/secrets\.INGEST_TOKEN/g)).toHaveLength(1);
-	});
-
-	it('hands the ingest URL to the Apify job as a job output and keeps it out of the job summary', () => {
-		expect(job('deploy')).toContain('ingest_url: ${{ steps.url.outputs.ingest_url }}');
-		expect(job('apify-run')).toContain('INGEST_URL: ${{ needs.deploy.outputs.ingest_url }}');
 		expect(job('deploy')).toContain("OutputKey!='IngestUrl'");
 	});
 
@@ -129,8 +101,6 @@ describe('the deploy workflow arms the teardown first', () => {
 		expect(armed).toContain('> 10800');
 		expect(armed).toContain('actions: read');
 		expect(armed).not.toContain('id-token');
-		// A mistyped start URL is found before anything is created.
-		expect(armed).toContain('^https://nrpzs\\.uzis\\.cz/');
 	});
 
 	it('checks the teardown role exists before it creates anything', () => {

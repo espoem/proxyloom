@@ -5,8 +5,7 @@ name: deploy
 # an explicit teardown run. GitHub cannot start a run at a chosen time, so the hourly schedule is the delayed trigger.
 # The `armed` job refuses to start anything unless the teardown is in place (variable, role, enabled workflow, and a
 # successful teardown run in the last three hours). The session lasts an hour, so it is renewed before every long phase.
-# The Apify token never shares a job with an AWS credential: `apify-push` and `apify-run` hold the token and no `id-token`, and
-# the `deploy` job holds the role and never sees the token. Runs from `main` only, and needs owner approval of the `production` environment. Runbook: docs/runbooks/production.md. Decision: docs/adr/0009-aws-and-apify-deploy.md.
+# Runs from `main` only, and needs owner approval of the `production` environment. Runbook: docs/runbooks/production.md. Decision: docs/adr/0009-aws-and-apify-deploy.md (updated by docs/adr/0014-consume-npm-scrapers-remove-apify.md).
 on:
   workflow_dispatch:
     inputs:
@@ -57,13 +56,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           TEARDOWN_ROLE_ARN: ${{ vars.AWS_TEARDOWN_ROLE_ARN }}
-          ACTOR_START_URL: ${{ vars.ACTOR_START_URL }}
         run: |
-          # The Apify run crawls this one host and nothing else (scripts/apify-run.ts says the same); a typo is found now, not after the deploy.
-          if [[ ! "${ACTOR_START_URL}" =~ ^https://nrpzs\.uzis\.cz/[^[:space:]#]*[?\&]okres=CZ[0-9A-Z]{4}([\&#][^[:space:]]*)?$ ]]; then
-            echo "The repository variable ACTOR_START_URL must be a per-district NRPZS list: an https://nrpzs.uzis.cz/ URL whose okres parameter is a district code such as CZ0642 (docs/runbooks/actor.md); nothing has been created yet." >&2
-            exit 1
-          fi
           if [[ ! "${TEARDOWN_ROLE_ARN}" =~ ^arn:aws:iam::[0-9]{12}:role/proxyloom-github-teardown$ ]]; then
             echo "The repository variable AWS_TEARDOWN_ROLE_ARN is not set to the teardown role: nothing would remove this deployment (runbook step 5)." >&2
             exit 1
@@ -88,42 +81,6 @@ jobs:
             exit 1
           fi
           echo "The teardown is armed (last proof ${proven})."
-
-  apify-push:
-    # After the deploy job, so after the owner's approval of `production`: nobody with write access can publish a build to the
-    # Apify account before the reviewer was asked. The cost: a build that fails leaves the deployment to its TTL.
-    needs: deploy
-    if: ${{ github.repository == 'espoem/proxyloom' && github.ref == 'refs/heads/main' && needs.deploy.result == 'success' }}
-    name: push the Actor to Apify
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    # Holds the Apify token and no AWS credential: no `id-token`, so no job step can mint an AWS session. The environment
-    # (branch policy: main, no reviewers) keeps the secrets away from every other branch.
-    environment: apify
-    permissions:
-      contents: read # checkout
-      packages: read # fetch @espoem packages
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup-workspace
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-          store-cache: "false"
-      - name: Build the Actor bundle (the platform never uploads node_modules)
-        run: scripts/actor-platform-bundle.sh
-      # `apify-cli` is the version tools/apify/pnpm-lock.yaml pins; that workspace refuses any package younger than 14 days
-      # (minimumReleaseAge), on every frozen install. Run from node_modules: no action, no package runner, no fetch of a newer
-      # CLI at run time. The token is in the environment of this one step, and of no install step.
-      - name: Install the Apify CLI (its own lockfile, nothing younger than 14 days)
-        working-directory: tools/apify
-        run: pnpm install --frozen-lockfile
-      - name: Push the Actor to Apify and wait for the build
-        env:
-          APIFY_TOKEN: ${{ secrets.APIFY_TOKEN }}
-          APIFY_CLI_DISABLE_TELEMETRY: "1"
-        run: tools/apify/node_modules/.bin/apify push --dir "${RUNNER_TEMP}/proxyloom-actor-platform" --force --wait-for-finish 900
 
   deploy:
     needs: armed
@@ -299,32 +256,3 @@ jobs:
         run: |
           aws cloudformation describe-stack-events --stack-name "${STACK}" \
             --query "StackEvents[?contains(ResourceStatus, 'FAILED')].[LogicalResourceId,ResourceStatusReason]" --output text | head -40 || true
-
-  apify-run:
-    needs: [deploy, apify-push]
-    name: run the Actor once on the platform
-    if: ${{ github.repository == 'espoem/proxyloom' && github.ref == 'refs/heads/main' && needs.deploy.result == 'success' && needs.apify-push.result == 'success' }}
-    runs-on: ubuntu-latest
-    # The run is bounded in scripts/apify-run.ts (platform timeout 300 s, local deadline 330 s, then an abort that is checked).
-    timeout-minutes: 15
-    environment: apify
-    permissions:
-      contents: read # checkout
-      packages: read # fetch @espoem packages
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup-workspace
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-          store-cache: "false"
-      # The ingest token is the same value as the SSM parameter /proxyloom/ingest-token (runbook: it is stored in both places
-      # from one host-side command). A mismatch shows as a 401 from the ingest API in this run.
-      - name: Run the Actor once on the platform, on a tiny allowlist
-        env:
-          APIFY_TOKEN: ${{ secrets.APIFY_TOKEN }}
-          INGEST_TOKEN: ${{ secrets.INGEST_TOKEN }}
-          INGEST_URL: ${{ needs.deploy.outputs.ingest_url }}
-          ACTOR_START_URL: ${{ vars.ACTOR_START_URL }}
-        run: node scripts/apify-run.ts

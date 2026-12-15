@@ -41,12 +41,11 @@ interface Rule {
 const COVERAGE: Record<string, Rule> = {
 	FastAPI: { where: ['FastAPI'], proof: ['TestClient'], adr: /FastAPI/ },
 	Pydantic: { where: ['BaseModel'], proof: ['ValidationError'], adr: /Pydantic/ },
-	'Apify Actor': {
-		where: ['Actor', 'apify', /^FROM .*apify\/actor-node/],
-		proof: ['runActor', 'verdict'],
-		adr: /Apify/,
+	'npm scrapers': {
+		where: ['scrapeNrpzs', 'scrapeEma', /^FROM .*node:26-alpine/],
+		proof: ['runActor'],
+		adr: /rotator|npm scrapers/,
 	},
-	Crawlee: { where: ['CheerioCrawler'], proof: ['crawlSource'], adr: /Crawlee/ },
 	'Rotating HTTP proxy': {
 		where: ['computeGcraParameters', 'createRotatorProxyServer'],
 		proof: ['createRotatorProxyServer', 'InMemoryRateLimitStore'],
@@ -97,7 +96,7 @@ const COVERAGE: Record<string, Rule> = {
 	Monorepo: {
 		where: [/"namedInputs"/, /^\s+- apps\/\*$/, /^\[tool\.uv\.workspace\]$/],
 		// Tests that import across workspace packages: the TypeScript package name and the Python one.
-		proof: ['@espoem/proxyloom-contracts', /^proxyloom_contracts\b/],
+		proof: ['@proxyloom/rotator', /^proxyloom_contracts\b/],
 		adr: /Nx/,
 	},
 };

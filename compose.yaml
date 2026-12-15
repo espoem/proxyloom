@@ -2,7 +2,7 @@
 # Works with `podman compose` (PODMAN_COMPOSE_PROVIDER=docker-compose, pinned in mise.toml) and `docker compose`.
 # Everything publishes on 127.0.0.1 only. Images are pinned by the digest of their multi-arch index.
 # Ports can be overridden: TINYPROXY_1_PORT, TINYPROXY_2_PORT, FIXTURE_PORT.
-# See docs/runbooks/actor.md for the rootless Podman notes.
+# See docs/runbooks/local.md for the rootless Podman notes.
 services:
   tinyproxy-1:
     # docker.io/kalaksi/tinyproxy:1.7 (tinyproxy 1.11.3)

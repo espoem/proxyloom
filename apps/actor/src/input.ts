@@ -1,6 +1,6 @@
+import { DISTRICT_BY_CODE } from '@espoem/nrpzs-scraper';
 import { normalizeHost, noWhitespaceOrControl, parseHostRates } from '@proxyloom/rotator';
 import * as z from 'zod/mini';
-import { DISTRICT_BY_CODE } from './nrpzs-districts.js';
 
 /**
  * Used when the run supplies no `hostRates`. Each Source has a limit of its own: one request per second to NRPZS,

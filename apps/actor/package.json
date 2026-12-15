@@ -6,38 +6,26 @@
 	"main": "./dist/main.js",
 	"scripts": {
 		"lint": "oxlint --deny-warnings src",
-		"integration": "vitest run --config vitest.integration.config.mts",
 		"start": "node ./dist/main.js"
 	},
 	"dependencies": {
-		"@crawlee/cheerio": "4.0.0-rc.3",
-		"@crawlee/impit-client": "4.0.0-rc.3",
-		"@espoem/proxyloom-contracts": "workspace:*",
+		"@espoem/ema-epar-scraper": "0.1.1",
+		"@espoem/nrpzs-scraper": "0.1.1",
 		"@opentelemetry/api": "1.10.0",
 		"@opentelemetry/sdk-node": "0.301.2",
 		"@opentelemetry/semantic-conventions": "1.45.0",
 		"@proxyloom/rotator": "workspace:*",
-		"ajv": "8.20.0",
-		"apify": "4.0.0-rc.2",
-		"cheerio": "1.2.0",
 		"cockatiel": "4.0.0",
 		"tslib": "2.9.1",
 		"zod": "4.6.7"
 	},
 	"devDependencies": {
 		"@opentelemetry/sdk-metrics": "3.1.1",
-		"@opentelemetry/sdk-trace": "3.1.1",
-		"testcontainers": "12.2.2"
+		"@opentelemetry/sdk-trace": "3.1.1"
 	},
 	"nx": {
 		"name": "actor",
 		"targets": {
-			"integration": {
-				"cache": false,
-				"dependsOn": [
-					"build"
-				]
-			},
 			"bundle": {
 				"executor": "nx:run-commands",
 				"cache": false,
@@ -46,7 +34,7 @@
 				],
 				"options": {
 					"cwd": "{workspaceRoot}",
-					"command": "rm -rf tmp/actor-bundle && pnpm_config_supported_architectures='{\"os\":[\"linux\"],\"cpu\":[\"x64\",\"arm64\"],\"libc\":[\"musl\"]}' pnpm --filter @proxyloom/actor deploy --prod tmp/actor-bundle && cp -R apps/actor/.actor tmp/actor-bundle/.actor"
+					"command": "rm -rf tmp/actor-bundle && pnpm_config_supported_architectures='{\"os\":[\"linux\"],\"cpu\":[\"x64\",\"arm64\"],\"libc\":[\"musl\"]}' pnpm --filter @proxyloom/actor deploy --prod tmp/actor-bundle"
 				}
 			}
 		}

@@ -44,24 +44,7 @@ spec:
           enableServiceLinks: false
           serviceAccountName: {{ include "proxyloom.serviceAccountName" . }}
           securityContext:
-            {{- include "proxyloom.podSecurityContext" (dict "uid" 100) | nindent 12 }}
-          initContainers:
-            # A ConfigMap subPath mount would make the kubelet create key_value_stores/ as root inside the emptyDir, and
-            # the Actor could not write its OUTPUT there. The Actor's own image (Alpine) copies the input instead.
-            - name: input
-              image: {{ .Values.images.actor }}
-              imagePullPolicy: {{ .Values.imagePullPolicy }}
-              command: ["sh", "-c", "mkdir -p /tmp/storage/key_value_stores/default && cp /input/INPUT.json /tmp/storage/key_value_stores/default/INPUT.json"]
-              securityContext:
-                {{- include "proxyloom.containerSecurityContext" . | nindent 16 }}
-              resources:
-                {{- toYaml .Values.resources.actor | nindent 16 }}
-              volumeMounts:
-                - name: storage
-                  mountPath: /tmp/storage
-                - name: input
-                  mountPath: /input
-                  readOnly: true
+            {{- include "proxyloom.podSecurityContext" (dict "uid" 1000) | nindent 12 }}
           containers:
             - name: actor
               image: {{ .Values.images.actor }}
@@ -69,12 +52,10 @@ spec:
               securityContext:
                 {{- include "proxyloom.containerSecurityContext" . | nindent 16 }}
               env:
-                - name: APIFY_LOCAL_STORAGE_DIR
-                  value: /tmp/storage
-                - name: CRAWLEE_STORAGE_DIR
-                  value: /tmp/storage
-                - name: APIFY_DISABLE_OUTDATED_WARNING
-                  value: "1"
+                - name: ACTOR_INPUT_FILE
+                  value: /input/INPUT.json
+                - name: ACTOR_OUTPUT_FILE
+                  value: /tmp/storage/OUTPUT
                 - name: INGEST_URL
                   value: {{ printf "http://ingest:%v" .Values.services.ingest.port | quote }}
                 {{- if .Values.actor.upstreams }}
@@ -93,6 +74,9 @@ spec:
               volumeMounts:
                 - name: storage
                   mountPath: /tmp/storage
+                - name: input
+                  mountPath: /input
+                  readOnly: true
           volumes:
             - name: storage
               emptyDir: {}

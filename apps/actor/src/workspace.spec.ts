@@ -14,7 +14,7 @@ describe('workspace configuration the actor depends on', () => {
 });
 
 describe('Actor Dockerfile', () => {
-	const dockerfile = readFileSync(join(import.meta.dirname, '..', '.actor', 'Dockerfile'), 'utf8');
+	const dockerfile = readFileSync(join(import.meta.dirname, '..', 'Dockerfile'), 'utf8');
 	const users = dockerfile.split('\n').filter((line) => /^USER\s/i.test(line.trim()));
 
 	it('ends with a non-root USER, set before the CMD', () => {

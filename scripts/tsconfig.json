@@ -10,9 +10,5 @@
 		"types": ["node", "vitest/globals"]
 	},
 	"include": ["*.ts", "*.mts"],
-	"references": [
-		{
-			"path": "../apps/actor"
-		}
-	]
+	"references": []
 }
