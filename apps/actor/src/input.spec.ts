@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import { parseHostRates } from '@proxyloom/rotator';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_HOST_RATES, DEFAULT_MAX_REQUESTS, parseActorInput } from './input.js';
@@ -251,78 +250,5 @@ describe('ingest delivery input', () => {
 		const attempt = () => parseActorInput({ startUrl, ingestUrl: 'https://ingest.example/', ingestToken: secret });
 		expect(attempt).toThrow(RangeError);
 		expect(attempt).not.toThrow(ingestToken);
-	});
-});
-
-// Apify validates the input against `.actor/input_schema.json` before the run starts; `parseActorInput` is the authority.
-// A value the schema lets through but the model refuses would fail the run at start instead of at input validation.
-describe('the Apify input schema agrees with the model', () => {
-	const schema = JSON.parse(readFileSync(new URL('../.actor/input_schema.json', import.meta.url), 'utf8')) as {
-		properties: Record<string, { pattern?: string; minLength?: number; maxLength?: number }>;
-	};
-	const accepts = (field: string, value: string) => {
-		const { pattern, minLength = 0, maxLength = Infinity } = schema.properties[field]!;
-		return value.length >= minLength && value.length <= maxLength && new RegExp(pattern ?? '.*', 'u').test(value);
-	};
-	const startUrl = NRPZS_LIST;
-	const token = 'a'.repeat(32);
-	const modelAccepts = (extra: object) => {
-		try {
-			parseActorInput({ startUrl, ...extra });
-			return true;
-		} catch {
-			return false;
-		}
-	};
-
-	const candidates = [
-		'https://ingest.example',
-		'https://ingest.example/',
-		'https://abc.lambda-url.eu-north-1.on.aws/',
-		'https://ingest.example:8443',
-		'http://localhost:8080',
-		'http://127.0.0.1',
-		'http://[::1]:9',
-		'http://ingest.example',
-		'https://x\u0001',
-		'https://x:99999999',
-		'https://a:b',
-		'https://%00',
-		'https://',
-		'https://x\n',
-		'https://ingest.example/path',
-		'https://u:p@ingest.example',
-		'ftp://ingest.example',
-		'https://x.y/.',
-	];
-	const letThrough = candidates.filter((ingestUrl) => accepts('ingestUrl', ingestUrl));
-
-	it('has candidates the schema lets through, and candidates it refuses', () => {
-		expect(letThrough.length).toBeGreaterThan(5);
-		expect(letThrough.length).toBeLessThan(candidates.length);
-	});
-
-	it.each(letThrough)('lets nothing through that the model refuses: ingestUrl %j', (ingestUrl) =>
-		expect(modelAccepts({ ingestUrl, ingestToken: token })).toBe(true),
-	);
-
-	// The Apify CLI refuses `minLength`, `maxLength` and `pattern` on an `isSecret` field ("is not allowed"), so the schema
-	// cannot constrain the token and the model alone refuses a bad one at the start of the run.
-	it('puts no constraint on the secret token, which the Apify CLI would refuse', () => {
-		const { pattern, minLength, maxLength } = schema.properties['ingestToken']!;
-		expect({ pattern, minLength, maxLength }).toEqual({});
-	});
-
-	it.each(['a'.repeat(15), 'a'.repeat(513), `${token}\n`, `${token} x`, `${token}\u0085`, `${token}\u007f`])(
-		'refuses the token %#',
-		(ingestToken) => {
-			expect(modelAccepts({ ingestUrl: 'https://ingest.example', ingestToken })).toBe(false);
-		},
-	);
-
-	it('accepts a token of 16 to 512 visible characters', () => {
-		for (const ingestToken of ['a'.repeat(16), token, 'a'.repeat(512)]) {
-			expect(modelAccepts({ ingestUrl: 'https://ingest.example', ingestToken })).toBe(true);
-		}
 	});
 });

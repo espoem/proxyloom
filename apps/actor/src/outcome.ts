@@ -1,4 +1,13 @@
-import type { CrawlSummary } from './crawler.js';
+export interface CrawlSummary {
+	readonly recordsPushed: number;
+	readonly recordsInvalid: number;
+	readonly requestsSucceeded: number;
+	readonly requestsFailed: number;
+	readonly skippedByRobots: readonly string[];
+	readonly emptyListPages: number;
+	readonly driftedDetailPages: number;
+	readonly rateLimited: boolean;
+}
 
 /** A run fails when more than this share of its requests failed after their retries. */
 const MAX_FAILURE_RATIO = 0.5;

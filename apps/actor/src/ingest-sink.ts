@@ -1,6 +1,9 @@
 import { context, propagation, SpanKind, SpanStatusCode, trace } from '@opentelemetry/api';
 import { ExponentialBackoff, handleWhen, retry } from 'cockatiel';
-import type { RecordSink } from './crawler.js';
+
+export interface RecordSink<T = object> {
+	push(record: T): Promise<void>;
+}
 
 /** The ingest API refuses a body above 200000 bytes (docs/adr/0005); stay under it with room for the envelope. */
 export const MAX_BATCH_BYTES = 190_000;

@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { CrawlSummary } from './crawler.js';
-import { evaluateOutcome } from './outcome.js';
+import { evaluateOutcome, type CrawlSummary } from './outcome.js';
 
 function summary(overrides: Partial<CrawlSummary>): CrawlSummary {
 	return {

@@ -17,3 +17,4 @@ Every decision that shapes proxyloom has an ADR here. The status is read from ea
 | [0011](0011-regenerated-evidence.md)                        | Regenerated evidence                                  | accepted |
 | [0012](0012-apify-secret-input-schema.md)                   | Apify secret input schema                             | accepted |
 | [0013](0013-accuracy-evaluation-after-each-crawl.md)        | Accuracy evaluation after each crawl                  | accepted |
+| [0014](0014-consume-npm-scrapers-remove-apify.md)           | Consume npm scrapers and remove Apify runtime         | accepted |

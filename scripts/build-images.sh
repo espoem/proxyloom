@@ -8,7 +8,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 engine=${CONTAINER_ENGINE:-podman}
 
-# The Actor and rotator images are built from `pnpm deploy --prod` bundles, the same way the Apify image is.
+# The runner and rotator images are built from `pnpm deploy --prod` bundles.
 pnpm exec nx run-many -t bundle -p actor rotator
 
 # The five image builds are independent, so run them in parallel; each one's output goes to its own log file.
@@ -40,7 +40,7 @@ build_image fixture apps/actor/fixtures/Dockerfile proxyloom-fixture:local . &
 pids+=("$!")
 build_image rotator apps/rotator/Dockerfile proxyloom-rotator:local tmp/rotator-bundle &
 pids+=("$!")
-build_image actor apps/actor/.actor/Dockerfile proxyloom-actor:local tmp/actor-bundle &
+build_image actor apps/actor/Dockerfile proxyloom-actor:local tmp/actor-bundle &
 pids+=("$!")
 
 failed=0

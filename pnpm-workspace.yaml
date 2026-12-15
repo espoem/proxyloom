@@ -13,6 +13,8 @@ allowBuilds:
   ssh2: false
 
 minimumReleaseAgeExclude:
+  - '@espoem/nrpzs-scraper@0.1.1'
+  - '@espoem/ema-epar-scraper@0.1.1'
   - 'cross-spawn@7.1.1'
   - '@commitlint/cli@21.3.0'
   - '@commitlint/config-conventional@21.3.0'

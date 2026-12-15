@@ -12,9 +12,6 @@
 	"references": [
 		{
 			"path": "../rotator/tsconfig.lib.json"
-		},
-		{
-			"path": "../../packages/contracts/ts/tsconfig.lib.json"
 		}
 	],
 	"exclude": [

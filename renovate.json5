@@ -5,6 +5,12 @@
 	extends: ['config:recommended', 'helpers:pinGitHubActionDigests'],
 	// Managers (npm with pnpm, pep621/uv, mise, github-actions) use their default file patterns.
 	// Newest majors ship as separate PRs (the default); minors and patches are grouped, weekly.
+	hostRules: [
+		{
+			matchHost: 'npm.pkg.github.com',
+			token: '{{ secrets.GITHUB_PACKAGES_TOKEN }}',
+		},
+	],
 	packageRules: [
 		{
 			matchUpdateTypes: ['minor', 'patch'],
@@ -20,11 +26,11 @@
 			matchDepNames: ['trivy', 'aqua:aquasecurity/trivy', 'aquasecurity/trivy'],
 			groupName: 'trivy',
 		},
-		// Crawlee and the Apify SDK ship as a matched pair (issue 22: Crawlee 4.0.0-rc.3 with apify 4.0.0-rc.2);
-		// they move together in one PR, never one without the other.
+		// First-party scrapers published to GitHub Packages from espoem/apify-actors (ADR 0014).
 		{
-			matchPackageNames: ['apify', 'crawlee', '@crawlee/**'],
-			groupName: 'crawlee and apify',
+			matchPackageNames: ['@espoem/nrpzs-scraper', '@espoem/ema-epar-scraper'],
+			registryUrls: ['https://npm.pkg.github.com'],
+			groupName: 'espoem scrapers',
 		},
 		// cross-spawn@<7.1.1 is overridden in pnpm-workspace.yaml for v7 security fixes; v8 is ESM-only
 		// with named exports and breaks CJS transitive consumers.

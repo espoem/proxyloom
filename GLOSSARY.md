@@ -24,14 +24,11 @@ The domain language of proxyloom. Code, APIs, events, and docs use these terms w
 - **Destination policy**: the rotator's SSRF guard that refuses HTTP and `CONNECT` targets in loopback, link-local (`169.254.0.0/16`, `fe80::/10`, including cloud metadata), and unspecified address ranges with `403 application/problem+json` unless `ROTATOR_ALLOW_PRIVATE_TARGETS=true`.
 - **Resolved addresses**: the addresses a target name resolves to, each checked by the destination policy (`checkResolvedAddresses`); the rotator resolves once and connects to the checked address so DNS rebinding cannot swap it.
 - **Generation token (generation)**: the circuit breaker's state-epoch number returned by `acquire` and required by `recordSuccess`, `recordFailure` and `releaseProbe`, so a stale result from an earlier state is ignored.
-- **Actor**: the Apify program in `apps/actor` that crawls a Source and pushes records to its dataset; it runs locally with `apify run` and on the Apify platform from the same code.
-- **Dataset (pushData)**: the Apify (and Crawlee) append-only store where the Actor pushes one item per valid record; locally `storage/datasets/default`.
+- **Actor**: the internal crawl runner in `apps/actor` that runs `@espoem/nrpzs-scraper` and `@espoem/ema-epar-scraper` through the in-process rotator and pushes records to ingest.
 - **NRPZS**: the Czech national register of healthcare providers (`Národní registr poskytovatelů zdravotních služeb`, ÚZIS ČR), the primary Source, published under CC BY 4.0.
 - **Fixture site**: the static look-alike of the NRPZS list and detail pages (and EMA EPAR pages) in `apps/actor/fixtures`, built on the live layout of the captures in `fixtures/live-2026-12-09`, served on loopback or the compose network so crawls and tests never touch the real Source.
-- **Layout drift**: a page whose layout no longer matches its extractor: a list page that links no detail page, or a detail page missing a required field. The Actor logs a structured `Layout drift` warning, counts it in the `proxyloom.actor.layout_drift` metric, and fails the run when a list page yields no link.
-- **robots.txt exclusion (skippedByRobots)**: a URL the Source's `robots.txt` disallows for the crawler; Crawlee skips it before any request and the Actor reports it in `skippedByRobots`.
-- **In-process rotator (createRotatorProxyServer)**: the rotator started inside the Actor process on loopback and an ephemeral port, used identically locally and on Apify (ADR 4).
-- **Record validator**: the Ajv `Ajv2020` check of each scraped record against `provider.record.v1` from `@espoem/proxyloom-contracts`, plus the IČO checksum and control-character rules the generated schema lacks; invalid records are counted and logged by path and rule, never by value.
+- **robots.txt exclusion (skippedByRobots)**: a URL the Source's `robots.txt` disallows for the crawler, reported in `skippedByRobots`.
+- **In-process rotator (createRotatorProxyServer)**: the rotator started inside the runner process on loopback and an ephemeral port (ADR 4, ADR 14).
 - **release-please**: the tool that opens release pull requests, versions the product, and creates tags and GitHub Releases from Conventional Commits.
 - **Renovate**: the self-hosted dependency update bot that proposes upgrades through pull requests.
 - **Build provenance**: a signed attestation describing how an artifact was built, verified with `gh attestation verify`.
@@ -88,7 +85,6 @@ The domain language of proxyloom. Code, APIs, events, and docs use these terms w
 - **Ingest URL**: the Function URL of ingest-api. It has no AWS authentication; the service checks the bearer token.
 - **Probe queue**: the SQS queue that receives a copy of every `provider.upserted` event, so the deploy smoke can see the normalizer's result.
 - **Migration function (migrate)**: the Lambda in the VPC that applies the SQL migrations, because the database has no route from the GitHub runner.
-- **Platform bundle**: the directory `apify push` uploads (`tmp/actor-platform`), with the dependencies under `vendor/` because the Apify CLI never uploads `node_modules`.
 - **Teardown role**: `proxyloom-github-teardown`, the role the hourly workflow assumes. It deletes only resources tagged `project=proxyloom` or named `proxyloom-*`.
 
 ## Documentation and evidence

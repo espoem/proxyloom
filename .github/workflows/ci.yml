@@ -56,10 +56,7 @@ jobs:
           git diff --exit-code packages/contracts
           test -z "$(git status --porcelain packages/contracts)"
       - name: Packages next to the deploy credentials are at least 14 days old
-        run: |
-          node scripts/lockfile-age.ts
-          # The Apify CLI tree has its own lockfile; pnpm verifies every entry against minimumReleaseAge 20160 here.
-          pnpm -C tools/apify install --frozen-lockfile
+        run: node scripts/lockfile-age.ts
       - name: Package checks (publint, attw, wheel)
         run: |
           pnpm exec nx run contracts-ts:package-check
@@ -204,32 +201,20 @@ jobs:
         if: failure()
         run: docker logs floci
 
-  actor-integration:
-    name: actor integration (Docker)
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    # No package token: the workspace packages come from the repository, and nothing here reads GitHub Packages.
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup-workspace
-      - name: Actor against tinyproxy and the fixture site (Testcontainers on Docker)
-        run: pnpm exec nx run actor:integration
-
   ingest-pipeline-integration:
     name: ingest pipeline integration (Docker)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
       contents: read
+      packages: read # fetch @espoem/*-scraper from GitHub Packages
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-workspace
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
       - name: Cache uv
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -254,12 +239,11 @@ jobs:
 
   kubernetes-smoke:
     name: Helm chart and pipeline smoke (kind, Docker)
-    # No fork gating: the install reads no GitHub Packages (the contracts come from the workspace, like actor-integration)
-    # and no step uses a token, so a fork pull request runs this job with the same read-only permissions.
     runs-on: ubuntu-latest
     timeout-minutes: 40
     permissions:
       contents: read # checkout the repository
+      packages: read # fetch @espoem/*-scraper from GitHub Packages
     env:
       DO_NOT_TRACK: "1"
       DISABLE_TELEMETRY: "1"
@@ -269,6 +253,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-workspace
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
       - name: Chart structure, schemas and NetworkPolicy matrix
         run: |
           bash scripts/k8s-validate.sh

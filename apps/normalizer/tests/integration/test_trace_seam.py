@@ -167,13 +167,13 @@ def _run_actor(ingest_url: str, otlp_url: str | None) -> dict[str, Any]:
 	"""Crawl the fixture site with the built Actor; return its OUTPUT record."""
 	base_env = {"PATH": os.environ.get("PATH", ""), "FIXTURE_HOST": "127.0.0.1", "FIXTURE_PORT": "0"}
 	with TemporaryDirectory(prefix="actor-seam-") as storage:
-		kv = Path(storage, "key_value_stores", "default")
-		kv.mkdir(parents=True)
+		input_file = Path(storage, "INPUT.json")
+		output_file = Path(storage, "OUTPUT")
 		with (
 			_node_process(["fixtures/server.ts"], base_env, "fixture listening on ") as fixture,
 			_node_process(["fixtures/upstream-proxy.ts"], base_env, "upstream listening on ") as upstream,
 		):
-			kv.joinpath("INPUT.json").write_text(
+			input_file.write_text(
 				json.dumps(
 					{
 						"startUrl": f"{fixture}/poskytovatele/",
@@ -184,9 +184,8 @@ def _run_actor(ingest_url: str, otlp_url: str | None) -> dict[str, Any]:
 			)
 			env = {
 				**base_env,
-				"APIFY_LOCAL_STORAGE_DIR": storage,
-				"CRAWLEE_STORAGE_DIR": storage,
-				"APIFY_DISABLE_OUTDATED_WARNING": "1",
+				"ACTOR_INPUT_FILE": str(input_file),
+				"ACTOR_OUTPUT_FILE": str(output_file),
 				"ROTATOR_UPSTREAMS": upstream,
 				"ROTATOR_ALLOW_PRIVATE_TARGETS": "true",
 				"INGEST_URL": ingest_url,
@@ -205,7 +204,7 @@ def _run_actor(ingest_url: str, otlp_url: str | None) -> dict[str, Any]:
 				timeout=120,
 			)
 		assert done.returncode == 0, done.stdout[-2000:] + done.stderr[-2000:]
-		output = dict(json.loads(kv.joinpath("OUTPUT").read_text()))
+		output = dict(json.loads(output_file.read_text()))
 		if otlp_url:
 			# The runbook tells a person to search Tempo for the trace id the run logged: it is in the log.
 			assert "Trace started" in done.stdout + done.stderr
