@@ -60,25 +60,34 @@ jobs:
           if ! [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]; then echo "invalid head sha" >&2; exit 1; fi
           changed="$(git diff --name-only "${BASE_SHA}...${HEAD_SHA}")"
           match() {
-            if [ -n "$changed" ] && printf '%s\n' "$changed" | grep -qE "$1"; then
+            if [ -n "$changed" ] && grep -qE "$1" <<< "$changed"; then
               emit "$2" "true"
             else
               emit "$2" "false"
             fi
           }
-          match '^(apps/(ingest|normalizer|accuracy_eval)/|packages/contracts/|pyproject\.toml|uv\.lock|nx\.json|package\.json|pnpm-lock\.yaml|tsconfig\.base\.json|\.oxlintrc\.json|\.oxfmtrc\.json|mise\.(toml|lock)|\.github/workflows/ci\.yml|\.github/actions/)' python
-          match '^(packages/contracts/|pyproject\.toml|uv\.lock|\.github/workflows/ci\.yml)' contracts
+          match '^(apps/(ingest|normalizer|accuracy_eval)/|packages/(contracts|runtime)/|pyproject\.toml|uv\.lock|nx\.json|package\.json|pnpm-lock\.yaml|tsconfig\.base\.json|\.oxlintrc\.json|\.oxfmtrc\.json|mise\.(toml|lock)|\.github/workflows/ci\.yml|\.github/actions/)' python
+          match '^(packages/contracts/|pyproject\.toml|uv\.lock|pnpm-lock\.yaml|mise\.(toml|lock)|\.github/workflows/ci\.yml)' contracts
           match '^(scripts/floci-probe\.sh|compose\.yaml|infra/|\.github/workflows/ci\.yml)' floci
-          match '^(scripts/aws-teardown|infra/|package\.json|pnpm-workspace\.yaml|\.github/workflows/ci\.yml|\.github/actions/)' teardown_floci
-          match '^(apps/(ingest|normalizer)/|packages/contracts/|pyproject\.toml|uv\.lock|compose\.yaml|scripts/image-layout-check\.sh|mise\.(toml|lock)|\.github/workflows/ci\.yml|\.github/actions/)' ingest_integration
-          match '^(apps/|packages/|deploy/|infra/|compose\.yaml|scripts/(k8s-|build-images\.sh)|package\.json|pnpm-workspace\.yaml|pyproject\.toml|uv\.lock|mise\.(toml|lock)|\.github/workflows/ci\.yml|\.github/actions/)' kubernetes
+          match '^(scripts/aws-teardown|scripts/package\.json|infra/|package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.github/workflows/ci\.yml|\.github/actions/)' teardown_floci
+          match '^(apps/(ingest|normalizer|accuracy_eval)/|packages/(contracts|runtime)/|pyproject\.toml|uv\.lock|pnpm-lock\.yaml|compose\.yaml|scripts/image-layout-check\.sh|mise\.(toml|lock)|\.github/workflows/ci\.yml|\.github/actions/)' ingest_integration
+          match '^(apps/|packages/|deploy/|infra/|compose\.yaml|scripts/(k8s[-_]|build-images\.sh)|package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|pyproject\.toml|uv\.lock|mise\.(toml|lock)|\.github/workflows/ci\.yml|\.github/actions/)' kubernetes
 
   checks:
     name: lint, typecheck, test, build
     needs: changes
+    if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
+      - name: Fail if path detection failed
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+        run: |
+          if [ "$CHANGES_RESULT" != "success" ]; then
+            echo "changes job result was '$CHANGES_RESULT' (expected 'success')" >&2
+            exit 1
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0

@@ -52,7 +52,7 @@ jobs:
           if ! [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]; then echo "invalid head sha" >&2; exit 1; fi
           changed="$(git diff --name-only "${BASE_SHA}...${HEAD_SHA}")"
           match() {
-            if [ -n "$changed" ] && printf '%s\n' "$changed" | grep -qE "$1"; then
+            if [ -n "$changed" ] && grep -qE "$1" <<< "$changed"; then
               emit "$2" "true"
             else
               emit "$2" "false"
@@ -147,11 +147,21 @@ jobs:
 
   gitleaks:
     name: gitleaks
+    needs: changes
+    if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: read
     steps:
+      - name: Fail if path detection failed
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+        run: |
+          if [ "$CHANGES_RESULT" != "success" ]; then
+            echo "changes job result was '$CHANGES_RESULT' (expected 'success')" >&2
+            exit 1
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
