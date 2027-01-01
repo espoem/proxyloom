@@ -1,2 +1,10 @@
 # Known-acceptable findings; keep this file empty unless a finding is reviewed and accepted.
 # Format: one CVE id per line, with a comment saying why and when to remove it.
+
+# Pre-existing transitive HIGH CVEs via cheerio@1.2.0 (latest upstream;
+# @espoem/ema-epar-scraper, @espoem/nrpzs-scraper); domutils@4.1.2 override
+# breaks css-select@5 (adapter.isTag is not a function); remove once cheerio
+# ships a release supporting domutils >=4.1.0 and parse5 >=8.1.1.
+CVE-2026-145164
+CVE-2026-145165
+CVE-2026-133245

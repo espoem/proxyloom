@@ -13,25 +13,114 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  codeql:
-    name: CodeQL (${{ matrix.language }})
+  changes:
+    name: detect security paths
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      codeql_js: ${{ steps.filter.outputs.codeql_js }}
+      codeql_python: ${{ steps.filter.outputs.codeql_python }}
+      codeql_actions: ${{ steps.filter.outputs.codeql_actions }}
+      dependency_review: ${{ steps.filter.outputs.dependency_review }}
+      trivy_fs: ${{ steps.filter.outputs.trivy_fs }}
+    steps:
+      - if: github.event_name == 'pull_request'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Detect security paths
+        id: filter
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          emit() {
+            printf '%s=%s\n' "$1" "$2" >> "$GITHUB_OUTPUT"
+          }
+          if [ "$EVENT_NAME" != "pull_request" ]; then
+            for key in codeql_js codeql_python codeql_actions dependency_review trivy_fs; do
+              emit "$key" "true"
+            done
+            exit 0
+          fi
+          if ! [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]]; then echo "invalid base sha" >&2; exit 1; fi
+          if ! [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]; then echo "invalid head sha" >&2; exit 1; fi
+          changed="$(git diff --name-only "${BASE_SHA}...${HEAD_SHA}")"
+          match() {
+            if [ -n "$changed" ] && printf '%s\n' "$changed" | grep -qE "$1"; then
+              emit "$2" "true"
+            else
+              emit "$2" "false"
+            fi
+          }
+          match '^(.+\.(js|mjs|cjs|ts|mts|cts|jsx|tsx)|(.+/)?(package\.json|tsconfig(\..+)?\.json)|pnpm-(lock\.yaml|workspace\.yaml)|\.github/workflows/security\.yml)$' codeql_js
+          match '^(.+\.py|(.+/)?pyproject\.toml|uv\.lock|\.python-version|\.github/workflows/security\.yml)$' codeql_python
+          match '^\.github/(workflows|actions)/' codeql_actions
+          match '^((.+/)?(package\.json|pyproject\.toml)$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|uv\.lock$|\.github/(workflows|actions)/)' dependency_review
+          match '^(\.trivyignore$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|uv\.lock$|compose\.yaml$|(.+/)?(package\.json|pyproject\.toml|Dockerfile(\..+)?)$|deploy/|infra/|\.github/workflows/security\.yml$)' trivy_fs
+
+  codeql-js:
+    name: CodeQL (javascript-typescript)
+    needs: changes
+    if: ${{ needs.changes.outputs.codeql_js == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
       contents: read
       security-events: write # upload SARIF results to GitHub code scanning
       actions: read # read workflow run metadata for CodeQL
-    strategy:
-      fail-fast: false
-      matrix:
-        language: [javascript-typescript, python, actions]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
-          languages: ${{ matrix.language }}
+          languages: javascript-typescript
+      - uses: github/codeql-action/autobuild@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+
+  codeql-python:
+    name: CodeQL (python)
+    needs: changes
+    if: ${{ needs.changes.outputs.codeql_python == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write # upload SARIF results to GitHub code scanning
+      actions: read # read workflow run metadata for CodeQL
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          languages: python
+      - uses: github/codeql-action/autobuild@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+
+  codeql-actions:
+    name: CodeQL (actions)
+    needs: changes
+    if: ${{ needs.changes.outputs.codeql_actions == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write # upload SARIF results to GitHub code scanning
+      actions: read # read workflow run metadata for CodeQL
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          languages: actions
       - uses: github/codeql-action/autobuild@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
       - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
 
@@ -39,7 +128,8 @@ jobs:
   # fails with HTTP 403 "Dependency review is not supported on this repository"; see docs/adr/0010-supply-chain.md.
   dependency-review:
     name: dependency review
-    if: github.event_name == 'pull_request'
+    needs: changes
+    if: ${{ github.event_name == 'pull_request' && needs.changes.outputs.dependency_review == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -74,6 +164,8 @@ jobs:
 
   trivy-fs:
     name: Trivy filesystem scan
+    needs: changes
+    if: ${{ needs.changes.outputs.trivy_fs == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
