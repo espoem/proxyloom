@@ -67,16 +67,16 @@ jobs:
             fi
           }
           match '^(apps/(ingest|normalizer|accuracy_eval)/|packages/(contracts|runtime)/|pyproject\.toml|uv\.lock|nx\.json|package\.json|pnpm-lock\.yaml|tsconfig\.base\.json|\.oxlintrc\.json|\.oxfmtrc\.json|mise\.(toml|lock)|\.github/workflows/ci\.yml|\.github/actions/)' python
-          match '^(packages/contracts/|pyproject\.toml|uv\.lock|pnpm-lock\.yaml|mise\.(toml|lock)|\.github/workflows/ci\.yml)' contracts
+          match '^(packages/contracts/|pyproject\.toml|uv\.lock|pnpm-lock\.yaml|pnpm-workspace\.yaml|mise\.(toml|lock)|\.github/workflows/ci\.yml)' contracts
           match '^(scripts/floci-probe\.sh|compose\.yaml|infra/|\.github/workflows/ci\.yml)' floci
           match '^(scripts/aws-teardown|scripts/package\.json|infra/|package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.github/workflows/ci\.yml|\.github/actions/)' teardown_floci
-          match '^(apps/(ingest|normalizer|accuracy_eval)/|packages/(contracts|runtime)/|pyproject\.toml|uv\.lock|pnpm-lock\.yaml|compose\.yaml|scripts/image-layout-check\.sh|mise\.(toml|lock)|\.github/workflows/ci\.yml|\.github/actions/)' ingest_integration
-          match '^(apps/|packages/|deploy/|infra/|compose\.yaml|scripts/(k8s[-_]|build-images\.sh)|package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|pyproject\.toml|uv\.lock|mise\.(toml|lock)|\.github/workflows/ci\.yml|\.github/actions/)' kubernetes
+          match '^(apps/(ingest|normalizer|accuracy_eval)/|packages/(contracts|runtime)/|pyproject\.toml|uv\.lock|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.dockerignore|compose\.yaml|scripts/image-layout-check\.sh|mise\.(toml|lock)|\.github/workflows/ci\.yml|\.github/actions/)' ingest_integration
+          match '^(apps/|packages/|deploy/|infra/|\.dockerignore|compose\.yaml|scripts/(k8s[-_]|build-images\.sh)|package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|pyproject\.toml|uv\.lock|mise\.(toml|lock)|\.github/workflows/ci\.yml|\.github/actions/)' kubernetes
 
   checks:
     name: lint, typecheck, test, build
     needs: changes
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:

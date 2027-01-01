@@ -148,7 +148,7 @@ jobs:
   gitleaks:
     name: gitleaks
     needs: changes
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
