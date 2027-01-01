@@ -1,7 +1,7 @@
 # The internal crawl runner. Build context: the output of `nx run actor:bundle` (tmp/actor-bundle), which holds
 # package.json, dist/ and node_modules/ with the workspace packages resolved. See docs/runbooks/kubernetes.md.
 # docker.io/library/node:26.13.1-alpine, the multi-arch index digest compose.yaml uses.
-FROM docker.io/library/node:26-alpine@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5
+FROM docker.io/library/node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33
 
 WORKDIR /app
 
