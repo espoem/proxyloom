@@ -12,6 +12,8 @@ allowBuilds:
   protobufjs: false
   ssh2: false
 
+minimumReleaseAge: 1440
+
 minimumReleaseAgeExclude:
   - '@espoem/nrpzs-scraper@0.1.1'
   - '@espoem/ema-epar-scraper@0.1.1'

@@ -3,6 +3,7 @@
 	// are set as RENOVATE_* variables in .github/workflows/renovate.yml.
 	$schema: 'https://docs.renovatebot.com/renovate-schema.json',
 	extends: ['config:recommended', 'helpers:pinGitHubActionDigests'],
+	minimumReleaseAge: '1 day',
 	// Managers (npm with pnpm, pep621/uv, mise, github-actions) use their default file patterns.
 	// Newest majors ship as separate PRs (the default); minors and patches are grouped, weekly.
 	hostRules: [
