@@ -363,8 +363,8 @@ importers:
         specifier: 0.18.5
         version: 0.18.5
       json-schema-to-typescript:
-        specifier: 18.5.0
-        version: 18.5.0
+        specifier: 18.3.0
+        version: 18.3.0
       publint:
         specifier: 0.3.25
         version: 0.3.25
@@ -3091,8 +3091,8 @@ packages:
   json-parse-even-better-errors@2.3.1:
     resolution: {integrity: sha512-xyFwyhro/JEof6Ghe2iz2NcXoj2sloNsWr/XsERDK/oiPCfaNhl5ONfp+jQdAZRQQ0IJWNzH9zIZF7li91kh2w==}
 
-  json-schema-to-typescript@18.5.0:
-    resolution: {integrity: sha512-u3SzBYiW53FsEO/4iwDmMmIEHTXg0/uX5pE/7roimAB3SavTlrPqRSKrWyB+Hbm1FRnoRYTSeT8dMGBf/1bLaQ==}
+  json-schema-to-typescript@18.3.0:
+    resolution: {integrity: sha512-5w1yTAW5ewz/246mxjNFZZ6Y+xxvI3eT4pGH5uEjTZ8xeGZMGZqcD2I7TN4yNEnR+0j8aN9ZhkhcfjYFkAkjOw==}
     engines: {node: '>=22.19.0'}
     hasBin: true
 
@@ -7048,12 +7048,11 @@ snapshots:
 
   json-parse-even-better-errors@2.3.1: {}
 
-  json-schema-to-typescript@18.5.0:
+  json-schema-to-typescript@18.3.0:
     dependencies:
       '@types/json-schema': 7.0.15
       js-yaml: 5.5.0
       minimist: 1.2.8
-      picomatch: 4.0.7
       tinyglobby: 0.2.17
 
   json-schema-traverse@1.0.0: {}

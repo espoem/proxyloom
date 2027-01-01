@@ -16,22 +16,19 @@ export type { CrawlFinishedEvent } from './crawl.finished.v1.js';
 export type { EmaAcknowledgement, MedicineRecord } from './medicine.record.v1.js';
 export type { MedicineUpsertedData } from './medicine.upserted.data.v1.js';
 export type { MedicineUpsertedEvent } from './medicine.upserted.v1.js';
-export type {
-	GeoPoint,
-	Ico,
-	PlaceOfCareId,
-	PostalCode,
-	ProviderAddress,
-	ProviderContacts,
-	ProviderRecord,
-} from './provider.record.v1.js';
-export type {
-	ContentHash,
-	NaturalKey,
-	NrpzsAcknowledgement,
-	ProviderUpsertedData,
-	SourceAttribution,
-} from './provider.upserted.data.v1.js';
+import type { ProviderAddress, ProviderRecord } from './provider.record.v1.js';
+import type { ProviderUpsertedData } from './provider.upserted.data.v1.js';
+
+export type { GeoPoint, ProviderAddress, ProviderContacts, ProviderRecord } from './provider.record.v1.js';
+export type { NrpzsAcknowledgement, ProviderUpsertedData, SourceAttribution } from './provider.upserted.data.v1.js';
+
+// json-schema-to-typescript v18 inlines primitive property titles instead of emitting standalone aliases;
+// re-export them from the generated interfaces to keep the public contract API stable.
+export type Ico = ProviderRecord['ico'];
+export type PlaceOfCareId = ProviderRecord['place_of_care_id'];
+export type PostalCode = ProviderAddress['postal_code'];
+export type ContentHash = ProviderUpsertedData['content_hash'];
+export type NaturalKey = ProviderUpsertedData['natural_key'];
 export type { ProviderUpsertedEvent } from './provider.upserted.v1.js';
 export {
 	accuracyEvaluatedDataV1Schema,
