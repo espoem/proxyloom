@@ -20,8 +20,62 @@ env:
   NX_NO_CLOUD: "true"
 
 jobs:
+  changes:
+    name: detect affected paths
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      python: ${{ steps.filter.outputs.python }}
+      contracts: ${{ steps.filter.outputs.contracts }}
+      floci: ${{ steps.filter.outputs.floci }}
+      teardown_floci: ${{ steps.filter.outputs.teardown_floci }}
+      ingest_integration: ${{ steps.filter.outputs.ingest_integration }}
+      kubernetes: ${{ steps.filter.outputs.kubernetes }}
+    steps:
+      - if: github.event_name == 'pull_request'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Detect affected paths
+        id: filter
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          emit() {
+            printf '%s=%s\n' "$1" "$2" >> "$GITHUB_OUTPUT"
+          }
+          if [ "$EVENT_NAME" != "pull_request" ]; then
+            for key in python contracts floci teardown_floci ingest_integration kubernetes; do
+              emit "$key" "true"
+            done
+            exit 0
+          fi
+          if ! [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]]; then echo "invalid base sha" >&2; exit 1; fi
+          if ! [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]; then echo "invalid head sha" >&2; exit 1; fi
+          changed="$(git diff --name-only "${BASE_SHA}...${HEAD_SHA}")"
+          match() {
+            if [ -n "$changed" ] && printf '%s\n' "$changed" | grep -qE "$1"; then
+              emit "$2" "true"
+            else
+              emit "$2" "false"
+            fi
+          }
+          match '^(apps/(ingest|normalizer|accuracy_eval)/|packages/contracts/|pyproject\.toml|uv\.lock|nx\.json|package\.json|pnpm-lock\.yaml|tsconfig\.base\.json|\.oxlintrc\.json|\.oxfmtrc\.json|mise\.(toml|lock)|\.github/workflows/ci\.yml|\.github/actions/)' python
+          match '^(packages/contracts/|pyproject\.toml|uv\.lock|\.github/workflows/ci\.yml)' contracts
+          match '^(scripts/floci-probe\.sh|compose\.yaml|infra/|\.github/workflows/ci\.yml)' floci
+          match '^(scripts/aws-teardown|infra/|package\.json|pnpm-workspace\.yaml|\.github/workflows/ci\.yml|\.github/actions/)' teardown_floci
+          match '^(apps/(ingest|normalizer)/|packages/contracts/|pyproject\.toml|uv\.lock|compose\.yaml|scripts/image-layout-check\.sh|mise\.(toml|lock)|\.github/workflows/ci\.yml|\.github/actions/)' ingest_integration
+          match '^(apps/|packages/|deploy/|infra/|compose\.yaml|scripts/(k8s-|build-images\.sh)|package\.json|pnpm-workspace\.yaml|pyproject\.toml|uv\.lock|mise\.(toml|lock)|\.github/workflows/ci\.yml|\.github/actions/)' kubernetes
+
   checks:
     name: lint, typecheck, test, build
+    needs: changes
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -33,12 +87,14 @@ jobs:
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
       - name: Cache uv
+        if: needs.changes.outputs.python == 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/uv
           key: uv-${{ runner.os }}-${{ hashFiles('uv.lock') }}
           restore-keys: uv-${{ runner.os }}-
       - name: Python dependencies from wheels only (no source builds on cp315)
+        if: needs.changes.outputs.python == 'true'
         run: uv sync --all-packages --frozen --no-build
       - name: Cache Nx
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -51,16 +107,19 @@ jobs:
           main-branch-name: ${{ github.base_ref || github.ref_name }}
       - run: pnpm exec nx affected -t lint typecheck test build
       - name: Contracts generated schemas and types have no drift
+        if: needs.changes.outputs.python == 'true'
         run: |
           pnpm exec nx run contracts:generate
           git diff --exit-code packages/contracts
           test -z "$(git status --porcelain packages/contracts)"
       - name: Packages next to the deploy credentials are at least 14 days old
         run: node scripts/lockfile-age.ts
-      - name: Package checks (publint, attw, wheel)
-        run: |
-          pnpm exec nx run contracts-ts:package-check
-          pnpm exec nx run contracts:wheel-check
+      - name: Package check (publint, attw)
+        if: needs.changes.outputs.contracts == 'true'
+        run: pnpm exec nx run contracts-ts:package-check
+      - name: Package check (wheel)
+        if: needs.changes.outputs.python == 'true'
+        run: pnpm exec nx run contracts:wheel-check
       - name: Linters and formatters (same as the pre-commit hook)
         run: hk check --all
       - name: Documentation links resolve and the README evidence block is current
@@ -80,6 +139,8 @@ jobs:
 
   consumer-contracts:
     name: consumer-driven contract checks
+    needs: changes
+    if: ${{ needs.changes.outputs.contracts == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -160,6 +221,8 @@ jobs:
 
   floci-probe:
     name: floci probe (Docker)
+    needs: changes
+    if: ${{ needs.changes.outputs.floci == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -181,6 +244,8 @@ jobs:
 
   teardown-floci:
     name: teardown script against floci (Docker)
+    needs: changes
+    if: ${{ needs.changes.outputs.teardown_floci == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -204,6 +269,8 @@ jobs:
 
   ingest-pipeline-integration:
     name: ingest pipeline integration (Docker)
+    needs: changes
+    if: ${{ needs.changes.outputs.ingest_integration == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -240,6 +307,8 @@ jobs:
 
   kubernetes-smoke:
     name: Helm chart and pipeline smoke (kind, Docker)
+    needs: changes
+    if: ${{ needs.changes.outputs.kubernetes == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
     permissions:
